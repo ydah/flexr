@@ -97,6 +97,24 @@ RSpec.describe "incremental lexing" do
     expect(revised.tokens).to eq([[:WITH_TAIL, "a"], [:BS, "bbb"], [:Z, "z"]])
   end
 
+  it "tracks a longer lookahead when reusing a same-length edit's suffix" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/a(?=b+z)/, emit: :WITH_TAIL)
+      rule(/[ax]/, emit: :HEAD)
+      rule("b", emit: :B)
+      rule(/[qz]/, emit: :TAIL)
+    end
+
+    original = lexer.incremental("xbbbbq")
+    revised = original.relex(edit(0, 1, "a"))
+    completed = revised.relex(edit(5, 6, "z"))
+
+    expect(revised.tokens.first).to eq([:HEAD, "a"])
+    expect(revised.tokens[1]).to equal(original.tokens[1])
+    expect(completed.tokens.first).to eq([:WITH_TAIL, "a"])
+    expect(completed.tokens).to eq(lexer.new(completed.input).tokens)
+  end
+
   it "compares trailing lookbehind context before reusing an unchanged suffix" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/[ab]/, emit: :HEAD)
