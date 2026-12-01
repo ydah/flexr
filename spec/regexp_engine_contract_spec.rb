@@ -31,6 +31,17 @@ RSpec.describe "regexp engine contracts" do
     expect(Flexr.compile_pattern(/a{2,}/).accept?("a")).to be(false)
   end
 
+  it "keeps folded ranges independent for repeated characters" do
+    ast = Flexr::Regexp::Parser.new("k[k]k", options: Regexp::IGNORECASE).parse
+    literal, character_class, repeated = ast.children
+    expected = [[0x4b, 0x4b], [0x6b, 0x6b], [0x212a, 0x212a]]
+
+    expect(literal.ranges).to eq(expected)
+    literal.ranges.first[0] = 0
+    expect(character_class.ranges).to eq(expected)
+    expect(repeated.ranges).to eq(expected)
+  end
+
   it "supports Ruby-compatible trailing hyphens, hex escapes, and class intersections" do
     trailing_hyphen = Flexr.compile_pattern(/[a-]/)
     hex = Flexr.compile_pattern(/\h+/)

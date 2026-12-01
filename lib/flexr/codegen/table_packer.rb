@@ -12,7 +12,7 @@ module Flexr
         fallback = full ? Array.new(rows.length) : nil
         next_table = []
         check = []
-        occupied = {}
+        next_offset = {}
         rows.each_with_index do |row, state|
           if full
             candidate, matches = rows.each_index.take(state).map do |other_state|
@@ -24,16 +24,15 @@ module Flexr
           entries = row.each_index.reject do |class_id|
             row[class_id] == (inherited ? inherited[class_id] : default[state])
           end
-          offset = 0
-          while entries.any? { |class_id| occupied.key?(offset + class_id) }
-            offset += 1
-          end
+          offset = next_offset.fetch(entries, 0)
+          offset += 1 while entries.any? { |class_id| check[offset + class_id] }
+          # Slots never become free, so this shape can resume past its last placement.
+          next_offset[entries] = offset + 1 unless entries.empty?
           base[state] = offset
           entries.each do |class_id|
             index = offset + class_id
             next_table[index] = row[class_id]
             check[index] = state
-            occupied[index] = true
           end
         end
         result = { base: base.freeze, default: default.freeze, next: next_table.freeze, check: check.freeze }
