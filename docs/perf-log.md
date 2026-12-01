@@ -998,3 +998,44 @@ On the shorter SQL query in `benchmark/run.rb`, median scan time fell from
 53.9 to 47.4 ms on YJIT and from 187.5 to 169.8 ms on ZJIT. The interpreter
 ranges overlapped. The compact JSON workload had overlapping ranges on all
 three engines.
+
+## 2026-12-02: Generate the SQL lexer with fewer repeated searches
+
+The SQL example has a case-insensitive keyword rule and repeated row shapes
+in its packed transition table. The packer can resume at the last successful
+offset plus one when the next row has the same occupied columns. The regexp
+parser can reuse the Unicode case folds for repeated ASCII characters in
+one pattern. The cache has at most 128 slots and each AST node gets its own
+ranges.
+
+The table shows elapsed milliseconds on Ruby 4.0.10 on arm64-darwin25, with
+JIT disabled. Each experiment compared the change with the code from PR
+#151. Each side ran in five fresh processes, with the starting side
+alternating across pairs. For the API, each process warmed up with one call
+to `Flexr::Generator.new("examples/sql/lexer.flexr.rb").generate` and timed
+three more. The table gives the median of the five process medians and their
+range.
+
+| Change | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Table packing | 83.7 (82.9 to 84.0) | 63.8 (62.5 to 64.1) |
+| Case folding | 84.1 (81.6 to 85.3) | 70.4 (69.9 to 70.9) |
+| Both | 85.1 (84.1 to 86.8) | 52.6 (51.3 to 54.0) |
+
+The same five-pair comparison timed one CLI invocation per process, including
+Ruby startup and the output write. Median time fell from 194.8 ms (191.3 to
+199.7) to 168.0 ms (162.6 to 169.9). All runs produced the same 71,682 bytes.
+
+```sh
+ruby -Ilib exe/flexr generate examples/sql/lexer.flexr.rb -o /tmp/flexr-sql.rb
+```
+
+The combined API change also reduced the YJIT median from 70.0 to 49.0 ms.
+The JSON generator control had overlapping ranges on both engines.
+
+Five runtime experiments used compact or multiline JSON. Direct token text
+slicing changed the result for a String subclass with a custom byte reader.
+Three variants of newline and column tracking changed observable behavior
+when a rule customized its matched string. Skipping the cleanup for `more`
+on ordinary tokens left allocation counts unchanged and gave overlapping
+timings on both the interpreter and YJIT.
