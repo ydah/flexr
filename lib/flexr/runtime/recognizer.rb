@@ -21,6 +21,8 @@ module Flexr
         trailing[index] = shareable(dfa)
       end
       @trailing = trailing.freeze
+      @defer_acceptance = !config.options[:shortest_states]&.include?(state) && !@dfa.starts && @trailing.none? &&
+        @dfa.accepts.none? { |row| row.any? { |acceptance| acceptance.bol_only || acceptance.end_anchor } }
       @utf8 = config.encoding == Encoding::UTF_8
       freeze
     end
@@ -31,7 +33,7 @@ module Flexr
       return if offset == input.bytesize
 
       best_rule = best_finish = best_total = nil
-      walk(@dfa, input, offset) do |rule, finish|
+      walk(@dfa, input, offset, defer_acceptance: @defer_acceptance) do |rule, finish|
         dfa = @trailing[rule]
         total = dfa ? trailing_end(dfa, input, finish) : finish
         next unless total
@@ -59,27 +61,37 @@ module Flexr
       ending
     end
 
-    def walk(dfa, input, start)
+    def walk(dfa, input, start, defer_acceptance: false)
       cursor = boundary = start
       bol = start.zero? || input.getbyte(start - 1) == 0x0a
       state = dfa.start_at(input, start, bol)
+      accepts = dfa.accepts
       while state
         byte = input.getbyte(cursor)
         if cursor == boundary
           boundary = byte && scalar_end(input, cursor, byte)
           return if cursor == start && byte && !boundary
 
-          dfa.accepts.fetch(state).each do |acceptance|
-            next if acceptance.bol_only && !bol
-            next if acceptance.end_anchor && !acceptance.valid_end_at?(input, cursor)
+          row = accepts.fetch(state)
+          if defer_acceptance
+            unless row.empty?
+              latest_acceptances = row
+              latest_finish = cursor
+            end
+          else
+            row.each do |acceptance|
+              next if acceptance.bol_only && !bol
+              next if acceptance.end_anchor && !acceptance.valid_end_at?(input, cursor)
 
-            yield acceptance.rule_index, cursor
+              yield acceptance.rule_index, cursor
+            end
           end
-          return unless boundary
+          break unless boundary
         end
         state = dfa.transition(state, byte)
         cursor += 1
       end
+      latest_acceptances&.each { |acceptance| yield acceptance.rule_index, latest_finish }
     end
 
     def scalar_end(input, cursor, first)
