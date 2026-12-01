@@ -967,3 +967,34 @@ gave these medians and ranges in milliseconds.
 On this input the interpreter and ZJIT spent less time scanning the long
 whitespace runs. The YJIT ranges overlap. The mutable path uses the ordinary
 scanner.
+
+## 2026-12-02: Record the longest runtime match once per token
+
+The runtime scanner used to look up the rule and update the match each time
+another byte completed an accepted prefix. For `customer_account_identifier`,
+that meant 27 updates. The scanner now records the winning acceptance and
+end offset during the scan, then fills in the match once.
+
+The SQL example scanned 4,000 copies of this query, each followed by one
+space, on Ruby 4.0.10 on arm64-darwin25. The frozen input contained 416,000
+bytes and produced 36,000 tokens.
+
+```sql
+select customer_account_identifier from monthly_billing_transactions where invoice_total_cents >= 1200;
+```
+
+Each process warmed up once, then timed three calls to `SqlExample::Lexer.new(input).tokens`.
+Every call returned the expected token types and values. The table gives the
+median of five process medians in milliseconds, with their range in parentheses.
+The first version to run alternated across pairs.
+
+| Ruby engine | Before | After |
+| --- | ---: | ---: |
+| Interpreter | 111.5 (107.4 to 114.8) | 97.1 (95.8 to 100.4) |
+| YJIT | 28.5 (28.0 to 30.0) | 22.1 (21.9 to 22.9) |
+| ZJIT | 101.7 (100.2 to 103.2) | 84.6 (82.5 to 89.6) |
+
+On the shorter SQL query in `benchmark/run.rb`, median scan time fell from
+53.9 to 47.4 ms on YJIT and from 187.5 to 169.8 ms on ZJIT. The interpreter
+ranges overlapped. The compact JSON workload had overlapping ranges on all
+three engines.

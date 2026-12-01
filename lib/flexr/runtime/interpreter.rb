@@ -53,7 +53,6 @@ module Flexr
       def scan_fixed_source(machine, position, source)
         dfa = machine.dfa
         accepts = dfa.accepts
-        rules = @rules
         transitions = dfa.transitions
         ec = dfa.ec
         direct = dfa.direct
@@ -64,7 +63,7 @@ module Flexr
 
         state = dfa.start
         cursor = position
-        best = nil
+        winner = nil
 
         while (byte = source.getbyte(cursor))
           target = if direct_nxt
@@ -96,13 +95,16 @@ module Flexr
             acceptance = accepts[state].first
           end
 
-          rule = rules.fetch(acceptance.rule_index)
-          best ||= (@fast_match ||= Match.new)
-          best.rule = rule
-          best.start_pos = position
-          best.end_pos = cursor
-          best.total_end_pos = cursor
+          winner = acceptance
+          winner_end = cursor
         end
+        return unless winner
+
+        best = (@fast_match ||= Match.new)
+        best.rule = @rules.fetch(winner.rule_index)
+        best.start_pos = position
+        best.end_pos = winner_end
+        best.total_end_pos = winner_end
         best
       end
 
