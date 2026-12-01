@@ -246,7 +246,10 @@ module Flexr
           next [range] if range.first.is_a?(Module)
           next fold_binary_range(range) if @encoding == Encoding::BINARY
 
-          Unicode::CaseFold.ranges(range.first, range.last)
+          lo, hi = range
+          next Unicode::CaseFold.ranges(lo, hi) unless lo == hi && lo < 0x80
+
+          (@ascii_case_folds ||= [])[lo] ||= Unicode::CaseFold.ranges(lo, hi)
         end
         merge_ranges(folded)
       end
