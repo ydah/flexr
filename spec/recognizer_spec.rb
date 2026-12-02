@@ -25,6 +25,17 @@ RSpec.describe "action-free recognizers" do
     expect(recognizer.match(input, 0) { raise "no match" }).to be_nil
   end
 
+  it "uses priority for equal-length matches before an invalid UTF-8 scalar" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :IDENT)
+      rule("if", emit: :IF, priority: 1)
+    end
+    recognizer = lexer.recognizer
+
+    expect(recognizer.match("if\xF0\x9F".b, 0)).to eq([:IF, 2])
+    expect(recognizer.match("ifx\xF0\x9F".b, 0)).to eq([:IDENT, 3])
+  end
+
   it "uses trailing length for ranking and preserves line boundaries" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/^a$/, emit: :LINE)

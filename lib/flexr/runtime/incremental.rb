@@ -138,7 +138,10 @@ module Flexr
           delta.zero? && line_delta.zero? && column_delta.zero?
         tokens.concat(suffix)
 
-        previous.entries.drop(index + 1).each do |entry|
+        remaining = previous.entries.drop(index + 1)
+        return entries.concat(remaining) if to == from
+
+        remaining.each do |entry|
           boundary = entry.boundary
           moved = boundary.with(position: boundary.position + delta, line: boundary.line + line_delta,
                                 column: offset_column(boundary.column, boundary.line, source.line, column_delta))

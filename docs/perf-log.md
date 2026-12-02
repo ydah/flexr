@@ -1039,3 +1039,58 @@ Three variants of newline and column tracking changed observable behavior
 when a rule customized its matched string. Skipping the cleanup for `more`
 on ordinary tokens left allocation counts unchanged and gave overlapping
 timings on both the interpreter and YJIT.
+
+## 2026-12-02: Repeated edits and action-free recognition
+
+On Ruby 4.0.10 (arm64-darwin25), the incremental lexer and the action-free
+recognizer spent less time rebuilding or comparing information for unchanged
+matches. These are elapsed milliseconds from five fresh processes per revision,
+with the starting revision alternating across pairs. Each process did one
+warm-up and three timed runs. The table gives the median of the five process
+medians and their range.
+
+| Workload | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Build one snapshot and apply 20 edits, interpreter | 652 (647–735) | 194 (188–197) |
+| Match 24,000 tokens, interpreter | 42.7 (42.5–45.3) | 29.0 (28.4–29.3) |
+| Match 24,000 tokens, YJIT | 9.8 (9.6–10.0) | 7.9 (7.8–8.5) |
+| Short identifiers and an anchored rule, interpreter | 25.0 (24.7–25.8) | 25.1 (24.9–25.2) |
+| Short identifiers and an anchored rule, YJIT | 6.2 (6.1–7.2) | 6.3 (6.2–6.4) |
+| Build 500 recognizers and make one match with each, interpreter | 1.71 (1.66–1.75) | 1.81 (1.81–1.84) |
+
+The editing session started with 6,000 lines of `setting = 123` followed by a
+newline (84,000 bytes, 18,000 tokens). The lexer emitted words, digits and `=`
+and skipped whitespace. Starting on line 32, the edits replaced a three-digit
+value every 31 lines through line 621. The final input and tokens matched a
+fresh scan. Allocations per session fell from 3,074,309 to 351,029.
+
+At the point where scanning rejoins the old token stream, the lexer can share
+the remaining boundary records when the full records at the join are equal.
+This includes the byte, line, column, token index and furthest byte read. A
+three-byte replacement on the first line allocated 146 objects, down from
+144,122. Replacing `123` with `5678` shifted the suffix and allocated
+144,123 objects in both versions.
+
+The recognizer scanned 3,000 repetitions of `select customer_account_identifier from orders `
+with the rules `select|from`, `[a-z_]+`, and ` +`. All 24,000 rule identities
+and end offsets matched the expected values. It only needs to rank the rules
+at the last accepting state when there are no anchors or trailing conditions.
+The control shortened the identifier to `id` and added the rule `^UNUSED$`.
+
+Precomputing a winning rule for every state also reduced scan time, but
+building 500 recognizers and making one match with each allocated 19,001
+objects. Reusing existing acceptance rows kept that count at 6,501. The Lrama
+adapter matched the native lexer on 3,977 tokens from 82 grammar fixtures at
+Lrama revision `a365116a`. Both lexers parsed 81 fixtures and returned the
+same error for the remaining fixture. End-to-end parser timings overlapped.
+
+```sh
+ruby benchmark/lrama_lexer.rb /path/to/lrama
+```
+
+Three sliding-window experiments scanned 25,000 JSON tokens from `StringIO`
+with 256-byte reads and `retain_input: false`. The fastest variant calculated
+a storage index before the exposed backing string ran its `bytesize` method.
+If that method discarded more input, the variant returned a discarded byte.
+The two alternatives preserved the public string and IO callbacks. Both had
+overlapping CPU time ranges with the original implementation.
