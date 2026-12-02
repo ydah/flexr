@@ -24,3 +24,11 @@ jobs:
           advanced-security: false
           online-audits: false
           version: 1.32.0
+      - name: Lint tracked YAML
+        run: |
+          git ls-files -z -- '*.yml' '*.yaml' ':!site/pnpm-lock.yaml' |
+            xargs -0 pipx run --spec yamllint==1.37.1 yamllint --strict -c .github/yamllint.yml --
+      - name: Check spelling in Markdown
+        run: |
+          git ls-files -z -- '*.md' '*.mdx' |
+            xargs -0 pipx run --spec codespell==2.4.1 codespell --check-filenames --ignore-words-list=rouge --
