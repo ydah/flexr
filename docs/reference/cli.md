@@ -310,7 +310,8 @@ rule order. The exporter writes each regexp from Flexr's parsed form instead
 of copying its source. Character classes become explicit code point sets, so
 `/i`, `.`, and `\s` keep Flexr's meaning without engine flags. The exporter
 proves rule selection and match lengths in the same way as the Rouge
-exporter, then checks what changes at line feeds:
+exporter. Previous-token filters and candidate rejection stop the export
+with a diagnostic. The exporters also check matches around line feeds.
 
 - A rule that stays within one line is exported as one pattern. TextMate
   adds a line feed to every line, including the last. It rejects a rule that
