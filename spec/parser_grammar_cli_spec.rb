@@ -67,7 +67,7 @@ RSpec.describe "CLI parser grammar options" do
   [
     [%w[stats --racc-grammar parser.y], /--racc-grammar is only valid for generation or check/],
     [%w[check --racc-grammar parser.y --eval], /--racc-grammar requires static check; remove --eval/],
-    [%w[generate --racc-grammar parser.y --lrama-grammar parser.y], /choose one parser grammar/],
+    [%w[generate --racc-grammar parser.y --lrama-grammar parser.y], /choose one parser grammar/]
   ].each do |(command, *options), message|
     it "rejects #{([command] + options).join(' ')}" do
       with_sources do |spec, _grammar, directory|
