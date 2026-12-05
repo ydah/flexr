@@ -5,6 +5,8 @@ The executable is `flexr`, with usage:
 ```text
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
+flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+flexr certify --verify FILE
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
 ```
@@ -21,6 +23,7 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `check SPEC` | Compile and render diagnostics | Human or JSON diagnostics |
 | `fix SPEC` | Verify and apply supported diagnostic fixes | Updated spec, or full source with `--dry-run` |
 | `diff LEFT RIGHT` | Compare the first rule selection in each lexical state | Shortest differences, or a proof status |
+| `certify SPEC` | Create or verify a certificate for a generated lexer | JSON certificate or verification status |
 | `stats SPEC` | Report DFA states, byte classes, table sizes, and lexer capabilities | JSON |
 | `tokens SPEC` | Print names declared by `emits` | Space-separated names |
 | `dot SPEC` | Render the DFA as Graphviz DOT | DOT on stdout |
@@ -86,10 +89,12 @@ The complete help output is kept as a checked snapshot:
 <!-- flexr-help:start -->
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
+       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+       flexr certify --verify FILE
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
 
-Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
+Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new
 Options:
   -o, --output PATH          generated output path
   -b, --backend NAME         table | direct | firstmatch | auto
