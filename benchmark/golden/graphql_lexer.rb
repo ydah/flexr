@@ -9,6 +9,7 @@
 # compiled: true
 # eval: false
 # standalone: false
+# capabilities: longest
 
 require "flexr"
 
