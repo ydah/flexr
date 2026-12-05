@@ -40,9 +40,13 @@ module Flexr
 
     def generate
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
+      raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
+        @options[:lrama_grammar] && @options[:racc_grammar]
+      raise ArgumentError, "--racc-grammar requires static generation; remove --eval" if @eval_mode && @options[:racc_grammar]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      ArtifactWriter.ensure_distinct!(@options[:lrama_grammar], @output) if @output && @options[:lrama_grammar]
+      grammar = @options[:lrama_grammar] || @options[:racc_grammar]
+      ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
       @legacy_ruby = legacy_target
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
@@ -216,7 +220,7 @@ module Flexr
     end
 
     def parser_contexts(compiled)
-      rows = lrama_terminal_rows
+      rows = parser_terminal_rows
       return unless rows
 
       terminal_sets = []
@@ -241,11 +245,14 @@ module Flexr
       {states: states, terminal_sets: terminal_sets, rule_masks: rule_masks}
     end
 
-    def lrama_terminal_rows
-      return unless (path = @options[:lrama_grammar])
-
-      require_relative "grammar/lrama"
-      Grammar::Lrama.read(path)
+    def parser_terminal_rows
+      if (path = @options[:lrama_grammar])
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read(path)
+      elsif (path = @options[:racc_grammar])
+        require_relative "grammar/racc"
+        Grammar::Racc.read(path)
+      end
     end
 
     def generated_payload(parsed, compiled)
