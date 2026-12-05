@@ -292,7 +292,8 @@ module Flexr
       require_relative "source/semantic_diff"
 
       path = base ? "#{base}:#{left_path}" : left_path
-      previous = base ? Source::PrismReader.new(git_source(left_path, base), path: path).read : read_spec(path)
+      require_relative "source/git_revision" if base
+      previous = base ? Source::PrismReader.new(Source::GitRevision.read(left_path, base).source, path: path).read : read_spec(path)
       left = diff_input(previous, options)
       path = right_path
       current = read_spec(path)
@@ -329,23 +330,6 @@ module Flexr
       return EXIT_USAGE if states.any? { |entry| entry.result.status == :inconclusive }
 
       EXIT_OK
-    end
-
-    def git_source(path, ref)
-      commit = git_revision(path, ref)
-      git = ["git", "-C", File.dirname(File.expand_path(path))]
-      contents, _, status = Open3.capture3(*git, "cat-file", "blob", "#{commit}:./#{File.basename(path)}", binmode: true)
-      raise CompileError, "cannot read #{path.inspect} at #{ref.inspect}" unless status.success?
-
-      contents.force_encoding(Encoding::UTF_8)
-    end
-
-    def git_revision(path, ref)
-      require "open3"
-      git = ["git", "-C", File.dirname(File.expand_path(path))]
-      commit, _, status = Open3.capture3(*git, "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}")
-      raise CompileError, "cannot resolve Git revision #{ref.inspect}" unless status.success?
-      commit.chomp
     end
 
     def diff_input(parsed, options)
