@@ -5,6 +5,7 @@ The executable is `flexr`, with usage:
 ```text
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
+flexr diff --base REF SPEC.rb [--format markdown]
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
 ```
@@ -65,7 +66,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
-| `--format FMT` | `human`, `json`, `lrama` | `lrama` is for tokens only |
+| `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target 2.0` | none | Static check migration requirements and structured-token declarations |
 | `--dry-run` | Flag | Preview fixes on stdout |
@@ -86,6 +87,7 @@ The complete help output is kept as a checked snapshot:
 <!-- flexr-help:start -->
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
+       flexr diff --base REF SPEC.rb [--format markdown]
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
 
@@ -105,7 +107,7 @@ Options:
   -W, --warn LEVEL           all | default | none
       --warn-as-error
       --color WHEN            auto | always | never
-      --format FMT            human | json | lrama (tokens only)
+      --format FMT            human | json | lrama (tokens only) | markdown (diff only)
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
