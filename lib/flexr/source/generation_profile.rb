@@ -172,7 +172,7 @@ module Flexr
 
       def select_whole_tokens(name, dfa, rules, encoding)
         plans = Automaton::Accel.whole_token_plans(dfa, rules)
-        can_verify = encoding == Encoding::UTF_8 && rules.none? { |rule| rule.patterns.any? { |pattern| pattern.is_a?(Pattern) } }
+        can_verify = encoding == Encoding::UTF_8 && rules.none? { |rule| rule.patterns.any?(Pattern) }
         verified = nil
         selected = @first_bytes[name].sort.filter_map do |byte, stats|
           next unless stats.matches >= MIN_SAMPLES && stats.bytes >= stats.matches * MIN_RUN_BYTES

@@ -154,7 +154,7 @@ RSpec.describe "profile-guided generation" do
       end
     RUBY
     path = write_file("cycle.flexr.rb", grammar)
-    training = ("éx" * 256 + "é!\n") * 3
+    training = "#{'éx' * 256}é!\n" * 3
     corpus = write_file("cycle.txt", training)
     profiled = generate("--profile", corpus, "--backend", "direct", lexer_spec: path)
     ordinary = generate(lexer_spec: path)
@@ -165,7 +165,7 @@ RSpec.describe "profile-guided generation" do
 
     expected = lexer_from(grammar)
     actual = lexer_from(profiled)
-    [training.freeze, training.b.freeze, "éxéxé!!éx".freeze].each do |input|
+    [training.freeze, training.b.freeze, "éxéxé!!éx"].each do |input|
       calls = 0
       trace = TracePoint.new(:c_call) do |event|
         calls += 1 if event.method_id == :skip && event.self.is_a?(StringScanner)
@@ -205,7 +205,7 @@ RSpec.describe "profile-guided generation" do
       end
     RUBY
     path = write_file("ambiguous-cycle.flexr.rb", grammar)
-    corpus = write_file("ambiguous-cycle.txt", ("ab" * 256 + "\n") * 3)
+    corpus = write_file("ambiguous-cycle.txt", "#{'ab' * 256}\n" * 3)
     artifact = generate("--profile", corpus, lexer_spec: path)
     expect(metadata(artifact, "profile-strategies").fetch("whole_tokens")).to eq({})
     expect(lexer_from(artifact).new("abab!\nab").tokens).to eq([[:BANG, "abab!"], [:PAIRS, "ab"]])
@@ -220,7 +220,7 @@ RSpec.describe "profile-guided generation" do
       end
     RUBY
     path = write_file("wide-cycle.flexr.rb", grammar)
-    training = ("界x🦀x語x🦃x" * 120 + "\n" + "🦀x界x" * 120 + "\n" + "abacb" * 160 + "\n") * 2
+    training = "#{'界x🦀x語x🦃x' * 120}\n#{'🦀x界x' * 120}\n#{'abacb' * 160}\n" * 2
     corpus = write_file("wide-cycle.txt", training)
     artifact = generate("--profile", corpus, lexer_spec: path)
     plans = metadata(artifact, "profile-strategies").fetch("whole_tokens").fetch("initial")

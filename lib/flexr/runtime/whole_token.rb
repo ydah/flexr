@@ -35,8 +35,8 @@ module Flexr
       match
     rescue ArgumentError
       nil
-    rescue StandardError => error
-      raise unless defined?(::Regexp::TimeoutError) && error.is_a?(::Regexp::TimeoutError) &&
+    rescue StandardError => e
+      raise unless defined?(::Regexp::TimeoutError) && e.is_a?(::Regexp::TimeoutError) &&
         plan&.regexp&.encoding == Encoding::UTF_8
 
       nil

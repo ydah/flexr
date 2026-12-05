@@ -40,7 +40,7 @@ module Flexr
         return unless ::Regexp.linear_time?(regexp) && verified?(regexp, byte)
 
         Automaton::WholeToken.new(regexp: regexp, rule_index: winners.first).freeze
-      rescue Unsupported, CompileError, ::RegexpError, ::Regexp::TimeoutError
+      rescue Unsupported, CompileError, ::RegexpError
         nil
       end
 
@@ -64,7 +64,13 @@ module Flexr
         return [] unless following && (destination = @dfa.transition(state, byte))
         return [[byte, byte, destination]] if following.zero?
 
-        remaining = byte < 0xe0 ? 1 : (byte < 0xf0 ? 2 : 3)
+        remaining = if byte < 0xe0
+          1
+        elsif byte < 0xf0
+          2
+        else
+          3
+        end
         prefix = (byte & (0x7f >> (remaining + 1))) << (remaining * 6)
         continuation_edges(destination, following).map { |first, last, target| [prefix + first, prefix + last, target] }
       end
@@ -193,7 +199,7 @@ module Flexr
 
       def verified?(regexp, byte)
         encoding = Encoding::UTF_8
-        rules = [IR::Rule.new(index: 0, patterns: [regexp], action: [:emit, :TOKEN], states: [:initial])]
+        rules = [IR::Rule.new(index: 0, patterns: [regexp], action: %i[emit TOKEN], states: [:initial])]
         state = IR::State.new(name: :initial, inclusive: true, id: 0)
         spec = IR::Spec.new(class_name: "Offload", backend: :firstmatch, token_kind: :array, encoding: encoding,
                             options: { max_dfa_states: VERIFY_STATES }, declared_tokens: [:TOKEN],
@@ -204,7 +210,7 @@ module Flexr
         projection = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile
         machine = Automaton::Machine.new(dfa: reference, state_name: :initial)
         original = Automaton::CompiledSpec.new(machines: { initial: machine }, rules: projection.rules, states: [:initial])
-        effect = ActionEffects.effect([:emit, :TOKEN], nil, [])
+        effect = ActionEffects.effect(%i[emit TOKEN], nil, [])
         options = { encoding: encoding, options: {}, inclusive_states: [:initial], effects: { 0 => effect } }
         left = SemanticDiff::Input.new(compiled: original, backend: :table, **options)
         right = SemanticDiff::Input.new(compiled: projection, backend: :firstmatch, **options)
@@ -223,12 +229,13 @@ module Flexr
         states.each do |state|
           row = @dfa.transitions.fetch(state)
           remapped = (row + [row.fetch(index)]).map do |target|
+            next unless target
             ids.fetch(target) do
               raise Unsupported if states.size >= VERIFY_STATES
 
               states << target
               ids[target] = states.size - 1
-            end if target
+            end
           end
           transitions << remapped
         end
