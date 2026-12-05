@@ -15,6 +15,7 @@ RSpec.describe "flexr certify" do
         first = File.binread("cert.json")
         report = JSON.parse(first)
         expect(report.fetch("parity")).to include("modes" => %w[runtime generated standalone], "mismatches" => [])
+        expect(report).not_to have_key("unverified_states")
         expect(Flexr::CLI.run(args, err: err)).to eq(0)
         expect(File.binread("cert.json")).to eq(first)
         verify = %w[certify --verify cert.json]

@@ -83,6 +83,11 @@ module Flexr
         capabilities: CLI.lexer_capabilities(parsed, compiled, Options.default).names.to_a,
         coverage: report.fetch(:coverage), parity: parity
       }
+      if parsed.respond_to?(:reject_states) && parsed.reject_states&.any?
+        result[:unverified_states] = parsed.reject_states.sort.map do |state|
+          { state: state, reason: "a rule in this state can call reject!" }
+        end
+      end
       if baseline
         require_relative "source/semantic_diff"
         require_relative "source/git_revision"
