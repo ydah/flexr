@@ -41,7 +41,7 @@ Checkpoints, incremental `Boundary` values, and parallel joins include the conte
 
 Static checks follow the same model.
 If the class declares `emits` or `keywords`, a filter type must be declared, emitted by a rule, `:error`, or an indentation type; otherwise compilation fails with `FLEXR-E018`.
-When every default-channel rule states its types, `FLEXR-W026` reports a rule that no possible previous token makes eligible.
+When every default-channel rule states its types, `FLEXR-W027` reports a rule that no possible previous token makes eligible.
 `flexr diff` compares each lexical state after each previous token kind.
 
 ## Out of scope
