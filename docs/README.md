@@ -16,6 +16,7 @@ pages explain how to use those specifications.
 | Add states or trailing context | [States](how-to/use-states.md), [trailing context](how-to/use-trailing-context.md) |
 | Integrate a parser | [Racc](how-to/integrate-with-racc.md), [Lrama](how-to/integrate-with-lrama.md) |
 | Migrate an existing lexer | [flex](how-to/migrate-from-flex.md), [Rexical](how-to/migrate-from-rexical.md), [oedipus_lex](how-to/migrate-from-oedipus-lex.md) |
+| Upgrade flexr | [to 2.0](migration-v2.md), [to 3.0](migration-v3.md) |
 | Look up exact behavior | [Reference](reference/README.md) |
 | Understand design trade-offs | [Explanation](explanation/) |
 

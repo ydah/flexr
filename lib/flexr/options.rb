@@ -33,7 +33,7 @@ module Flexr
       validate_value!(format, %i[human json lrama], :format)
       raise ArgumentError, "unsupported import format: #{import_format.inspect}" unless
         import_format.nil? || import_format == :oedipus_lex
-      raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || target == "2.0"
+      raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || %w[2.0 3.0].include?(target)
       raise ArgumentError, "--target requires static check; remove --eval" if target && eval_mode
       raise ArgumentError, "unsupported max_dfa_states: #{max_dfa_states.inspect}" unless max_dfa_states.is_a?(Integer) && max_dfa_states.positive?
       self

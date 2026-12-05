@@ -485,7 +485,7 @@ module Flexr
         tables = parsed.config.dig(:options, :keyword_tables)
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
       end
-      diagnostics.concat(Migration.diagnostics(parsed)) if options.target
+      diagnostics.concat(Migration.diagnostics(parsed, target: options.target)) if options.target
       set = DiagnosticSet.new
       diagnostics.each { |diagnostic| set << diagnostic }
       if options.format == :json
@@ -865,7 +865,7 @@ module Flexr
               --generated             trace generated scanner
               --residuals             show remaining DFA expressions (explain or trace)
               --verify                verify skeleton across all modes (executes SPEC actions)
-              --target 2.0            report migration requirements (static check only)
+              --target 2.0|3.0        report migration requirements (static check only)
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
