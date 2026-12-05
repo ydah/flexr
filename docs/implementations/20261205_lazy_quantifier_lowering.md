@@ -17,6 +17,28 @@ The parser returns `Seq(P, FirstEnding(Seq(Star(X), T)))`, with an extra `X` bef
 Derivative construction reuses the existing `first_ending` term from pattern algebra.
 Subset construction compiles the child DFA in `Automaton::Compiler#compile_operation`, removes the transitions out of accepting states with `DFAOperations.first_ending`, and minimizes the result before it inserts the DFA into the enclosing NFA.
 
+### Case folding
+
+The proof below assumes that `X`, each character of `P`, and each character of `T` match one input character in Ruby.
+Under `/i`, Onigmo breaks this assumption in two ways, which Ruby 3.4.13 and Ruby 4.0.10 share:
+
+- A literal, a bracketed class, or `\p{...}` that contains a character with a multi-character full fold also matches the folded text. `/x.*?ß/i` matches `xSS`, and `/x[ß]/i` matches `xss`. Negated classes, `.`, `\w`, and `[[:alpha:]]` do not.
+- Adjacent literals in one string match a character whose full fold they spell. `/x.*?ss/i` stops after `ß` in `xßss`. Ruby keeps literals in separate strings when a class, a group, an escaped space under `/x`, or a case-sensitive literal separates them, so `/x.*?[s][s]/i` does not match `xß`.
+
+`Unicode::CaseFold::FULL` holds the 104 status `F` entries of `CaseFolding.txt`. Unicode 15.0 and 17.0, used by those two Ruby versions, list the same entries, so the vendored 15.1.0 snapshot does too. A spec compares the table with the host Ruby's `String#downcase(:fold)`.
+The parser marks nodes built while `/i` is active: literals, non-negated bracketed classes, and `\p{...}` escapes.
+After the shape check, `Parser#reject_multi_character_folds` reports `FLEXR-E014` if a marked node in `P`, `X`, or `T` contains a key of `FULL`, or if two adjacent marked literals in `P` or `T` contain the first two characters of a value of `FULL`.
+`Parser#adjacent_leaves` finds the adjacent pairs, including pairs across the branches of an alternation in `T`.
+Without a case fold of either kind, each node matches one character in Ruby, and Flexr's one-to-one folding matches the same set, so the proof applies.
+The check runs only for UTF-8 regexps. Ruby folds only ASCII letters in binary regexps.
+
+The check treats any adjacent pair as one string and every bracketed class alike. It can therefore reject rules that Ruby matches one character at a time, such as `/x(?:s)(?:s).*?"/i` or `[\w]` under `option :unicode`.
+
+The help replaces each offending node with a class of its one-character cases inside `(?-i:...)`. Ruby and Flexr give that class the same meaning.
+If an offending node is in `P`, the rewrite would not have a literal prefix, so `Parser#case_sensitive_rewrite` builds `P' (?:(?!T') X')* T'` from the source text of the three parts.
+That form ends at the first `T'` that starts after `P'` and stays within the token, because every string in `T'` has one length.
+A nested lazy repeat, or a class with more than eight cases, gets help without a rewrite.
+
 ## Proof sketch
 
 Positions count characters. `X` matches one character, so `X*` is closed under prefixes.
@@ -45,6 +67,14 @@ The proof fails for `/x.*?(?:end|n)/`. On `xend`, Ruby stops at `end`, which sta
 - It compares runtime, generated, and standalone lexers on 33 inputs, each read from a String and streamed one byte at a time.
 - It checks rejection with `FLEXR-E014`, the rewrite in the help text against Ruby on every input up to length 7, the restrictions on `firstmatch`, `followed_by:`, and pattern values, `FLEXR-I007`, and `flexr explain`.
 
-`rake test:differential` includes seven lazy patterns. For these patterns it compares match ends instead of full-string acceptance, and it draws half of their inputs from their own characters. A failure record stores `oracle: "match_end"` so `verification:replay` uses the same comparison.
+`spec/lazy_quantifier_case_fold_spec.rb` runs these checks in about 6 seconds on the same machine.
+
+- For 10 accepted `/i`, inline `(?i:...)`, and case-sensitive shapes, and for `/x.*?ss/in` in a binary lexer, it compares Ruby's end with `Lexer.recognizer` on every string up to length 8, 7, or 6 for alphabets of up to 5, 6, or more characters. The alphabets include `ß`, `ẞ`, `ſ`, `ﬆ`, `ﬅ`, `ﬁ`, and the Kelvin sign. The run covers 3,913,551 inputs.
+- For 16 rejected shapes, it checks `FLEXR-E014` and a witness input on which Ruby's end differs from the end of the rewrite in the help. The rewrite matches each character one to one. It then compares the rewrite's end in Ruby and Flexr on every string up to length 6 over the witness characters and `z`. The shapes cover `ß`, `ẞ`, `ss`, `st`, `ffi`, `i` with U+0307, a Greek pair, an alternation, `/x`, inline `(?i:...)` and `(?i)`, a repeated class, a negated repeat before `ﬁ`, and changed prefixes for `*?` and `+?`.
+- It checks that a `/n` regexp without non-ASCII bytes is rejected in a UTF-8 lexer, that large classes and nested repeats get help without a rewrite, and that regexps without lazy quantifiers still compile with one-to-one folding.
+- It compares `Unicode::CaseFold::FULL` with the host Ruby's `String#downcase(:fold)` on every codepoint.
+- It compares runtime, generated, and standalone lexers with a Ruby `\G` scan on 32 inputs, each read from a String and streamed one byte at a time, and checks that generation fails with `FLEXR-E014` for `/x.*?ss/i`.
+
+`rake test:differential` includes ten lazy patterns, four of them case-insensitive. For these patterns it compares match ends instead of full-string acceptance, and it draws half of their inputs from their own characters. Inputs for case-insensitive patterns also draw `ß`, `ẞ`, `ſ`, `ﬆ`, and `ﬅ`. A failure record stores `oracle: "match_end"` so `verification:replay` uses the same comparison. The task also stops if any of six fold-sensitive lazy patterns compiles, and it prints how many it rejected. Match-end comparisons have no skip path.
 
 Three deliberate faults in the lowering each failed the spec and the differential task within 200,000 cases. The faults were a greedy tail, `upto(T)` without the `X*` restriction, and a tail of `T` alone without `X*`.

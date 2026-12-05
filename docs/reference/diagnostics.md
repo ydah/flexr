@@ -207,6 +207,21 @@ The rewrite can select a different terminator when one terminator is a prefix
 of another, as in `(?:a|ab)`. Ruby tries `a` first, while longest match
 selects `ab`.
 
+Under `/i`, a lazy rule also reports `FLEXR-E014` when Ruby can match one
+of its characters as several, or several as one. See
+[case-insensitive lazy rules](regexp.md#case-insensitive-lazy-rules). The
+help lists the one-character cases in a case-sensitive group:
+
+```text
+error[FLEXR-E014]: lazy quantifier where /i can fold one character to several is not supported by flexr
+  help: Ruby's /i also lets `ss` match `ß`, but flexr folds case one character at a time; if the token does not need to match `ß`, rewrite rule(/x.*?ss/i) as rule(/x.*?(?-i:[Ssſ][Ssſ])/i); keep the action
+```
+
+When the prefix changes, the rewrite replaces `*?` with a negative
+lookahead, such as `(?:(?!</(?-i:[Ssſ][Tt])yle>).)*` for
+`%r{<style>.*?</style>}mi`. A class with more than eight cases gets help
+without a rewrite.
+
 Lazy quantifiers in pattern values and `followed_by:` show the lowering as
 pattern algebra, such as `pattern('"') + (pattern(/.*"/) & upto('"'))`
 for `/".*?"/`.

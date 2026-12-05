@@ -57,10 +57,59 @@ position as Ruby. `+?` consumes one `X` before it looks for `T`. For example,
 A terminator that overlaps itself also stops at its first start:
 `/""".*?"""/m` consumes the first seven characters of `"""a""""`.
 `X` and `T` keep their usual meaning, so `/".*?"/` does not match across
-a line feed without `/m`, and `/i` uses Flexr's case folding.
+a line feed without `/m`.
 
 `flexr check --warn all` reports `FLEXR-I007` for each lowered regexp, and
 `flexr explain` prints the lowered expression.
+
+### Case-insensitive lazy rules
+
+Under `/i`, Ruby can match one character as several characters, and several
+characters as one. `/x.*?ß/i` matches all of `xSS`, and `/x.*?ss/i` stops
+after `ß` in `xßss`. Flexr folds case one character at a time, so it would
+not match `xSS`, and it would end `xßss` after the final `ss`. To keep Ruby's
+end, Flexr reports `FLEXR-E014` for a lazy rule under `/i`, including an
+inline `(?i)`, in either of these cases:
+
+- A literal character, a bracketed class, or a `\p{...}` property in `P`,
+  `X`, or `T` can match a character whose full case fold has several
+  characters, such as `ß`, `ẞ`, `İ`, `ŉ`, `ﬁ`, `ﬆ`, or `ᾀ`.
+- Two adjacent case-insensitive literal characters in `P` or `T` can match
+  the first two characters of such a fold, such as `ss`, `st`, `ff`, `fi`,
+  `fl`, or `i` followed by U+0307. For example, `<\/style>` contains `st`,
+  which Ruby also matches as `ﬅ` or `ﬆ`.
+
+Other `/i` lazy rules compile, including `/x.*?"/i`, `%r{/\*.*?\*/}mi`,
+`/x.*?s/i`, and `/x.*?[s][s]/i`. Ruby does not join `[s][s]` into one
+string, so it does not match `ß` there. Regexps with `/n` in a binary lexer
+fold only ASCII letters and compile. A `/n` regexp without non-ASCII bytes
+in a UTF-8 lexer follows the UTF-8 rules, because Ruby applies the same
+folds to UTF-8 input.
+
+The help lists the one-character cases of each character in a
+case-sensitive group, which Ruby and Flexr match the same way. The rewrite
+no longer matches the multi-character form:
+
+```ruby
+rule(/x.*?(?-i:[Ssſ][Ssſ])/i)                 # instead of /x.*?ss/i
+rule(/x.*?(?-i:[ßẞ])/i)                       # instead of /x.*?ß/i
+```
+
+A class is not literal text, so a changed prefix uses a repeat with a
+negative lookahead instead of `*?`. This form also stops at the first
+terminator:
+
+```ruby
+# instead of %r{<style>.*?</style>}mi
+rule(%r{<(?-i:[Ssſ][Tt])yle>(?:(?!</(?-i:[Ssſ][Tt])yle>).)*</(?-i:[Ssſ][Tt])yle>}mi)
+```
+
+The check can reject a rule that Ruby matches with one-to-one folds. For
+example, Ruby does not apply multi-character folds to `\w` or `[[:alpha:]]`,
+but under `option :unicode` a bracketed `[\w]` contains `ß` and is
+rejected. A class with more than eight cases, such as `\p{L}`, gets help
+without a rewrite. Regexps without lazy quantifiers keep one-to-one case
+folding and do not report this error.
 
 Other placements report `FLEXR-E014`. This includes a repeat that is not
 last, terminators of different lengths, anchors after `T`, and named

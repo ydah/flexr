@@ -548,12 +548,24 @@ end
 namespace :test do
   desc "Compare Flexr pattern acceptance and lazy match ends with Ruby's regexp engine"
   task :differential do
-    lazy_patterns = [%r{/\*.*?\*/}m, /".*?"/, /""".*?"""/m, /<!--.*?-->/m, /'.+?'/, /x.*?(?:ab|ba)/, /q[^"\n]*?ab/i]
+    lazy_patterns = [%r{/\*.*?\*/}m, /".*?"/, /""".*?"""/m, /<!--.*?-->/m, /'.+?'/, /x.*?(?:ab|ba)/, /q[^"\n]*?ab/i,
+                     /x.*?s/i, %r{<s>.*?</s>}mi, /x.*?(?-i:[Ssſ][Ssſ])/i]
+    # Ruby's /i matches one character of these as several. Flexr must reject them instead of ending elsewhere.
+    # Under /i, Ruby matches `[ß]` as `ss` as well as `ß`.
+    fold_sensitive = [/x.*?ss/i, /x.*?ß/i, /x.*?st/i, %r{<style>.*?</style>}mi, /x[ß]*?y/i, /x.*?ss/in] # rubocop:disable Style/RedundantRegexpCharacterClass
+    fold_sensitive.each do |pattern|
+      Class.new(Flexr::Lexer) { rule(pattern, skip: true) }.compile!
+      abort "differential: #{pattern.inspect} compiled although Ruby's /i folds one character to several"
+    rescue Flexr::UnsupportedRegexpError => e
+      abort "differential: #{pattern.inspect} reported #{e.diagnostic&.code}" unless e.diagnostic&.code == "FLEXR-E014"
+    end
     patterns = [/[a-z]+/, /a(?:b|c)?/, /[0-9]{1,3}/, /[^\n]+/, /foo/,
                 /[[:alpha:]]+/, /[[:alnum:]]+/, /\p{L}+/, /\p{Nd}+/, *lazy_patterns]
     # Lazy patterns compare match ends and draw half their inputs from their own characters.
+    # Case-insensitive ones also draw characters whose case folds have several characters.
     delimiters = lazy_patterns.to_h do |pattern|
-      [pattern, pattern.source.delete("\\").chars.flat_map { |char| [char, char.upcase] }.uniq + %W[\n é]]
+      folds = pattern.casefold? ? %w[ß ẞ ſ ﬆ ﬅ] : []
+      [pattern, pattern.source.delete("\\").chars.flat_map { |char| [char, char.upcase] }.uniq + %W[\n é] + folds]
     end
     cases = Integer(ENV.fetch("FLEXR_DIFFERENTIAL_CASES", "1000000"), 10)
     seed = Integer(ENV.fetch("FLEXR_SEED", "17"), 10)
@@ -594,7 +606,8 @@ namespace :test do
     abort "differential did not exercise an independent host oracle" if independent_cases.zero?
 
     puts "differential: #{independent_cases} independent cases passed " \
-         "(#{version_mismatches} host/vendored Unicode differences skipped)"
+         "(#{version_mismatches} host/vendored Unicode differences skipped; " \
+         "#{fold_sensitive.length} fold-sensitive lazy patterns rejected)"
   end
 end
 

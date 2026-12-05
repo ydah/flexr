@@ -36,6 +36,11 @@ The parser lowers `P X*? T` to `P · FirstEnding(X* · T)` and `P X+? T` to `P �
 `FirstEnding(L)` keeps the strings in `L` that have no proper prefix in `L`. It is equal to `(X* · T) ∩ upto(T)` for this shape.
 The lowered rule takes part in rule ranking like any other regexp, in runtime, generated, and standalone lexers.
 
+Under `/i` in a UTF-8 regexp, Ruby matches `ß` as `ss` and `ss` within one literal string as `ß`, using the full case folds of `CaseFolding.txt`.
+Flexr folds one character to one character, so such a fold can change where the token ends or whether it matches.
+The parser reports `FLEXR-E014` for a lowered rule in which a case-insensitive literal, bracketed class, or `\p{...}` property can match a character with a multi-character full fold, or in which two adjacent case-insensitive literals in `P` or `T` can match the first two characters of such a fold.
+The help lists the one-character cases of those characters in `(?-i:...)`. When the prefix changes, it uses the negative-lookahead form below, because a class is not literal text.
+
 Every other `*?` and `+?` reports `FLEXR-E014`. The help shows a negative-lookahead rewrite for terminators of different lengths.
 `??`, `{n,m}?`, and possessive quantifiers keep their existing negated-class help.
 Lazy quantifiers in pattern values, `followed_by:`, `firstmatch` rules, and regexps with named captures also report `FLEXR-E014`.
@@ -47,7 +52,7 @@ Lazy quantifiers in pattern values, `followed_by:`, `firstmatch` rules, and rege
 
 - Lazy quantifiers with the `firstmatch` backend. That backend runs Ruby regexps and keeps alternative order across chunk boundaries, which needs a separate check. The owner is undecided.
 - Terminators of different lengths, a variable-length continuation after `T`, and lazy repeats inside other repeats or alternatives.
-- Ruby's multi-character case folding, such as `ß` matching `ss` under `/i`. The lowering uses Flexr's vendored single-character folding, as other regexp constructs do.
+- Lowering Ruby's multi-character case folds. Lazy rules where they can apply report `FLEXR-E014`. Other regexp constructs keep Flexr's one-to-one folding.
 - Pattern values and trailing context. In pattern algebra, `pattern(/".*?"/) + "x"` would mean a different language from Ruby's `/".*?"x/`, so authors write `upto` directly.
 
 ## Alternatives considered
@@ -63,6 +68,11 @@ The [implementation record](../implementations/20261205_lazy_quantifier_lowering
 Treating `T` as only the first atom after the repeat would reject `/".*?"x/`.
 Ruby continues past a `"` that is not followed by `x`, which is the first occurrence of the literal `"x`, so the whole remainder is the terminator.
 
+The parser could expand multi-character folds into alternatives, such as `(?:ß|ẞ|ss)` for `ß`.
+The terminator would then have strings of different lengths, so the proof above no longer applies.
+Ruby also applies these folds only inside one literal string and to some classes, and on Ruby 3.4.13 and 4.0.10 `/ss/i` matches `Sẞ`, so the expansion would have to copy Onigmo's rules.
+Rejecting these rules keeps the end exact.
+
 Matching lazy rules with Ruby at scan time would let a native regexp choose the token. That conflicts with [keeping DFA rule selection authoritative](20260809_accel_not_scanner.md).
 
 ## Consequences
@@ -70,4 +80,5 @@ Matching lazy rules with Ruby at scan time would let a native regexp choose the 
 Common comment and string rules compile without rewriting and end at the same position as Ruby.
 Specifications that failed with `FLEXR-E014` for these rules now compile. No accepted specification changes its tokens.
 The parser accepts a narrow shape, so some lazy rules still need a manual rewrite or `upto`.
+Case-insensitive rules such as `%r{<style>.*?</style>}mi` report `FLEXR-E014` because `st` also matches `ﬆ`, and the rewrite in the help drops that match.
 `flexr fix` and the Ruby LSP add-on lose a quick fix that no longer applies.
