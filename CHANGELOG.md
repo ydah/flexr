@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- Flexr installs with no runtime gem dependencies. Projects that generate
+  standalone lexers with `--target-ruby 2.5` or `3.0` must add
+  `gem "parser", "~> 3.3"` to the generator's Gemfile.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added

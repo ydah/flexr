@@ -59,6 +59,22 @@ RSpec.describe "legacy Ruby targets" do
     end
   end
 
+  it "generates without parser and explains how to enable legacy targets" do
+    path = File.join(@directory, "lexer.flexr.rb")
+    File.write(path, source)
+    env = {"GEM_HOME" => @directory, "GEM_PATH" => @directory, "RUBYLIB" => nil, "RUBYOPT" => nil}
+    root = File.expand_path("..", __dir__)
+    command = [RbConfig.ruby, "-I#{root}/lib", "#{root}/exe/flexr", "generate", path, "-o", output]
+    _, error, status = Open3.capture3(env, *command)
+    expect(status).to be_success, error
+    original = File.binread(output)
+
+    _, error, status = Open3.capture3(env, *command, "--standalone", "--target-ruby", "2.5", "--format", "json")
+    expect(status.exitstatus).to eq(1)
+    expect(JSON.parse(error)).to include(a_hash_including("code" => "FLEXR-E037", "help" => /bundle install/))
+    expect(File.binread(output)).to eq(original)
+  end
+
   [
     [%w[--target-ruby 2.5], /standalone/],
     [%w[--standalone --eval --target-ruby 3.0], /static|eval/],
