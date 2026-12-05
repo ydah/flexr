@@ -3,6 +3,7 @@
 require "digest"
 require_relative "runtime" unless defined?(Flexr::Lexer)
 require_relative "artifact_writer"
+require_relative "capabilities"
 require_relative "codegen"
 require_relative "source"
 
@@ -85,6 +86,7 @@ module Flexr
       @diagnostics = Array(compiled.diagnostics)
       validate_diagnostics!(compiled)
       contexts = parser_contexts(compiled)
+      capabilities = Capabilities.derive(parsed, compiled, backend: effective_backend(parsed), parser_contexts: !contexts.nil?)
       profile = generation_profile(parsed, compiled, optimize: contexts.nil?) if @options[:profile]
       payload = generated_payload(parsed, compiled)
       indent = Source::Passthrough.indentation(parsed.source, parsed.first_dsl_offset)
@@ -196,7 +198,8 @@ module Flexr
         "# backend: #{effective_backend(parsed)}",
         "# compiled: true",
         "# eval: #{@eval_mode}",
-        "# standalone: #{standalone?(parsed)}"
+        "# standalone: #{standalone?(parsed)}",
+        "# capabilities: #{capabilities.names.to_a.join(',')}"
       ]
       header.concat(profile.header_lines) if profile
       prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)

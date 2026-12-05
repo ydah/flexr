@@ -21,12 +21,12 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `check SPEC` | Compile and render diagnostics | Human or JSON diagnostics |
 | `fix SPEC` | Verify and apply supported diagnostic fixes | Updated spec, or full source with `--dry-run` |
 | `diff LEFT RIGHT` | Compare the first rule selection in each lexical state | Shortest differences, or a proof status |
-| `stats SPEC` | Report DFA states, byte classes, and table sizes | JSON |
+| `stats SPEC` | Report DFA states, byte classes, table sizes, and lexer capabilities | JSON |
 | `tokens SPEC` | Print names declared by `emits` | Space-separated names |
 | `dot SPEC` | Render the DFA as Graphviz DOT | DOT on stdout |
 | `trace SPEC` | Print DFA states, or trace input when supplied | Human or JSON input trace |
 | `skeleton SPEC` | Build shortest inputs that cover DFA transitions | Human or JSON coverage report |
-| `explain SPEC` | List parsed rules, patterns, and DFA backup bounds | Text on stdout |
+| `explain SPEC` | List parsed rules, patterns, and DFA backup bounds. Use `--capabilities` for lexer features. | Text on stdout |
 | `bench SPEC` | Run the benchmark harness | Benchmark output |
 | `import INPUT` | Translate flex, Rexical, or oedipus_lex input | Ruby on stdout or `--output` |
 | `export SPEC` | Translate a Flexr specification to a Rouge RegexLexer | Ruby on stdout or `--output` |
@@ -111,6 +111,7 @@ Options:
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input
       --generated             trace generated scanner
+      --capabilities          show lexer capabilities and their source locations (explain only)
       --residuals             show remaining DFA expressions (explain or trace)
       --verify                verify skeleton across all modes (executes SPEC actions)
       --target 2.0            report migration requirements (static check only)
@@ -288,6 +289,25 @@ input and the relevant rule location.
 The check covers the statically parsed rules and state actions. Constructs such
 as pattern algebra, lookbehind, arbitrary Ruby actions, and lexer method
 overrides produce diagnostics at their source locations.
+
+## Lexer capabilities
+
+```sh
+flexr explain lexer.flexr.rb --capabilities
+flexr stats lexer.flexr.rb
+```
+
+The capability list describes the compiled lexer, including its match
+policy, regexp context, and enabled stream features. Explain shows source
+lines for capabilities associated with a declaration or an action. For
+example, `opaque_actions` identifies rule blocks whose effects static
+analysis cannot determine. These actions need `pure_actions: true` for
+incremental reuse and use serial scanning with `parallel_tokens`.
+
+Stats lists the capability names in the JSON `capabilities` field. If a
+lexical state is also named `capabilities`, the JSON `states` field holds
+the per-state records. Use `--lrama-grammar PATH` with either command to
+include parser-state contexts for that grammar.
 
 ## DFA residuals
 
