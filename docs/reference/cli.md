@@ -197,7 +197,8 @@ ranges. Other value expressions fail the check at the expression's location.
 
 Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,
-and indentation are outside this subset.
+indentation, previous-token filters, and candidate rejection are outside
+this subset.
 
 ## Automatic fixes
 

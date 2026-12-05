@@ -14,7 +14,7 @@ module Flexr
 
     UNSUPPORTED_OPTIONS = {
       allow_empty_match: "empty matches", indentation: "indentation tokens", input_stack: "input stacks",
-      delegation: "lexer delegation", dynamic_delimiters: "runtime delimiters"
+      delegation: "lexer delegation", dynamic_delimiters: "runtime delimiters", reject: "candidate rejection"
     }.freeze
     LITERAL_NODES = [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::FloatNode,
                      Prism::SymbolNode, Prism::StringNode].freeze
@@ -27,6 +27,7 @@ module Flexr
       @parsed = parsed
       @compiled = compiled
       @backend = backend.to_sym
+      @regexp_options = parsed.config.fetch(:options, {}).slice(:unicode, :max_backreference_expansion)
       @diagnostics = []
       @rules = []
       @eof = {}
@@ -71,6 +72,7 @@ module Flexr
       when :input_stack then @parsed.uses_input_stack
       when :delegation then @parsed.uses_delegation
       when :dynamic_delimiters then @parsed.uses_dynamic_delimiters
+      when :reject then @parsed.respond_to?(:uses_reject) && @parsed.uses_reject
       else false
       end
     end
@@ -79,12 +81,13 @@ module Flexr
       compiled_rule = @compiled.rules.fetch(rule.index)
       span = rule.span
       blocker("dynamic token channels cannot be reproduced outside Ruby", span) if rule.dynamic_channel
+      blocker("previous-token filters are not supported by portable targets", span) if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
       unless @backend == :firstmatch
         analyze_compiled_rule(compiled_rule, span)
         if compiled_rule.trailing
           @trailers[rule.index] = compiled_rule.trailing_dfa || Flexr.compile_pattern(
             compiled_rule.trailing, encoding: @parsed.config.fetch(:encoding),
-            options: { unicode: @parsed.config.dig(:options, :unicode) == true }
+            options: @regexp_options
           )
         end
       end
@@ -99,7 +102,7 @@ module Flexr
 
     def analyze_compiled_rule(rule, span)
       blocker("regexp context requires Ruby pattern replay", span) if rule.contextual_patterns
-      asts = Array(rule.patterns).grep(::Regexp).map { |regexp| Flexr.parse_pattern(regexp) }
+      asts = Array(rule.patterns).grep(::Regexp).map { |regexp| Flexr.parse_pattern(regexp, options: @regexp_options) }
       return unless rule.capture_patterns || Array(rule.tagged_capture_programs).any? ||
         asts.any? { |ast| Regexp::AST.named_capture?(ast) }
 
