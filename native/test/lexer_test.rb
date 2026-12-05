@@ -40,33 +40,38 @@ class NativeLexerTest < Minitest::Test
     refute dependency.match?("flexr", "4.0.0")
   end
 
-  def test_runtime_and_generated_json_match_ruby
-    source = File.read(JSON_LEXER)
-    direct = Flexr::Generator.new(JSON_LEXER, options: {backend: :direct}).generate
-    [source, direct].each do |specification|
-      lexer = load_json_lexer(specification)
-      lexer.compile!
-      expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
-      actual, calls = native_calls { lexer.new(JSON_INPUT).each_token.to_a }
+  def test_runtime_json_matches_ruby
+    lexer = load_json_lexer(File.read(JSON_LEXER))
+    lexer.compile!
+    expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
+    actual, calls = native_calls { lexer.new(JSON_INPUT).each_token.to_a }
 
-      assert_operator calls, :>, 0
-      assert_equal expected, actual
-    end
+    assert_operator calls, :>, 0
+    assert_equal expected, actual
   end
 
-  def test_generated_packed_json_matches_ruby_in_both_token_apis
+  def test_generated_packed_table_matches_ruby_in_both_token_apis
+    assert_generated_json_parity(:table, :packed)
+  end
+
+  def test_generated_direct_table_matches_ruby_in_both_token_apis
+    assert_generated_json_parity(:direct, :direct)
+  end
+
+  def assert_generated_json_parity(backend, representation)
     schema = Flexr::Generated::ARTIFACT_SCHEMA_VERSION
     abi = Flexr::Generated::RUNTIME_ABI_VERSION
     if (expected_schema = ENV.fetch("FLEXR_NATIVE_TEST_SCHEMA", nil))
       assert_equal Integer(expected_schema, 10), schema
     end
 
-    options = {backend: :table, table_format: :packed, table_compression: :full}
+    options = {backend: backend, table_format: :packed, table_compression: :full}
     artifact = Flexr::Generator.new(JSON_LEXER, options: options).generate
     assert_includes artifact, "# artifact-schema: #{schema}\n"
     assert_includes artifact, "# runtime-abi: #{abi}\n"
+    assert_match(/\b#{representation}: \{\s*encoding: :base64, bits: 16\b/, artifact) if schema == 3
     lexer = load_json_lexer(artifact)
-    assert lexer.compile!.machines.fetch(:initial).dfa.packed
+    assert lexer.compile!.machines.fetch(:initial).dfa.public_send(representation)
 
     expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
     batch, batches = native_calls(:materialize) { lexer.new(JSON_INPUT).tokens }

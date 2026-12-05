@@ -60,8 +60,10 @@ token loop. The generated artifact can also be loaded without the native gem.
 
 Build the extension with the `native` workflow's commands from the repository
 root. Then supply a Flexr compiler and runtime checkout for each schema. The test
-generates a packed JSON lexer with the selected compiler, verifies that both
-native token APIs run, and compares the complete streams with the Ruby scanner.
+generates JSON lexers using the `table` and `direct` backends, verifies that
+both native token APIs run, and compares the complete streams with the Ruby
+scanner. Flexr 2 packs the row table and uses a literal direct table. Flexr 3
+packs both formats and decodes them before handing them to the extension.
 
 ```sh
 FLEXR_NATIVE_TEST_SCHEMA=2 ruby -I/path/to/flexr-v2/lib -Inative/lib -Itmp/native-build native/test/lexer_test.rb
