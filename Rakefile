@@ -621,6 +621,19 @@ task :fuzz do
   puts "fuzz: #{checked_cases} inputs per example passed#{shard_label}"
 end
 
+namespace :js do
+  desc "Compare generated Ruby and JavaScript lexers for the portable examples (requires Node.js)"
+  task :conformance do
+    require_relative "tools/javascript_conformance"
+
+    passed = FlexrJavaScriptConformance.run(
+      cases: Integer(ENV.fetch("FLEXR_JS_CASES", "500"), 10), seed: Integer(ENV.fetch("FLEXR_SEED", "17"), 10),
+      report_path: ENV.fetch("FLEXR_JS_REPORT", nil)
+    )
+    abort "js:conformance: mismatches found" unless passed
+  end
+end
+
 namespace :verification do
   desc "Replay one saved mismatch (FLEXR_FAILURE_CASE=path/to/case.json)"
   task :replay do

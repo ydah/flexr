@@ -1,0 +1,10 @@
+date = 1979-05-27T07:32:00Z
+multi = """
+not supported
+"""
+bad = "unterminated
+also = 'unterminated
+"newline
+in string"
+weird = @ $ % ^ & * ( ) ~ `
+1.2.3 = .5

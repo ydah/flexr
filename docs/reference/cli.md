@@ -68,6 +68,8 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--format FMT` | `human`, `json`, `lrama` | `lrama` is for tokens only |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target 2.0` | none | Static check migration requirements and structured-token declarations |
+| `--target js` | ECMAScript module | Generation |
+| `--targets ruby,js` | Verification targets | Skeleton verification |
 | `--portable` | Flag | Static check of the [portable subset](#check-portability) |
 | `--dry-run` | Flag | Preview fixes on stdout |
 | `--accept-changes` | Flag | Approve changed or unverified fixes |
@@ -198,6 +200,17 @@ ranges. Other value expressions fail the check at the expression's location.
 Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,
 and indentation are outside this subset.
+
+## Generate JavaScript
+
+```sh
+flexr generate examples/json/lexer.flexr.rb --target js -o lexer.mjs
+flexr skeleton examples/json/lexer.flexr.rb --verify --targets ruby,js
+```
+
+Use the emitted module in Node.js or a browser. See
+[Generate a JavaScript lexer](../how-to/generate-a-javascript-lexer.md)
+for token values, error modes, and resource limits.
 
 ## Automatic fixes
 
