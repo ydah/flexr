@@ -116,6 +116,8 @@ Options:
       --generated             trace generated scanner
       --residuals             show remaining DFA expressions (explain or trace)
       --verify                verify skeleton across all modes (executes SPEC actions)
+      --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
+      --target js             generate an ECMAScript module (generation only)
       --target 2.0            report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --dry-run               print the fixed spec without writing (fix only)
