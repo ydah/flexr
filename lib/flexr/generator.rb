@@ -63,7 +63,7 @@ module Flexr
 
     private
 
-    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar].freeze
+    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar racc_grammar rbs].freeze
     private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
 
     def generate_javascript

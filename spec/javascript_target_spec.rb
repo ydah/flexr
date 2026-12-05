@@ -307,6 +307,13 @@ RSpec.describe "JavaScript target" do
     expect(targets.fetch("matched")).to eq(targets.fetch("compared"))
   end
 
+  it "rejects Racc parser tables and RBS output requested through the generator" do
+    { racc_grammar: "parser.y", rbs: "lexer.rbs" }.each do |option, path|
+      generator = Flexr::Generator.new(example_path("toml"), options: { target: :js, option => path })
+      expect { generator.generate }.to raise_error(ArgumentError, "--target js cannot be combined with --#{option.to_s.tr('_', '-')}")
+    end
+  end
+
   it "detects a JavaScript module that diverges from Ruby" do
     require "flexr/javascript"
     conformance = Flexr::JavaScript::Conformance.new(example_path("toml"))
