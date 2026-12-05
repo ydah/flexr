@@ -51,6 +51,7 @@ module Flexr
         @dfa_cache = directory && DfaCache.new(directory, @spec, @state_limit, construction: @construction)
         validate_match_policy
         validate_rules
+        validate_token_filters
         state_names = effective_states
         machines = state_names.to_h do |state_name|
           rules = rules_for(state_name)
@@ -746,7 +747,7 @@ module Flexr
         present = compiled.machines.flat_map do |state_name, machine|
           dfa = machine.dfa
           next shortest_winners(dfa, rules_for(state_name)) if shortest_state?(state_name)
-          next dfa.accepts.filter_map { |acceptances| acceptances.first&.rule_index } unless dfa.context_dependent_end?
+          next row_winners(dfa) unless dfa.context_dependent_end?
 
           # DFA acceptance order alone cannot establish shadowing with trailing or first-match rules.
           next dfa.rule_ids if @spec.backend == :firstmatch || rules_for(state_name).any?(&:trailing)
@@ -820,6 +821,8 @@ module Flexr
             help: "rewrite capturing groups as (?:...) and extract text in the action"
           )
         end
+
+        diagnostics.concat(ineligible_filter_diagnostics)
 
         undeclared_token_rules.each do |token, rule|
           diagnostics << Diagnostics.warning(
@@ -1069,6 +1072,17 @@ module Flexr
         TokenDiff.reachable_rules(side, encoding: @spec.encoding, limit: @state_limit)
       end
 
+      # A rule that loses only to filtered rules still wins after tokens that disable them.
+      def row_winners(dfa)
+        return dfa.accepts.filter_map { |acceptances| acceptances.first&.rule_index } unless
+          @spec.rules.any? { |rule| rule.after_token || rule.not_after_token }
+
+        masks = Runtime::TokenFilters::Table.build(@spec.rules).masks
+        dfa.accepts.flat_map do |acceptances|
+          masks.filter_map { |mask| acceptances.find { |acceptance| mask[acceptance.rule_index] }&.rule_index }
+        end.uniq
+      end
+
       def shadowed_rules(compiled)
         shadowers = Hash.new { |hash, key| hash[key] = [] }
         compiled.machines.each do |state_name, machine|
@@ -1144,6 +1158,63 @@ module Flexr
           tokens.each { |token| rules_by_token[token] ||= rule }
         end
         emitted.except(*declared)
+      end
+
+      def validate_token_filters
+        declared = Array(@spec.declared_tokens)
+        return if declared.empty?
+
+        # Keyword tables also declare types, so rule emissions stay known and W014 covers them.
+        known = declared + [:error] + Array(@spec.options[:indentation]&.values_at(:newline, :indent, :dedent)) +
+                @spec.rules.flat_map { |rule| rule.emits || (rule.emit? ? [rule.action.last] : []) }
+        @spec.rules.each do |rule|
+          %i[after_token not_after_token].each do |name|
+            unknown = Array(rule[name]).compact - known
+            next if unknown.empty?
+
+            diagnostic = Diagnostics.error(
+              "FLEXR-E018", "#{name}: names #{unknown.map(&:inspect).join(', ')}, which emits does not declare",
+              location: rule.location, help: "declare the type with emits or correct its name"
+            )
+            raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+          end
+        end
+      end
+
+      def ineligible_filter_diagnostics
+        filtered = @spec.rules.select { |rule| Runtime::TokenFilters.filtered?(rule) }
+        kinds = previous_token_kinds unless filtered.empty?
+        return [] unless kinds
+
+        filtered.filter_map do |rule|
+          next if kinds.any? { |kind| Runtime::TokenFilters.eligible?(rule, kind) }
+
+          name, types = rule.after_token ? [:after_token, rule.after_token] : [:not_after_token, rule.not_after_token]
+          possible = kinds.map { |kind| kind.nil? ? "the start of input" : kind.inspect }.join(", ")
+          note = "the previous token can be #{possible}"
+          trivia = types.compact.select { |type| channel_token_type?(type) } - kinds
+          note += "; #{trivia.map(&:inspect).join(', ')} only appear on non-default channels, which do not count" unless trivia.empty?
+          Diagnostics.warning("FLEXR-W027", "#{Diagnostics.rule_label(rule)} is never eligible under #{name}: #{types.inspect}",
+                              location: rule.location, note: note,
+                              help: "name a type that a default-channel rule emits, or remove the filter")
+        end
+      end
+
+      # Every type a default-channel token can have, or nil if an action may emit any type.
+      def previous_token_kinds
+        producers = @spec.rules.reject { |rule| rule.channel || rule.skip? }
+        return if @spec.options[:delegation] || !producers.all? { |rule| rule.emits || rule.emit? }
+
+        kinds = [nil, :error] + producers.flat_map { |rule| rule.emits || [rule.action.last] }
+        @spec.options[:keyword_tables]&.each do |base, table|
+          kinds.concat(table.each_value.map(&:first)) if kinds.include?(base)
+        end
+        kinds.concat(@spec.options[:indentation].values_at(:newline, :indent, :dedent)) if @spec.options[:indentation]
+        kinds.uniq
+      end
+
+      def channel_token_type?(type)
+        @spec.rules.any? { |rule| rule.channel && rule.emit? && rule.action.last == type }
       end
 
       def variable_trailing_rules

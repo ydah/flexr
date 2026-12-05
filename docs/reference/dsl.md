@@ -4,7 +4,7 @@ The DSL is extended onto a subclass of `Flexr::Lexer`. Class bodies are normal
 Ruby and may contain constants, methods, requires, comments, and ordinary
 expressions.
 
-## `rule(pattern, skip: false, emit: nil, followed_by: nil, channel: :default, priority: 0, emits: nil, &action)`
+## `rule(pattern, skip: false, emit: nil, followed_by: nil, channel: :default, priority: 0, emits: nil, after_token: nil, not_after_token: nil, &action)`
 
 Registers one rule. `pattern` is a `Regexp`, `String`, `Flexr::Pattern`, or an
 array containing those values. A string is matched literally. Array members
@@ -144,6 +144,54 @@ ties in body length. Source order breaks ties between
 equal priorities. For example, a later `rule("if", emit: :IF, priority: 10)`
 can win over an identifier rule on `if`, while the identifier rule still
 wins on `ifx`.
+
+`after_token:` and `not_after_token:` make a rule eligible only after, or
+only not after, a token of the given types. Pass one Symbol or a nonempty
+array of Symbols. A `nil` element names the start of input. A rule can use
+only one of the two options. The previous token is the last token the lexer
+produced on the default channel, including recovered `:error` tokens.
+Skipped input and other channels leave it unchanged. Before the first token
+and after `seek`, the previous token is the start of input. A token typed
+`nil`, such as one from a rule without `emit:` or a block, is an ordinary
+token and is not the start of input. Longest match and priority apply only
+to the eligible rules, so a division operator and a regexp literal can
+share `/` without `expect:`:
+
+```ruby
+OPERANDS = %i[IDENT NUMBER RPAREN REGEX].freeze
+rule("/", emit: :DIV, after_token: OPERANDS)
+rule(%r{/(?:[^/\\\n]|\\.)+/[a-z]*}, emit: :REGEX, not_after_token: OPERANDS)
+```
+
+`a / b / c` yields `DIV` tokens, and `x = /b c/g` yields one `REGEX`.
+
+The previous token has the type that the lexer returns:
+
+- Keyword tables apply first, so `return` remapped from `IDENT` counts as
+  `RETURN`. Overriding `emit` also changes the type; changes made by
+  overriding `next_token` do not.
+- A delegated capture counts as its last returned token. If the parent
+  action also emits, the parent's token comes last and counts.
+- `indentation` counts `NEWLINE`, `INDENT`, and `DEDENT`. A rule matched where
+  an `INDENT` or `DEDENT` is pending sees that type, because the layout
+  token comes before the matched token. A `NEWLINE` that indentation drops on
+  a blank line or inside brackets does not count.
+- `push_input` starts the pushed input at the start of input. When the
+  pushed input ends, the parent's previous token returns.
+
+Checkpoints, incremental relexing, parallel scanning, streaming and push
+input, and generated or standalone lexers carry the previous token.
+Generated lexers reject `--profile` for specifications that use these
+filters, and `flexr export --to rouge` rejects them.
+
+If the class declares `emits` or `keywords`, every filter type must be
+declared, emitted by a rule, `:error`, or an indentation type. Otherwise
+compilation fails with `FLEXR-E018`. When every default-channel rule states
+its types with `emit:` or `emits:`, `FLEXR-W027` reports a filter that no
+possible previous token satisfies, such as one that names only a comment
+channel's type. Static generation requires Symbol literals or
+statically resolvable constants; with `--eval`, a Ruby expression can
+compute them.
 
 ## `state(*names, inclusive: false, match: :longest, &block)`
 

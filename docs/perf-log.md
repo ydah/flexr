@@ -1094,3 +1094,49 @@ a storage index before the exposed backing string ran its `bytesize` method.
 If that method discarded more input, the variant returned a discarded byte.
 The two alternatives preserved the public string and IO callbacks. Both had
 overlapping CPU time ranges with the original implementation.
+
+## 2026-12-05: Previous-token rule filters
+
+`after_token:` and `not_after_token:` keep one DFA per lexical state. A scan
+with filters reads a view of that DFA whose acceptance rows omit the rules
+the previous default-channel token disables. Lexers without filters keep
+their scan paths. For every example specification, the table and direct
+generated sources are byte-identical to the previous revision. On the JSON
+example, per-token method calls, allocations, and Ruby VM cache counters
+matched the previous revision in generated and runtime scans. The
+standalone core grew by 79 bytes. The incremental sources shrank by 2 bytes
+because boundary convergence now compares every field except the coordinates.
+
+These timings come from Ruby 3.4.13 (arm64-darwin25) on a host with a load
+average near 8. The JSON scan comparison ran 11 alternating fresh processes
+per revision, timing process CPU over seven scans each. The table gives the
+median of the process medians.
+
+| JSON example, filters unused | Before (tokens/s) | After (tokens/s) |
+| --- | ---: | ---: |
+| Runtime | 401,117 | 403,655 |
+| Generated | 507,316 | 491,701 |
+
+Single runs varied by more than the 3% generated difference. Two
+alternating pairs of `benchmark/feature_costs.rb --iterations 5` from the
+previous revision compared unused scanners. Their geometric mean ratios
+were 1.032 and 0.970. Single ratios ran from 0.87 to 1.30, and different
+features fell below 0.99 in each pair. These runs therefore neither confirm
+nor rule out a 1% regression. Repeat the check on a quiet machine.
+
+The `after_token` case added to `benchmark/feature_costs.rb` measures the
+active feature. A masked rule still extends the DFA walk, so `/` after a
+word reads ahead through the regexp rule's states. With a regexp rule that
+cannot extend past `/x/`, filtered scanning ran at 0.78× (runtime) and
+0.72× (generated) of the unfiltered lexer. With `%r{/[a-z ]+/}` it ran at
+0.51× and 0.39×. Pruning transitions into states that cannot reach an
+eligible acceptance would remove the read-ahead for eager DFAs.
+
+The filtered scanner later read the previous token through a method so a
+pending indentation token can count, and it tracked tokens from a module
+prepended after keywords and delegation. One run of
+`benchmark/feature_costs.rb --iterations 5` at a load average near 5 measured
+the `after_token` case at 0.49× (runtime) and 0.40× (generated). These
+ratios are within the variation reported above. The table and direct
+sources for every example specification remained byte-identical to the
+previous revision.

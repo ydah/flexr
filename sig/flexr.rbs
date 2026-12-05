@@ -48,7 +48,7 @@ module Flexr
       def use: (::Module) -> nil
     end
 
-    def rule: (pattern | Array[pattern], ?skip: bool, ?emit: untyped, ?followed_by: pattern?, ?channel: Symbol, ?priority: Integer, ?emits: (Symbol | Array[Symbol])?) ?{ () [self: Lexer] -> untyped } -> nil
+    def rule: (pattern | Array[pattern], ?skip: bool, ?emit: untyped, ?followed_by: pattern?, ?channel: Symbol, ?priority: Integer, ?emits: (Symbol | Array[Symbol])?, ?after_token: (Symbol | Array[Symbol?])?, ?not_after_token: (Symbol | Array[Symbol?])?) ?{ () [self: Lexer] -> untyped } -> nil
     def pattern: (*pattern_operand) -> Pattern
                | (regexp: String) -> Pattern
     def upto: (pattern_operand) -> Pattern
@@ -60,7 +60,7 @@ module Flexr
   end
 
   module DSL
-    def rule: (pattern | Array[pattern], ?skip: bool, ?emit: untyped, ?followed_by: pattern?, ?channel: Symbol, ?priority: Integer, ?emits: (Symbol | Array[Symbol])?) ?{ () [self: Lexer] -> untyped } -> nil
+    def rule: (pattern | Array[pattern], ?skip: bool, ?emit: untyped, ?followed_by: pattern?, ?channel: Symbol, ?priority: Integer, ?emits: (Symbol | Array[Symbol])?, ?after_token: (Symbol | Array[Symbol?])?, ?not_after_token: (Symbol | Array[Symbol?])?) ?{ () [self: Lexer] -> untyped } -> nil
     def pattern: (*pattern_operand) -> Pattern
                | (regexp: String) -> Pattern
     def upto: (pattern_operand) -> Pattern
