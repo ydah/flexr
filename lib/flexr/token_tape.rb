@@ -4,7 +4,7 @@ module Flexr
   class TokenTape
     include Enumerable
 
-    LF = "\n".freeze
+    LF = "\n"
 
     def self.scan(lexer_class, input, channels:, filename:)
       raise ArgumentError, "channels must be :default or :all" unless %i[default all].include?(channels)
@@ -125,9 +125,9 @@ module Flexr
         while (position = source.byteindex(LF, position + 1))
           @newlines << position
         end
-        if utf8 && !source.ascii_only?
-          source.each_byte.with_index { |byte, index| @continuations << index if (byte & 0xc0) == 0x80 }
-        end
+        return unless utf8 && !source.ascii_only?
+
+        source.each_byte.with_index { |byte, index| @continuations << index if (byte & 0xc0) == 0x80 }
       end
 
       def token_location(first, last, filename, eager_columns:)
@@ -240,7 +240,8 @@ module Flexr
         snapshots = {}.compare_by_identity
         tokens.each_with_index do |token, index|
           buffer, location, channel = __flexr_tape_emission(token)
-          type, value = token[0], token[1]
+          type = token[0]
+          value = token[1]
           id = ids.fetch(type) { ids[type] = ids.size }
           rows.push(id, location.byte_begin, location.byte_end)
           source = buffer.source

@@ -60,7 +60,10 @@ RSpec.describe Flexr::Lexer, ".tape" do
     lexer = Class.new(Flexr::Lexer) do
       option :input_stack
       rule("@", skip: true) { raise "skip wins" }
-      rule("!") { push_input("é"); skip }
+      rule("!") do
+        push_input("é")
+        skip
+      end
       rule("é") { emit :VALUE, 7 }
       rule("a", emit: :A)
     end
