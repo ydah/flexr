@@ -4,7 +4,7 @@ require "open3"
 
 module Flexr
   module Source
-    class GitRevision < Data.define(:commit, :source)
+    GitRevision = Data.define(:commit, :source) do
       def self.read(path, ref)
         git = ["git", "-C", File.dirname(File.expand_path(path))]
         sha, _, status = Open3.capture3(*git, "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}")
