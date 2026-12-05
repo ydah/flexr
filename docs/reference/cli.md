@@ -237,6 +237,38 @@ Exit status 0 means all compared states are equal. Exit status 1 means at
 least one state differs. Exit status 2 means the command encountered a
 compilation error or could not establish equality.
 
+## Verify a generated artifact
+
+```sh
+flexr generate lexer.flexr.rb -o lexer.rb
+flexr certify lexer.flexr.rb --artifact lexer.rb --baseline origin/main -o lexer.cert.json
+flexr certify --verify lexer.cert.json
+```
+
+Run both commands from the project root. The certificate records relative
+paths, SHA-256 digests for the normalized source and artifact, its generated
+payload digest, generator and Unicode versions, required capabilities,
+transition coverage, and the runtime, generated, and standalone skeleton
+comparison. The optional baseline is pinned to the resolved Git commit. A
+change or inconclusive state is recorded with its comparison result.
+
+Certification requires a reproducible static Ruby artifact with the
+specification's default generator settings, or its standalone equivalent.
+Verification checks the recorded digests, regenerates the artifact, and
+repeats the comparisons. Both commands execute the specification's Ruby
+actions on skeleton inputs. Review input code and verify any external
+signature before replaying a certificate. A certificate contains no timestamp
+or signature, so a release job can sign its exact bytes with an external tool.
+For example, sign with an existing RSA private key. The recipient verifies
+the signature with the release public key obtained through a trusted channel,
+then replays the recorded checks from the project root.
+
+```sh
+openssl dgst -sha256 -sign release-private.pem -out lexer.cert.sig lexer.cert.json
+openssl dgst -sha256 -verify release-public.pem -signature lexer.cert.sig lexer.cert.json
+flexr certify --verify lexer.cert.json
+```
+
 ## Generate for Ruby 2.5 or 3.0
 
 ```sh
