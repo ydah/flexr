@@ -58,6 +58,23 @@ RSpec.describe "benchmark workloads" do
     expect(errors).to match(/standalone/i).and match(/parity|token/i)
   end
 
+  it "checks the token values returned by a custom tokens method" do
+    specification = <<~'RUBY'
+      class WorkloadLexer < Flexr::Lexer
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/\s+/, skip: true)
+
+        def tokens
+          super.map { |type, value| [type, defined?(Flexr::Source) ? value : value.upcase] }
+        end
+      end
+    RUBY
+    output, errors, status = benchmark(specification, "--verify-parity")
+    expect(status.exitstatus).to eq(1), errors
+    expect(output).to be_empty
+    expect(errors).to match(/standalone token parity/)
+  end
+
   it "ignores reference sharing when the lexer emits the same token values" do
     specification = <<~'RUBY'
       class WorkloadLexer < Flexr::Lexer
