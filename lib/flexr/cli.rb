@@ -320,6 +320,10 @@ module Flexr
     def diff_state_json(entry)
       result = entry.result
       values = { state: diff_json_name(entry.state), status: result.status }
+      if (previous = entry.previous_token)
+        values[:previous_token] = { kind: previous.kind }
+        values[:previous_token][:token] = diff_json_name(previous.token) if previous.token
+      end
       values[:reason] = result.reason if result.reason
       if result.input
         input = result.input.dup.force_encoding(Encoding::UTF_8)
@@ -355,7 +359,12 @@ module Flexr
       result = entry.result
       name = entry.state.to_s
       name = name.inspect unless name.ascii_only? && /\A[a-zA-Z0-9_]+\z/.match?(name)
-      out.puts "state #{name}:"
+      previous = case entry.previous_token&.kind
+      when :start then " at the start of input"
+      when :token then " after #{entry.previous_token.token.inspect}"
+      when :other then " after other tokens"
+      end
+      out.puts "state #{name}#{previous}:"
       if result.input
         out.puts "  #{result.input.inspect} at byte #{result.offset}"
         out.puts "  left  #{diff_match_description(result.left, result)}"

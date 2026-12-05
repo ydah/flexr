@@ -37,12 +37,13 @@ Source ranges are available for:
 - Ruby syntax errors (`FLEXR-E010`).
 - Static DSL errors: unsupported encoding (`FLEXR-E011`), `reject` actions
   (`FLEXR-E013`), unresolved expressions or unsupported DSL structure
-  (`FLEXR-E017`), and invalid pattern or trailing-context types (`FLEXR-E018`).
+  (`FLEXR-E017`), and invalid pattern, trailing-context, or previous-token
+  filter values (`FLEXR-E018`).
 - Rule compilation errors, including empty matches (`FLEXR-E005`), repetition
   limits (`FLEXR-E007`), misplaced anchors (`FLEXR-E009`), and unsupported regexp
   constructs (`FLEXR-E014`), including errors in trailing context.
 - Rule warnings: `FLEXR-W001`, `FLEXR-W003`, `FLEXR-W010`, `FLEXR-W012`,
-  `FLEXR-W013`, and `FLEXR-W014`.
+  `FLEXR-W013`, `FLEXR-W014`, and `FLEXR-W026`.
 - Rule overlap information: `FLEXR-I001`, pointing to the lower-ranked rule.
 - State and specification diagnostics: DFA state limits (`FLEXR-E006`), empty
   states (`FLEXR-W002`), large transition tables (`FLEXR-W011`), and slow DFA
@@ -150,7 +151,7 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E013` | `reject` is not supported | Use states and `less` |
 | `FLEXR-E014` | Regexp construct is not DFA-compatible | Follow the diagnostic alternative |
 | `FLEXR-E017` | Pattern is not statically resolvable | Rewrite as a static expression or use trusted `--eval` |
-| `FLEXR-E018` | A rule pattern, trailing context, channel, priority, or `emits:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
+| `FLEXR-E018` | A rule pattern, trailing context, channel, priority, `emits:`, `after_token:`, or `not_after_token:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
 | `FLEXR-E019` | Prism is unavailable for generation | Install the generator dependencies |
 | `FLEXR-E020` | Generated artifact metadata is missing or incompatible | Regenerate with the installed flexr version |
 | `FLEXR-E021` | An action or state cycle made no input progress | Consume input or break the state cycle |
@@ -286,6 +287,14 @@ the diagnostics apply when the escape reaches the parser unchanged.
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
 | `FLEXR-W025` | The parser-state ambiguity check is incomplete | Inspect the reason in the diagnostic |
+| `FLEXR-W026` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
+
+`FLEXR-E018` also rejects a rule that uses both `after_token:` and
+`not_after_token:`. If the class declares `emits` or `keywords`, it rejects a
+filter type that is not declared, emitted by a rule, `:error`, or an
+indentation type. `FLEXR-W026` needs every default-channel rule to state its
+types with `emit:` or `emits:`. Its note lists the possible previous tokens
+and names filter types that appear only on non-default channels.
 
 `--warn all` includes `FLEXR-W023` for longest-match backends. Its note
 shows the shortest prefix that visits a nonaccepting cycle after an

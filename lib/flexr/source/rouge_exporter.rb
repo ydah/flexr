@@ -93,6 +93,8 @@ module Flexr
 
       def rouge_pattern(pattern, rule)
         unsupported!("Rouge export cannot represent trailing context", rule.span) if rule.trailing
+        unsupported!("Rouge export cannot represent after_token: or not_after_token:", rule.span) if
+          rule.after_token || rule.not_after_token
         unsupported!("Rouge export cannot represent pattern algebra", rule.span) if pattern.is_a?(Pattern)
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         unsupported!("Rouge export cannot represent this regexp encoding", rule.span) if

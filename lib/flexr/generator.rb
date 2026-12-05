@@ -80,6 +80,9 @@ module Flexr
     def generate_static(parsed)
       raise ArgumentError, "--profile requires a DFA backend; firstmatch cannot be profiled" if
         @options[:profile] && @options.fetch(:backend, parsed.config[:backend]).to_sym == :firstmatch
+      # Profile plans are chosen per lexer state and cannot see the previous token.
+      raise ArgumentError, "--profile does not support after_token: or not_after_token: rules" if
+        @options[:profile] && token_filters?(parsed)
 
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
@@ -107,6 +110,11 @@ module Flexr
       if parsed.rules.any? { |rule| !rule.priority.to_i.zero? }
         guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support explicit rule priority")' \
           ' unless Flexr::IR::Rule.method_defined?(:loses_priority_tie?)'
+        install = "#{guard}\n#{indent}#{install}"
+      end
+      if token_filters?(parsed)
+        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support previous-token rule filters")' \
+          ' unless defined?(Flexr::Runtime::TokenFilters)'
         install = "#{guard}\n#{indent}#{install}"
       end
       if parsed.rules.any?(&:channel)
@@ -170,7 +178,8 @@ module Flexr
       end
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
-        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile
+        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile,
+        token_filters: token_filters?(parsed)
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"
@@ -257,6 +266,9 @@ module Flexr
         priority = ("priority: #{rule.priority}, " unless rule.priority.to_i.zero?)
         channel = "channel: #{ruby_literal(rule.channel)}, " if rule.channel
         emits = "emits: #{ruby_literal(rule.emits)}, " if rule.emits
+        filters = %i[after_token not_after_token].filter_map do |name|
+          "#{name}: #{ruby_literal(rule[name])}, " if rule[name]
+        end.join
         capture_patterns = compiled_rule.capture_patterns
         captures = "capture_patterns: #{ruby_literal(capture_patterns)}, " if capture_patterns
         tagged = tagged_capture_expression(compiled_rule.tagged_capture_programs) if
@@ -267,7 +279,7 @@ module Flexr
           "#{trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa)}" \
           "#{priority}" \
           "action: #{generated_rule_action(rule)}, states: #{rule.states.inspect}, " \
-          "#{channel}#{emits}#{captures}#{tagged}#{context}bol_only: #{ruby_literal(rule.bol_only)}, end_anchor: #{ruby_literal(rule.end_anchor)} }"
+          "#{channel}#{emits}#{filters}#{captures}#{tagged}#{context}bol_only: #{ruby_literal(rule.bol_only)}, end_anchor: #{ruby_literal(rule.end_anchor)} }"
       end
       "{ artifact: #{ruby_literal(artifact_metadata)}, rules: [#{definitions.join(', ')}], " \
         "backend: #{ruby_literal(effective_backend(parsed))}, " \
@@ -311,7 +323,8 @@ module Flexr
       rules = parsed.rules.map do |rule|
         IR::Rule.new(index: rule.index, patterns: rule.patterns, trailing: normalize_trailing(rule.trailing),
                      action: rule.action, states: rule.states, bol_only: rule.bol_only,
-                     end_anchor: rule.end_anchor, location: rule.span, channel: rule.channel, priority: rule.priority, emits: rule.emits)
+                     end_anchor: rule.end_anchor, location: rule.span, channel: rule.channel, priority: rule.priority, emits: rule.emits,
+                     after_token: rule.after_token, not_after_token: rule.not_after_token)
       rescue CompileError => e
         e.diagnostic.location ||= rule.span if e.diagnostic
         raise
@@ -461,6 +474,7 @@ module Flexr
         parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
+      sources << "runtime/token_filters.rb" if token_filters?(parsed)
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
         compiled.rules.any? { |rule| rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs }
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)
@@ -506,6 +520,10 @@ module Flexr
 
     def matcher_runtime?(parsed)
       effective_backend(parsed) == :firstmatch || parsed.rules.any?(&:trailing)
+    end
+
+    def token_filters?(parsed)
+      parsed.rules.any? { |rule| rule.after_token || rule.not_after_token }
     end
 
     def uses_delegation?(parsed)
@@ -701,6 +719,8 @@ module Flexr
         rule.trailing = runtime_rule.trailing
         rule.emits = runtime_rule.emits
         rule.priority = runtime_rule.priority
+        rule.after_token = runtime_rule.after_token
+        rule.not_after_token = runtime_rule.not_after_token
         next unless rule.dynamic_channel || rule.channel || runtime_rule.channel
 
         rule.channel = runtime_rule.channel
