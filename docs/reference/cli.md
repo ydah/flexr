@@ -68,6 +68,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--format FMT` | `human`, `json`, `lrama` | `lrama` is for tokens only |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target 2.0` | none | Static check migration requirements and structured-token declarations |
+| `--portable` | Flag | Static check of the [portable subset](#check-portability) |
 | `--dry-run` | Flag | Preview fixes on stdout |
 | `--accept-changes` | Flag | Approve changed or unverified fixes |
 | `--rule N` | Non-negative integer | Explain |
@@ -114,6 +115,7 @@ Options:
       --residuals             show remaining DFA expressions (explain or trace)
       --verify                verify skeleton across all modes (executes SPEC actions)
       --target 2.0            report migration requirements (static check only)
+      --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --dry-run               print the fixed spec without writing (fix only)
       --accept-changes        apply changed or unverified fixes (fix only)
       --from oedipus_lex      read an oedipus_lex .rex file (import only)
@@ -165,6 +167,37 @@ describe separate parts of the input.
 
 Use `--format json` for machine-readable diagnostics. With
 `--warn-as-error`, either warning fails the check.
+
+## Check portability
+
+```sh
+flexr check lexer.flexr.rb --portable
+```
+
+`--portable` lists the parts of a specification that a non-Ruby target cannot
+reproduce with the same token kinds, byte ranges, and values. Each finding
+points to its source location and states the reason. The check reads the
+specification statically and does not run its actions.
+
+A portability error reports `FLEXR-E038` and exits with status 1. The check
+accepts these constructs.
+
+- The `table`, `direct`, or `auto` backend with UTF-8 input.
+- Rules supported by compiled byte transition tables. This includes
+  pattern algebra, anchors, and trailing context when their predicates
+  are compiled into tables.
+- Lexical states, shortest-match states, priorities, token channels, and
+  declarative keyword remapping.
+- `emit:`, `skip: true`, actionless rules, and blocks composed of emit, skip,
+  push, pop, and begin-state operations. EOF actions can emit a token or skip.
+
+Portable values include text, literal values, and the supported operations
+`text.to_f`, `text.upcase`, and `text.byteslice` with literal indices or
+ranges. Other value expressions fail the check at the expression's location.
+
+Patterns that require replay through Ruby's regexp engine, named captures,
+`firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,
+and indentation are outside this subset.
 
 ## Automatic fixes
 

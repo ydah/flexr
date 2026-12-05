@@ -157,6 +157,10 @@ module Flexr
         when "--rule"
           rule_number = Integer(required_argument!(args, argument), 10)
           raise ArgumentError, "--rule must be non-negative" if rule_number.negative?
+        when "--portable"
+          raise ArgumentError, "--portable is only valid for check" unless command == :check
+
+          options.portable = true
         when "--grammar"
           raise ArgumentError, "--grammar is only valid for check" unless command == :check
           options.grammar = required_argument!(args, argument)
@@ -486,6 +490,8 @@ module Flexr
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
       end
       diagnostics.concat(Migration.diagnostics(parsed)) if options.target
+      portable = portability_diagnostics(parsed, compiled, options) if options.portable
+      diagnostics.concat(portable) if portable
       set = DiagnosticSet.new
       diagnostics.each { |diagnostic| set << diagnostic }
       if options.format == :json
@@ -495,8 +501,17 @@ module Flexr
                             source: diagnostic_source(spec, normalize: options.eval_mode))
       end
       return EXIT_FAILURE if options.warn_as_error && diagnostics.any?(&:warning?)
+      return EXIT_FAILURE if portable&.any?(&:error?)
 
       EXIT_OK
+    end
+
+    def portability_diagnostics(parsed, compiled, options)
+      require_relative "portability"
+
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend)).to_sym
+      diagnostics = Portability.new(parsed, compiled, backend: backend).diagnostics
+      options.warn_level == :none ? diagnostics.select(&:error?) : diagnostics
     end
 
     def parser_context_diagnostics(parsed, compiled, options)
@@ -866,6 +881,7 @@ module Flexr
               --residuals             show remaining DFA expressions (explain or trace)
               --verify                verify skeleton across all modes (executes SPEC actions)
               --target 2.0            report migration requirements (static check only)
+              --portable              list constructs that non-Ruby targets cannot reproduce (check only)
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
