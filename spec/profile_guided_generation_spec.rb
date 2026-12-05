@@ -145,6 +145,90 @@ RSpec.describe "profile-guided generation" do
     end
   end
 
+  it "offloads a UTF-8 cycle with an accepting partial iteration only after profiling" do
+    grammar = <<~'RUBY'
+      class ProfileFixtureLexer < Flexr::Lexer
+        token_kind :struct
+        rule(/(?:éx)+(?:é)?/, emit: :PAIRS)
+        rule(/[ !\n]+/, skip: true)
+      end
+    RUBY
+    path = write_file("cycle.flexr.rb", grammar)
+    training = ("éx" * 256 + "é!\n") * 3
+    corpus = write_file("cycle.txt", training)
+    profiled = generate("--profile", corpus, "--backend", "direct", lexer_spec: path)
+    ordinary = generate(lexer_spec: path)
+    explicit = lexer_from(grammar.sub("token_kind :struct", "token_kind :struct\n  accel :strscan"))
+    expect(metadata(profiled, "profile-strategies").fetch("whole_tokens").fetch("initial")).to include(0xc3)
+    expect(ordinary).not_to include("FLEXR_GENERATED_PROFILE_WHOLE_TOKENS")
+    expect(explicit.compile!.machines.fetch(:initial).whole_tokens&.[](0xc3)).to be_nil
+
+    expected = lexer_from(grammar)
+    actual = lexer_from(profiled)
+    [training.freeze, training.b.freeze, "éxéxé!!éx".freeze].each do |input|
+      calls = 0
+      trace = TracePoint.new(:c_call) do |event|
+        calls += 1 if event.method_id == :skip && event.self.is_a?(StringScanner)
+      end
+      expect(trace.enable { actual.new(input).tokens }).to eq(expected.new(input).tokens)
+      expect(calls).to be_positive
+    end
+
+    invalid = ("éxé".b + "\xff".b).force_encoding(Encoding::UTF_8).freeze
+    calls = 0
+    trace = TracePoint.new(:c_call) { |event| calls += 1 if event.method_id == :skip && event.self.is_a?(StringScanner) }
+    expect { trace.enable { actual.new(invalid).tokens } }.to raise_error(Flexr::LexError) { |error| expect(error.byte_pos).to eq(5) }
+    expect(calls).to eq(0)
+
+    standalone = generate("--profile", corpus, "--standalone", lexer_spec: path)
+    File.binwrite(output, standalone)
+    runner = <<~'RUBY'
+      load ARGV.fetch(0)
+      source = "éxéxé\n".b.freeze
+      scans = 0
+      trace = TracePoint.new(:c_call) do |event|
+        scans += 1 if event.method_id == :skip && event.self.is_a?(StringScanner)
+      end
+      token = trace.enable { ProfileFixtureLexer.new(source).tokens }.fetch(0)
+      abort "wrong verified scan" unless [token.type, token.value, token.location.byte_end] == [:PAIRS, "éxéxé".b, 8] && scans == 1
+    RUBY
+    _out, err, status = Open3.capture3({"RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems", "-e", runner, output)
+    expect(status).to be_success, err
+  end
+
+  it "keeps a hot structured branch in the DFA when reachable accepts select different rules" do
+    grammar = <<~'RUBY'
+      class ProfileFixtureLexer < Flexr::Lexer
+        rule(/(?:ab)+/, emit: :PAIRS)
+        rule(/(?:ab)+!/, emit: :BANG)
+        rule("\n", skip: true)
+      end
+    RUBY
+    path = write_file("ambiguous-cycle.flexr.rb", grammar)
+    corpus = write_file("ambiguous-cycle.txt", ("ab" * 256 + "\n") * 3)
+    artifact = generate("--profile", corpus, lexer_spec: path)
+    expect(metadata(artifact, "profile-strategies").fetch("whole_tokens")).to eq({})
+    expect(lexer_from(artifact).new("abab!\nab").tokens).to eq([[:BANG, "abab!"], [:PAIRS, "ab"]])
+  end
+
+  it "verifies three- and four-byte scalar ranges and keeps only single-entry cycles" do
+    grammar = <<~'RUBY'
+      class ProfileFixtureLexer < Flexr::Lexer
+        rule(/(?:[界語🦀-🦃]x)+/, emit: :WIDE)
+        rule(/(?:ab|acb)+/, emit: :COMPLEX)
+        rule("\n", skip: true)
+      end
+    RUBY
+    path = write_file("wide-cycle.flexr.rb", grammar)
+    training = ("界x🦀x語x🦃x" * 120 + "\n" + "🦀x界x" * 120 + "\n" + "abacb" * 160 + "\n") * 2
+    corpus = write_file("wide-cycle.txt", training)
+    artifact = generate("--profile", corpus, lexer_spec: path)
+    plans = metadata(artifact, "profile-strategies").fetch("whole_tokens").fetch("initial")
+    expect(plans).to include(0xe7, 0xf0)
+    expect(plans).not_to include("a".ord)
+    expect(lexer_from(artifact).new(training.freeze).tokens).to eq(lexer_from(grammar).new(training).tokens)
+  end
+
   it "does not run top-level code or rule blocks when profiling" do
     path = write_file("opaque.flexr.rb", <<~RUBY)
       require "flexr"
