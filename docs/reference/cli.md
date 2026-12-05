@@ -5,6 +5,7 @@ The executable is `flexr`, with usage:
 ```text
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
+flexr diff --base REF SPEC.rb [--format markdown]
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
 ```
@@ -65,7 +66,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
-| `--format FMT` | `human`, `json`, `lrama` | `lrama` is for tokens only |
+| `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target 2.0` | none | Static check migration requirements and structured-token declarations |
 | `--dry-run` | Flag | Preview fixes on stdout |
@@ -86,6 +87,7 @@ The complete help output is kept as a checked snapshot:
 <!-- flexr-help:start -->
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
+       flexr diff --base REF SPEC.rb [--format markdown]
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
 
@@ -105,7 +107,7 @@ Options:
   -W, --warn LEVEL           all | default | none
       --warn-as-error
       --color WHEN            auto | always | never
-      --format FMT            human | json | lrama (tokens only)
+      --format FMT            human | json | lrama (tokens only) | markdown (diff only)
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
@@ -203,6 +205,7 @@ as quick fixes for DFA backends.
 ```sh
 flexr diff previous.flexr.rb updated.flexr.rb
 flexr diff previous.flexr.rb updated.flexr.rb --format json
+flexr diff --base origin/main path/to/lexer.flexr.rb --format markdown
 ```
 
 For each lexical state, `diff` compares one rule selection using each
@@ -213,6 +216,11 @@ keyword remapping, channel, and literal state operations. A skipped rule still
 selects a body. An unmatched position is a separate outcome. The command
 reads both specifications statically and can compare trailing context,
 lookahead, and lookbehind.
+
+With `--base`, Flexr reads the same path from the named Git commit and
+compares it with the working file. Fetch the base commit before running the
+command in a shallow checkout. The Markdown report includes the shortest
+witness and the source line of each selected rule.
 
 The shortest witness is measured in bytes. It includes any input prefix
 needed for left context. The reported offset marks where matching starts in the
