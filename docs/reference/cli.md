@@ -92,8 +92,9 @@ Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
+       flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
-Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
+Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
 Options:
   -o, --output PATH          generated output path
   -b, --backend NAME         table | direct | firstmatch | auto

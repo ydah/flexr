@@ -8,8 +8,8 @@ module Flexr
       class FrameError < StandardError; end
 
       def initialize(input, output)
-        @input = input
-        @output = output
+        @input = input.binmode
+        @output = output.binmode
       end
 
       def read

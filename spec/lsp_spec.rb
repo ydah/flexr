@@ -4,6 +4,7 @@ require "json"
 require "open3"
 require "rbconfig"
 require "timeout"
+require_relative "../lib/flexr/lsp/transport"
 require_relative "../lib/flexr/text_positions"
 
 RSpec.describe "flexr lsp" do
@@ -54,6 +55,8 @@ RSpec.describe "flexr lsp" do
           spec = generated
         end
         Open3.popen3(RbConfig.ruby, "exe/flexr", "lsp", "--#{mode}", spec, "--token-map", map) do |stdin, stdout, stderr, process|
+          stdin.binmode
+          stdout.binmode
           send_message(stdin, "initialize", {capabilities: {}}, id: 1)
           capabilities = result(stdout, 1).fetch("capabilities")
           expect(capabilities).to include("positionEncoding" => "utf-16")
@@ -111,6 +114,26 @@ RSpec.describe "flexr lsp" do
           send_message(stdin, "exit")
           expect(process.value).to be_success, stderr.read
         end
+      end
+    end
+  end
+end
+
+RSpec.describe Flexr::LSP::Transport do
+  it "reads and writes exact frame bytes on streams that translate newlines" do
+    message = {"jsonrpc" => "2.0", "id" => 1, "result" => "😀"}
+    body = JSON.generate(message)
+    frame = "Content-Length: #{body.bytesize}\r\n\r\n#{body}".b
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "frame")
+      File.open(path, "w:UTF-8", crlf_newline: true) do |output|
+        described_class.new(StringIO.new, output).write(message)
+      end
+      expect(File.binread(path)).to eq(frame)
+
+      File.open(path, "r:UTF-8", universal_newline: true) do |input|
+        expect(described_class.new(input, StringIO.new).read).to eq(message)
       end
     end
   end
