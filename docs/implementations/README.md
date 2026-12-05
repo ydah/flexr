@@ -17,3 +17,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Verify and prepare the flexr 2 runtime](20261122_v2_runtime_implementation.md)
 - [Tagged DFA programs for named captures](20261124_tagged_capture_programs.md)
 - [Derive lexer capabilities](20261205_derive_runtime_composition_from_capabilities.md)
+- [Artifact schema 3 and runtime ABI 3](20261205_artifact_schema_3.md)

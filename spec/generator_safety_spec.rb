@@ -30,7 +30,7 @@ RSpec.describe "generated artifact safety" do
     expect(artifacts.last).to eq(
       schema_version: Flexr::Generated::ARTIFACT_SCHEMA_VERSION,
       compiler_version: "99.0.0", runtime_abi_version: Flexr::Generated::RUNTIME_ABI_VERSION,
-      unicode_version: Flexr::Unicode::VERSION
+      unicode_version: Flexr::Unicode::VERSION, capabilities: [:longest]
     )
   end
 

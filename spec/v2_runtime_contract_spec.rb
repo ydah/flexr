@@ -39,7 +39,7 @@ RSpec.describe "v2 runtime contracts" do
       expect(error.diagnostic.code).to eq("FLEXR-E020")
       expect(error.diagnostic.help).to include("regenerate")
     end
-    expect(Flexr::Generated.artifact_metadata).to include(schema_version: 2, runtime_abi_version: 2)
+    expect(Flexr::Generated.artifact_metadata).to include(schema_version: 3, runtime_abi_version: 3)
   end
 
   %i[table direct auto firstmatch].each do |backend|

@@ -133,7 +133,11 @@ failure; no Ruby syntax has been parsed yet.
 
 Incompatible generated artifacts (`FLEXR-E020`) identify the start of the file
 that installs the artifact, when that file exists. Direct installation calls
-without a readable caller file still report the regeneration guidance.
+without a readable caller file still report the regeneration guidance. A
+version mismatch names the first differing field in the note, for example
+`schema_version=2 (expected 3)`. When the runtime lacks capabilities that the
+artifact records, the message and the note, for example
+`missing capabilities: captures, channels`, name all of them in recorded order.
 
 | Code | Meaning | First fix to try |
 |---|---|---|
@@ -152,7 +156,7 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E017` | Pattern is not statically resolvable | Rewrite as a static expression or use trusted `--eval` |
 | `FLEXR-E018` | A rule pattern, trailing context, channel, priority, or `emits:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
 | `FLEXR-E019` | Prism is unavailable for generation | Install the generator dependencies |
-| `FLEXR-E020` | Generated artifact metadata is missing or incompatible | Regenerate with the installed flexr version |
+| `FLEXR-E020` | Generated artifact metadata is missing or incompatible, or the runtime lacks a recorded capability | Regenerate with the installed flexr version |
 | `FLEXR-E021` | An action or state cycle made no input progress | Consume input or break the state cycle |
 | `FLEXR-E022` | The retained streaming buffer is too large | Shorten tokens, raise the limit, or disable retention |
 | `FLEXR-E023` | Runtime work exceeded `max_steps` | Raise the limit or simplify the specification |

@@ -287,7 +287,7 @@ RSpec.describe "named regexp captures" do
       RUBY
       stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", runner, generated)
       expect(status).to be_success, stderr
-      expect(stdout).to include("FLEXR-E020", "runtime does not support named regexp captures")
+      expect(stdout).to include("FLEXR-E020", "missing capabilities: captures")
     end
   end
 

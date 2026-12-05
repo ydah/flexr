@@ -31,6 +31,13 @@ module Flexr
       unicode/property.rb unicode/reference_regexp.rb unicode/case_fold.rb regexp/matcher.rb automaton/reference_dfa.rb
     ].freeze
 
+    RULE_COLUMNS = %i[
+      index patterns pattern_conditions trailing trailing_dfa priority action states channel emits capture_patterns
+      tagged_capture_program_data contextual_patterns bol_only end_anchor
+    ].freeze
+    REQUIRED_RULE_COLUMNS = %i[index patterns pattern_conditions trailing action states bol_only end_anchor].freeze
+    private_constant :RULE_COLUMNS, :REQUIRED_RULE_COLUMNS
+
     def initialize(path, output: nil, eval_mode: false, options: {})
       @path = path
       @output = output
@@ -88,91 +95,15 @@ module Flexr
       contexts = parser_contexts(compiled)
       capabilities = Capabilities.derive(parsed, compiled, backend: effective_backend(parsed), parser_contexts: !contexts.nil?)
       profile = generation_profile(parsed, compiled, optimize: contexts.nil?) if @options[:profile]
-      payload = generated_payload(parsed, compiled)
+      payload = generated_payload(parsed, compiled, capabilities)
       indent = Source::Passthrough.indentation(parsed.source, parsed.first_dsl_offset)
+      # The payload lists the lexer's capabilities; the runtime names any it lacks with FLEXR-E020.
       install = "Flexr::Generated.install_compiled!(self, #{payload})\n"
-      if contexts
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support parser-state contexts")' \
-          ' unless defined?(Flexr::Runtime::ParserContexts)'
-        install = "#{guard}\n#{indent}#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n"
-      end
+      install = "#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n" if contexts
       shortest_states = parsed.config.dig(:options, :shortest_states)
-      if shortest_states
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support shortest-match states")' \
-          ' unless defined?(Flexr::Runtime::ShortestMatch)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.config.dig(:options, :indentation)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime lacks indentation support") unless respond_to?(:indentation)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.rules.any? { |rule| !rule.priority.to_i.zero? }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support explicit rule priority")' \
-          ' unless Flexr::IR::Rule.method_defined?(:loses_priority_tie?)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.rules.any?(&:channel)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support token channels")' \
-          ' unless defined?(Flexr::Runtime::Channels)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any?(&:capture_patterns)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support named regexp captures")' \
-          ' unless defined?(Flexr::Runtime::Captures)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_end_context?(compiled) || compiled.rules.any? { |rule| rule.capture_patterns&.any?(Array) }
-        capability = if regexp_end_context?(compiled)
-          "defined?(Flexr::Automaton::EndContext)"
-        else
-          "Flexr::Automaton::Acceptance.method_defined?(:valid_end?)"
-        end
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support next-byte conditions")'
-        install = "#{guard} unless #{capability}\n#{indent}#{install}"
-      end
-      if compiled.rules.any?(&:contextual_patterns)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support ordered regexp context")' \
-          ' unless defined?(Flexr::Runtime::ContextualRegexp)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.replay } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support ordered streaming regexp selection")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:replay)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.invalid_eof } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp source-end assertions")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:invalid_eof)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.capture_names } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp word boundary captures")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:capture_names)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_lookbehind?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp lookbehind")' \
-          ' unless defined?(Flexr::Runtime::Lookbehind)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_left_context?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp left context")' \
-          ' unless defined?(Flexr::Automaton::LeftContext)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_lookahead?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp lookahead")' \
-          ' unless defined?(Flexr::Automaton::Lookahead)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if uses_delegation?(parsed)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support lexer delegation")' \
-          ' unless defined?(Flexr::Runtime::DelegatedTokens)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
-        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile
+        parser_contexts: !contexts.nil?, profile: profile
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"
@@ -251,28 +182,35 @@ module Flexr
       Grammar::Lrama.read(path)
     end
 
-    def generated_payload(parsed, compiled)
-      definitions = parsed.rules.map do |rule|
+    # Schema 3 stores one Ruby literal column per rule field. Optional columns are
+    # omitted when no rule uses them.
+    def generated_payload(parsed, compiled, capabilities)
+      rows = parsed.rules.map do |rule|
         compiled_rule = compiled.rules.fetch(rule.index)
         conditions = Array(rule.pattern_conditions).map do |condition|
           [condition.rule_index, condition.pattern_index, condition.bol_only, condition.end_anchor]
         end
-        priority = ("priority: #{rule.priority}, " unless rule.priority.to_i.zero?)
-        channel = "channel: #{ruby_literal(rule.channel)}, " if rule.channel
-        emits = "emits: #{ruby_literal(rule.emits)}, " if rule.emits
-        capture_patterns = compiled_rule.capture_patterns
-        captures = "capture_patterns: #{ruby_literal(capture_patterns)}, " if capture_patterns
         tagged = tagged_capture_expression(compiled_rule.tagged_capture_programs) if
           compiled_rule.respond_to?(:tagged_capture_programs)
-        contextual = compiled_rule.contextual_patterns
-        context = "contextual_patterns: #{ruby_literal(contextual)}, " if contextual
-        "{ index: #{rule.index}, patterns: #{ruby_literal(rule.patterns)}, pattern_conditions: #{ruby_literal(conditions)}, trailing: #{ruby_literal(rule.trailing)}, " \
-          "#{trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa)}" \
-          "#{priority}" \
-          "action: #{generated_rule_action(rule)}, states: #{rule.states.inspect}, " \
-          "#{channel}#{emits}#{captures}#{tagged}#{context}bol_only: #{ruby_literal(rule.bol_only)}, end_anchor: #{ruby_literal(rule.end_anchor)} }"
+        {
+          index: rule.index.to_s, patterns: ruby_literal(rule.patterns), pattern_conditions: ruby_literal(conditions),
+          trailing: ruby_literal(rule.trailing), trailing_dfa: trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa),
+          priority: (rule.priority.to_s unless rule.priority.to_i.zero?), action: generated_rule_action(rule),
+          states: rule.states.inspect, channel: (ruby_literal(rule.channel) if rule.channel),
+          emits: (ruby_literal(rule.emits) if rule.emits),
+          capture_patterns: (ruby_literal(compiled_rule.capture_patterns) if compiled_rule.capture_patterns),
+          tagged_capture_program_data: tagged,
+          contextual_patterns: (ruby_literal(compiled_rule.contextual_patterns) if compiled_rule.contextual_patterns),
+          bol_only: ruby_literal(rule.bol_only), end_anchor: ruby_literal(rule.end_anchor)
+        }
       end
-      "{ artifact: #{ruby_literal(artifact_metadata)}, rules: [#{definitions.join(', ')}], " \
+      columns = RULE_COLUMNS.filter_map do |name|
+        values = rows.map { |row| row[name] }
+        next unless REQUIRED_RULE_COLUMNS.include?(name) || values.any?
+
+        "#{name}: [#{values.map { |value| value || 'nil' }.join(', ')}]"
+      end
+      "{ artifact: #{ruby_literal(artifact_metadata(capabilities.names.to_a))}, rules: { #{columns.join(', ')} }, " \
         "backend: #{ruby_literal(effective_backend(parsed))}, " \
         "token_kind: #{ruby_literal(@options.fetch(:token_kind, parsed.config[:token_kind]))}, " \
         "encoding: #{encoding_expression(parsed.config[:encoding])}, " \
@@ -300,11 +238,11 @@ module Flexr
         {byte_classes: program.byte_classes, rows: rows, acceptances: program.acceptances, groups: program.groups,
          register_count: program.register_count, encoding: program.encoding.name}
       end
-      "tagged_capture_program_data: #{ruby_literal(definitions)}, "
+      ruby_literal(definitions)
     end
 
-    def artifact_metadata
-      Generated.artifact_metadata
+    def artifact_metadata(capabilities)
+      Generated.artifact_metadata(capabilities)
     end
 
     def compile_parsed(parsed, construction: Automaton::Compiler::DEFAULT_CONSTRUCTION)
@@ -377,11 +315,11 @@ module Flexr
     end
 
     def trailing_dfa_expression(rule, parsed, dfa)
-      return "" unless rule.trailing
+      return unless rule.trailing
 
       dfa ||= Flexr.compile_pattern(normalize_trailing(rule.trailing), encoding: parsed.config[:encoding],
                                    options: { unicode: effective_options(parsed)[:unicode] == true })
-      "trailing_dfa: #{ruby_literal(dfa_data(dfa, compression: table_compression(parsed)))}, "
+      ruby_literal(dfa_data(dfa, compression: table_compression(parsed)))
     rescue CompileError => e
       e.diagnostic.location ||= rule.span if e.diagnostic
       raise
@@ -396,7 +334,8 @@ module Flexr
       data[:left_context] = dfa.left_context.to_h if dfa.left_context
       pack_tables = %i[rows full].include?(compression) || table_format == :packed
       if direct
-        data[:direct] = direct
+        # The direct backend keeps one flattened table; packing only changes its encoding.
+        data[:direct] = table_format == :packed ? Codegen::TablePacker.encode_direct(direct) : direct
       elsif pack_tables
         packed = Codegen::TablePacker.pack(dfa.transitions, compression: compression)
         data[:packed] = if table_format == :packed
@@ -437,7 +376,7 @@ module Flexr
     end
 
     def table_format
-      @options.fetch(:table_format, :literal).to_sym
+      @options.fetch(:table_format, :packed).to_sym
     end
 
     def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil)

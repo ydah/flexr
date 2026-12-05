@@ -60,7 +60,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
-| `--table-format VALUE` | `literal`, `packed` | Generation |
+| `--table-format VALUE` | `packed` (default), `literal` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. For `fix`, it limits the comparison search. |
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |

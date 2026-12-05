@@ -74,6 +74,7 @@ require_relative "lexer"
 require_relative "rules"
 require_relative "generated"
 require_relative "generated/tagged_capture_programs"
+require_relative "generated/runtime_capabilities"
 require_relative "automaton/lookahead"
 require_relative "runtime/lookbehind"
 

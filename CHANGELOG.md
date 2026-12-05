@@ -5,6 +5,22 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Added
+
+- Generated files record the capabilities they need. When the installed runtime cannot provide one, loading fails with `FLEXR-E020` and names every missing capability, for example `missing capabilities: captures, channels`.
+- `--table-format packed` also packs the flattened transition table of the `direct` backend. Packed tables use 16-bit integers when every value fits.
+
+### Changed
+
+- Generation writes artifact schema 3 for runtime ABI 3. Rule metadata is stored in columns, and transition tables are packed as Base64 by default. Pass `--table-format literal` to keep Ruby array literals.
+- Packed tables with at most 16,384 transition cells build dense rows on the first scan, as literal tables do. Larger packed tables are still scanned in packed form.
+
+### Upgrade notes
+
+- Regenerate non-standalone generated lexers. This runtime rejects schema 2 files with `FLEXR-E020` and the note `schema_version=2 (expected 3)`, and a flexr 2.3 runtime rejects schema 3 files in the same way, so deploy regenerated files together with the runtime. Standalone files embed their runtime and continue to load.
+- `FLEXR-E020` no longer reports messages such as `runtime does not support token channels`. Check the `missing capabilities:` note instead.
+- The tables in regenerated files are Base64 strings. Pass `--table-format literal` if you review table changes in diffs.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added
