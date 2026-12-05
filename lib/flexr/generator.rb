@@ -43,10 +43,12 @@ module Flexr
       raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
         @options[:lrama_grammar] && @options[:racc_grammar]
       raise ArgumentError, "--racc-grammar requires static generation; remove --eval" if @eval_mode && @options[:racc_grammar]
+      raise ArgumentError, "--rbs requires static generation; remove --eval" if @eval_mode && @options[:rbs]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
       grammar = @options[:lrama_grammar] || @options[:racc_grammar]
       ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
+      ensure_distinct_signature!(grammar)
       @legacy_ruby = legacy_target
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
@@ -61,10 +63,24 @@ module Flexr
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      write_signature(parsed) if @options[:rbs]
       result
     end
 
     private
+
+    def ensure_distinct_signature!(grammar)
+      return unless (signature = @options[:rbs])
+
+      [@path, grammar].compact.each { |input| ArtifactWriter.ensure_distinct!(input, signature) }
+      raise ArgumentError, "--rbs and the generated lexer must use different paths" if
+        @output && File.expand_path(signature) == File.expand_path(@output)
+    end
+
+    def write_signature(parsed)
+      require_relative "source/signature"
+      ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
+    end
 
     def legacy_target
       target = @options[:target_ruby]
