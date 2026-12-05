@@ -79,6 +79,8 @@ require_relative "runtime/lookbehind"
 
 
 module Flexr
+  autoload :TokenTape, File.expand_path("token_tape", __dir__)
+
   module Runtime
     autoload :Edit, File.expand_path("runtime/incremental", __dir__)
     autoload :Incremental, File.expand_path("runtime/incremental", __dir__)
