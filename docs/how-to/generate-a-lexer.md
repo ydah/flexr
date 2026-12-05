@@ -30,6 +30,24 @@ inputs. It is useful when a pattern is assembled by a method or external
 configuration, but it removes the static-analysis guarantee and can make the
 artifact depend on the build environment.
 
+## RBS signatures
+
+```sh
+flexr generate path/to/lexer.flexr.rb -o path/to/lexer.rb --rbs sig/lexer.rbs
+```
+
+`--rbs` writes a signature for the lexer class. `token_type` is a union of the
+Symbol kinds the lexer can emit. Flexr reads them from `emit:`, `emits:`,
+`emit :KIND` in rule actions, `emits` declarations, keyword tables, and
+indentation tokens. The signature types `next_token`, `tokens`,
+`each_token`, and `racc_next_token` with that union, so Steep reports a
+misspelled kind in an `expect:` array. Token values are `untyped`.
+
+If a rule action can emit a kind Flexr cannot read, and the lexer has no
+`emits` declaration, `token_type` is `Symbol`. Declare the kinds with `emits`
+to narrow it. Flexr uses the declaration as the list of kinds such actions can
+emit. `--rbs` requires static generation.
+
 ## Reproducible builds
 
 Commit generated files when downstream consumers should not need Prism, or

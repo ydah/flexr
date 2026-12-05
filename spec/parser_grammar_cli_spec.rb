@@ -3,7 +3,7 @@
 require "json"
 require "stringio"
 
-RSpec.describe "CLI parser grammar options" do
+RSpec.describe "CLI parser grammar and signature options" do
   let(:grammar) do
     <<~GRAMMAR
       class CliParser
@@ -64,10 +64,24 @@ RSpec.describe "CLI parser grammar options" do
     end
   end
 
+  it "writes a signature next to the generated lexer" do
+    with_sources do |spec, _grammar, directory|
+      output = File.join(directory, "lexer.rb")
+      signature = File.join(directory, "sig", "lexer.rbs")
+      Dir.mkdir(File.dirname(signature))
+      status, _out, errors = run_cli("generate", spec, "-o", output, "--rbs", signature)
+
+      expect(status).to eq(0), errors
+      expect(File.read(signature)).to include("type token_type = :PREFIX | :OTHER | :LEFT | :RIGHT | :LONG\n")
+    end
+  end
+
   [
     [%w[stats --racc-grammar parser.y], /--racc-grammar is only valid for generation or check/],
+    [%w[check --rbs lexer.rbs], /--rbs is only valid for generation/],
     [%w[check --racc-grammar parser.y --eval], /--racc-grammar requires static check; remove --eval/],
     [%w[generate --racc-grammar parser.y --lrama-grammar parser.y], /choose one parser grammar/],
+    [%w[generate --rbs lexer.rbs --eval], /--rbs requires static generation/]
   ].each do |(command, *options), message|
     it "rejects #{([command] + options).join(' ')}" do
       with_sources do |spec, _grammar, directory|
@@ -80,9 +94,9 @@ RSpec.describe "CLI parser grammar options" do
     end
   end
 
-  it "documents the Racc grammar option" do
+  it "documents both options in help" do
     _status, out, _errors = run_cli("--help")
 
-    expect(out).to include("--racc-grammar PATH")
+    expect(out).to include("--racc-grammar PATH", "--rbs PATH")
   end
 end
