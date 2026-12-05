@@ -390,43 +390,17 @@ module Flexr
       require_relative "source/fixes"
       path = File.realpath(spec)
       parsed = read_spec(path)
-      original = parsed
-      begin
-        compiled = compile(parsed, overrides: { warn_level: :all })
-      rescue CompileError => e
-        repairs = Source::Fixes.regexp_edits(parsed, e.diagnostic)
-        if repairs.empty?
-          index = parsed.rules.index { |rule| rule.span == e.diagnostic&.location }
-          e.diagnostic.location = original.rules.fetch(index).span if index
-          raise
-        end
-
-        original_error ||= e
-        repaired = Source::Fixes.apply(parsed.source, repairs)
-        parsed = Source::PrismReader.new(repaired, path: path).read
-        retry
-      end
+      compiled = compile(parsed, overrides: { warn_level: :all })
       edits = Source::Fixes.edits(parsed, compiled)
       fixed = Source::Fixes.apply(parsed.source, edits)
-      if fixed != original.source
-        proposed = parsed
-        proposed_compiled = compiled
-        if fixed != parsed.source
-          proposed = Source::PrismReader.new(fixed, path: path).read
-          proposed_compiled = compile(proposed)
-        end
-        status = if original_error
-          err.puts "Could not verify fixes because the original spec does not compile."
-          err.puts render_error(original_error, options: options, path: path)
-          EXIT_USAGE
-        else
-          verify_fix(original, compiled, proposed, proposed_compiled, options.max_dfa_states, err)
-        end
+      if fixed != parsed.source
+        proposed = Source::PrismReader.new(fixed, path: path).read
+        status = verify_fix(parsed, compiled, proposed, compile(proposed), options.max_dfa_states, err)
 
         unless options.dry_run
           return status unless status == EXIT_OK || accept_changes || confirm_fix?(input, err)
 
-          unchanged = File.realpath(spec) == path && File.binread(path) == original.source.b
+          unchanged = File.realpath(spec) == path && File.binread(path) == parsed.source.b
           raise CompileError, "spec changed while preparing fixes: #{spec}" unless unchanged
 
           ArtifactWriter.write!(path, fixed)
@@ -643,7 +617,9 @@ module Flexr
 
       compiled = compile(parsed, overrides: options.overrides, residuals: residuals) if
         residuals || (!rule_number && dfa_backend?(parsed, options))
-      out.puts(rules.map { |rule| "rule #{rule.index}#{channel_label(rule)}#{priority_label(rule)}: #{rule.patterns.inspect}" })
+      out.puts(rules.flat_map do |rule|
+        ["rule #{rule.index}#{channel_label(rule)}#{priority_label(rule)}: #{rule.patterns.inspect}", *lazy_lowering_labels(rule)]
+      end)
       emitted = rules.filter_map do |rule|
         rule.action[1] if !rule.channel && rule.action.is_a?(Array) && rule.action.first == :emit
       end
@@ -680,6 +656,17 @@ module Flexr
 
           out.puts "state #{state_name} DFA #{state}: #{Automaton::DerivativeResiduals.render(entries)}"
         end
+      end
+    end
+
+    def lazy_lowering_labels(rule)
+      rule.patterns.grep(::Regexp).filter_map do |regexp|
+        encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : Encoding::UTF_8
+        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding).parse
+        lowering = Regexp::AST.lazy_lowering(ast)
+        "  #{regexp.inspect} lowered to #{lowering}" if lowering
+      rescue CompileError
+        nil
       end
     end
 

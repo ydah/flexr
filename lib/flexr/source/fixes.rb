@@ -7,8 +7,7 @@ module Flexr
       TITLES = {
         "FLEXR-W013" => "Use non-capturing groups",
         "FLEXR-I003" => "Group literal rules into a keyword table",
-        "FLEXR-W001" => "Give the shadowed literal higher priority",
-        "FLEXR-E014" => "Stop at the first closing quote with an absence group"
+        "FLEXR-W001" => "Give the shadowed literal higher priority"
       }.freeze
 
       module_function
@@ -107,21 +106,6 @@ module Flexr
         else
           position = arguments.location.end_offset
           Edit.new("FLEXR-W001", position...position, ", priority: #{priority}")
-        end
-      end
-
-      def regexp_edits(parsed, diagnostic)
-        return [] unless parsed && diagnostic&.code == "FLEXR-E014" && parsed.config[:backend] != :firstmatch
-
-        rule_calls(parsed, [diagnostic.location]).flat_map do |node|
-          node.arguments.arguments.grep(::Prism::RegularExpressionNode).filter_map do |argument|
-            literal = argument.content_loc
-            quote = /\A(["'])\.\*\?\1\z/.match(literal.slice)&.[](1)
-            next unless quote
-
-            forbidden = argument.options.anybits?(::Regexp::MULTILINE) ? quote : "[#{quote}\\n]"
-            Edit.new("FLEXR-E014", literal.start_offset...literal.end_offset, "#{quote}(?~#{forbidden})#{quote}")
-          end
         end
       end
 

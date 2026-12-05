@@ -14,6 +14,11 @@ module Flexr
       POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
       LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
       MAX_BACKREFERENCE = 1000
+      LAZY_HELP = "for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as " \
+                  "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix " \
+                  "on one character, followed only by terminators of one length"
+      LazyRepeat = Struct.new(:child, :minimum, :loc, keyword_init: true)
+      private_constant :LazyRepeat
 
       attr_reader :source
 
@@ -28,6 +33,9 @@ module Flexr
         @index = 0
         @class_depth = 0
         @capture_count = 0
+        @named_capture = false
+        @literals = {}.compare_by_identity
+        @lazy_repeats = 0
         offset = 0
         @byte_offsets = [0]
         source.each_char do |character|
@@ -39,6 +47,7 @@ module Flexr
       def parse
         node = parse_expression
         raise_syntax("unexpected `#{current}`") unless eof?
+        node = lower_lazy_repeat(node) if @lazy_repeats.positive?
         validate_anchor_positions(node)
         node
       end
@@ -70,10 +79,14 @@ module Flexr
         return atom unless ["*", "+", "?", "{"].include?(current)
 
         if consume?("*")
+          return lazy_repeat(atom, 0, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 0, maximum: nil, loc: span(starting))
         end
         if consume?("+")
+          return lazy_repeat(atom, 1, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 1, maximum: nil, loc: span(starting))
         end
@@ -142,7 +155,7 @@ module Flexr
 
           parse_escape
           return AST::CharClass.new(ranges: @last_ranges, negated: false, loc: span(starting)) if @last_ranges
-          return AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting)) if @escaped_byte
+          return literal(AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting))) if @escaped_byte
           return codepoint_node(read_codepoint, span(starting)) if @escaped_value
         end
 
@@ -226,6 +239,7 @@ module Flexr
       def named_capture_prefix(opener, closer)
         name = read_until(closer)
         @capture_count += 1
+        @named_capture = true
         @preserve_captures ? "#{opener}#{name}#{closer}" : true
       end
 
@@ -235,10 +249,15 @@ module Flexr
       end
 
       def codepoint_node(codepoint, location)
-        return AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location) if
+        return literal(AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location)) if
           @options.nobits?(::Regexp::IGNORECASE)
 
-        AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location)
+        literal(AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location))
+      end
+
+      def literal(node)
+        @literals[node] = true
+        node
       end
 
       def fold_ranges(ranges)
@@ -551,6 +570,63 @@ module Flexr
 
         leading = node.is_a?(AST::Seq) ? node.children.find { |part| !part.is_a?(AST::Empty) } : node
         anchors.each { |anchor| anchor.kind = :line_start if anchor.kind == :bol && !anchor.equal?(leading) }
+      end
+
+      def lazy_repeat(atom, minimum, starting)
+        raise unsupported("lazy quantifier followed by a quantifier", LAZY_HELP) if ["?", "+", "*", "{"].include?(current)
+
+        @lazy_repeats += 1
+        LazyRepeat.new(child: atom, minimum: minimum, loc: span(starting))
+      end
+
+      # Ruby ends P X*? T at the first T to start. When every T has one length, that T is also the
+      # first to end, so the tail is the shortest X* T: the language (X* T) ∩ upto(T).
+      def lower_lazy_repeat(node)
+        items = sequence_items(node)
+        index = items.index { |item| item.is_a?(LazyRepeat) }
+        repeat = items[index] if index
+        prefix = items.take(index.to_i)
+        terminator = items.drop(index.to_i + 1)
+        unless repeat && @lazy_repeats == 1 && !@named_capture && prefix.all? { |item| @literals.key?(item) } &&
+               fixed_width([repeat.child]) == 1 && fixed_width(terminator)&.positive?
+          raise unsupported("lazy quantifier outside a final one-character repeat before terminators of one length",
+                            LAZY_HELP)
+        end
+
+        character = repeat.child
+        x = excerpt([character])
+        t = excerpt(terminator)
+        heads = [excerpt(prefix), (x if repeat.minimum == 1)].compact.reject(&:empty?)
+        lowered = (heads.map { |head| "`#{head}`" } + ["((`#{x}`* · `#{t}`) ∩ upto(`#{t}`))"]).join(" · ")
+        tail = AST::Seq.new(children: [AST::Star.new(child: character, loc: repeat.loc), *terminator], loc: repeat.loc)
+        head = repeat.minimum == 1 ? [character] : []
+        AST::Seq.new(children: [*prefix, *head, AST::FirstEnding.new(tail, lowered)], loc: span(0))
+      end
+
+      def sequence_items(node)
+        return node.children.flat_map { |child| sequence_items(child) } if node.is_a?(AST::Seq)
+
+        node.is_a?(AST::Empty) ? [] : [node]
+      end
+
+      def fixed_width(nodes)
+        widths = nodes.map do |node|
+          case node
+          when AST::CodepointRange, AST::ByteRange, AST::CharClass then 1
+          when AST::Seq then fixed_width(node.children)
+          when AST::Alt
+            branches = node.children.map { |child| fixed_width([child]) }.uniq
+            branches.first if branches.length == 1
+          end
+        end
+        widths.sum unless widths.include?(nil)
+      end
+
+      def excerpt(nodes)
+        nodes.map do |node|
+          text = @source.byteslice(node.loc)
+          node.is_a?(AST::Alt) ? "(?:#{text})" : text
+        end.join
       end
 
       def reject_postfix_quantifier

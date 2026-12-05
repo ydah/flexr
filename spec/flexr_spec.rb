@@ -166,7 +166,7 @@ RSpec.describe Flexr do
     expect { lexer_class.new("a").tokens }
       .to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")
-        expect(error.diagnostic.help).to include("negated character class")
+        expect(error.diagnostic.help).to include("terminators of one length")
       end
   end
 
