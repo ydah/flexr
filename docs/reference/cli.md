@@ -312,8 +312,10 @@ of copying its source. Character classes become explicit code point sets, so
 proves rule selection and match lengths in the same way as the Rouge
 exporter, then checks what changes at line feeds:
 
-- A rule whose match ends at a line feed, or that never matches one, is
-  exported as one pattern.
+- A rule that stays within one line is exported as one pattern. TextMate
+  adds a line feed to every line, including the last. It rejects a rule that
+  could match visible text followed by that synthetic line feed. Match the
+  visible text and the line feed separately.
 - A block such as `pattern("/*") + upto("*/")`, `/\/\*(?~\*\/)\*\//`, or a
   delimited string such as `/"(?:\\.|[^"\\])*"/` becomes a region. TextMate
   uses `begin` and `end`. Monarch pushes a `flexr_multiline_N` state that pops
@@ -321,7 +323,8 @@ exporter, then checks what changes at line feeds:
   literal matches, so the export stops if a later rule could also match at
   that position.
 - A character run such as `/\s+/` resumes on the next line. The export stops
-  if an earlier rule could match at the start of the continued run.
+  if an earlier rule could match at the start of the continued run or if the
+  run changes the lexer state.
 - Any other rule that can match past a line feed stops the export with the
   shortest such input.
 
@@ -339,11 +342,14 @@ lengths differ. This check needs Node.js on `PATH`, or set `FLEXR_NODE` to
 its executable. The sample check finds differences. It does not prove that
 none exist.
 
-The checks model LF line endings and a final line feed. Editors remove CR
-before they tokenize, so a rule that must match a CR can highlight differently
-in a CRLF file. VS Code's TextMate tokenizer also passes a line feed after the
-last line when the file has none, so a rule that ends with a line feed can
-match there.
+Compare highlighting with Flexr on UTF-8 text after normalizing CRLF and
+bare CR to LF, and preserve whether the last line ends with a separator.
+The editors tokenize line content, so the export covers visible characters
+and does not preserve original line-ending bytes. A rule that needs a raw CR
+can behave differently on the original byte stream. An unterminated block
+can stay highlighted through EOF while Flexr reports a lexical error.
+Editor limits for long lines and deep state stacks apply independently of
+Flexr's runtime limits.
 
 ## DFA residuals
 

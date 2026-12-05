@@ -49,7 +49,10 @@ only after every check passes. The checks are:
      stops. Reject the export if a later rule can match where the opening
      literal starts.
    - A run `X+` where X contains a line feed. Reject the export if an earlier
-     rule can match at the start of the continued run.
+     rule can match at the start of the continued run or if the run changes
+     state.
+   - TextMate also rejects a single-line pattern that can consume visible
+     text followed by a synthetic LF at the end of the document.
 3. `ecmascript` (Monarch): reject repetitions whose body can match the empty
    string. Then compare anchored match lengths in Node.js and Onigmo on inputs
    generated from the rules. A missing Node.js stops the export.
@@ -64,8 +67,9 @@ not the original source.
 State stacks in TextMate grammars are out of scope. The TextMate exporter
 rejects state operations, and the owner of a begin/end translation of states
 is undecided. Embedded languages, `@rematch`, and Monarch `cases` are out of
-scope. CRLF line endings and a missing final line feed are documented
-limitations of the line model, not checks.
+scope. The model compares visible characters after normalizing CRLF and bare
+CR to LF. Raw line-ending byte offsets and recovery on invalid or incomplete
+input are outside the contract.
 
 ## Alternatives considered
 
@@ -75,8 +79,9 @@ Accepting every rule and splitting tokens at line feeds would export most
 specifications. It would highlight differently when an earlier rule matches
 at the start of the next line, which vscode-textmate and Monarch both
 reproduce. Requiring an executable editor in every export would give stronger
-evidence than sampling. Neither vscode-textmate nor monaco-editor is a
-dependency.
+evidence than sampling. Pinned vscode-textmate, vscode-oniguruma, and Monaco
+versions run in CI. Only Monarch export's regexp check requires Node.js at
+export time.
 
 ## Consequences
 

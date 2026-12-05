@@ -10,33 +10,33 @@ lengths in Node.js and Onigmo. See
 [20261205_verify_exports_against_target_semantics.md / Decision](../adr/20261205_verify_exports_against_target_semantics.md#decision)
 for the decision.
 
-## Environment
-
-The measurements on 2026-12-05 used Ruby 4.0.10 (arm64-darwin25) and Node.js
-26.13.1. They also used vscode-textmate 9.3.2 and vscode-oniguruma 1.7.0 from
-the Visual Studio Code application bundle, and the Monarch modules of
-monaco-editor 0.56.0. Bundler could not resolve `lrama ~> 0.8.0` on this
-machine, so specs ran with `ruby -Ilib` and the installed gems.
-
 ## Editor engine checks
 
-`spec/export_engines_spec.rb` exports specifications through `Flexr::CLI` and
-tokenizes documents in the editor engines. It compares the scope of every byte
-except line feeds with Flexr runtime tokens. It runs when `FLEXR_TEXTMATE_ENGINES`
-points to a directory with the `vscode-textmate` and `vscode-oniguruma`
-packages, and `FLEXR_MONARCH_DIR` points to
-`monaco-editor/esm/vs/editor/standalone/common/monarch`. Otherwise it is
-skipped. The scripts in `spec/support/export_engines/` load the engines.
+Install the pinned TextMate and Monarch engines and run the same examples as
+GitHub Actions.
 
-The corpus covers multiline block comments and escaped strings, priority
-between `NUMBER`, `FLOAT`, and `HEX`, and a case-insensitive hex rule. It also
-covers UTF-8 and UTF-16 offsets for `é` and `🙂`, U+2028 inside a `.` comment,
-a final line without a line feed, character runs across lines, and Monarch
-`push`, `begin_state`, and `pop`. All 9 examples passed in both engines.
+```sh
+npm ci --prefix spec/support/export_engines --ignore-scripts
+FLEXR_REQUIRE_EDITOR_ENGINES=1 bundle exec rspec spec/export_targets_spec.rb spec/export_engines_spec.rb spec/rouge_export_spec.rb
+```
 
-Line feeds are excluded from the comparison. Monarch does not start a token
-at a line feed, so the last token on a line covers it. Before that exclusion,
-the only differences were those line feed bytes.
+The checked versions are vscode-textmate 9.3.2, vscode-oniguruma 1.7.0, and
+monaco-editor 0.56.0. The local run used Ruby 4.0.10 and Node.js 26.13.1 on
+arm64 Darwin. CI sets `FLEXR_REQUIRE_EDITOR_ENGINES=1` so missing engines fail
+the job. The default Ruby suite leaves these checks pending when the packages
+are absent.
+
+The tests export through `Flexr::CLI` and compare the scope of every visible
+UTF-8 byte with Flexr's tokens for the normalized document. They run the same
+fixtures with LF, CRLF, and bare CR, with and without a final separator. The
+fixtures include multiline comments and escaped strings, priority, `/i`,
+`é`, `🙂`, U+2028 inside a `.` comment, and character runs across lines. A
+separate test reproduces the scope assigned by TextMate when a pattern sees a
+synthetic LF at EOF. Monarch tests exercise line-end behavior, state changes,
+and 128 named pushes and pops across two lines.
+
+The comparison excludes line feed bytes. The engines display line contents
+and the last emitted token can cover an LF that no rule directly colored.
 
 ## Repository examples
 
@@ -53,9 +53,9 @@ for TextMate and Monarch. For example, `/\s+/` can match `"\n\t"`.
 
 The exported GraphQL grammar was run on a 555-byte document with 89 tokens of
 17 kinds. The document had escapes, comments, Unicode, and every punctuator.
-The racc and lrama grammars were run on 22-byte documents with CRLF and blank
-lines. Each token kind had its own scope. Both engines matched every byte
-outside line feeds.
+The racc and lrama grammars were also run on 22-byte documents with blank
+lines. Each token kind had its own scope. Both engines matched every visible
+byte in those comparisons.
 
 ## Divergences the line checks prevent
 
@@ -89,8 +89,12 @@ outright.
   only literals, code point classes, groups, alternation, and greedy counted
   repetition, so only escapes differ. The engine checks cover this subset
   with vscode-oniguruma.
-- The line model assumes LF line endings and a final line feed. See the
-  [CLI reference](../reference/cli.md#export-an-editor-grammar).
-- Monarch's default `maxStack` is 100, and Flexr's default `max_state_stack`
-  is 1024. Monarch throws on input that nests states more deeply than its
-  limit, where Flexr continues.
+- The line model compares normalized lines. Raw line-ending bytes are not
+  highlighted, and incomplete regions can stay colored through the end of
+  the document. See the [CLI reference](../reference/cli.md#export-an-editor-grammar).
+- In Monaco 0.56.0, the 100-entry `maxStack` check applies to the special
+  `@push` action. The exporter uses named `next` actions, which passed the
+  128-level test and do not enforce Flexr's `max_state_stack` setting.
+- The Monarch harness raises the editor's configurable line-length limit so
+  the tests measure grammar behavior. In the editor, oversized lines can
+  skip tokenization.

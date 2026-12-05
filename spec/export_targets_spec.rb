@@ -165,6 +165,15 @@ RSpec.describe "editor grammar export" do
       expect(located_source(found)).to include("x\\n+y")
     end
 
+    it "rejects visible text whose match depends on an artificial final line feed" do
+      body = "rule(/x+\\n/, emit: :KEYWORD, priority: 1)\nrule(/x+/, emit: :IDENT)"
+      found = diagnostic("textmate", body)
+
+      expect(found).to include("code" => "FLEXR-E036", "message" => match(/line feed at the end of the document/))
+      expect(found.fetch("message")).to include('"x\n"')
+      expect(located_source(found)).to eq(body.lines.first.chomp)
+    end
+
     it "continues a character run on the next line when no earlier rule can start inside it" do
       patterns = exported("textmate", "rule(/\\s+/, skip: true)\nrule(/[a-z]+/, emit: :IDENT)").dig("repository", "initial", "patterns")
 
@@ -271,6 +280,17 @@ RSpec.describe "editor grammar export" do
       expect(tokenizer.keys).to eq(%w[root flexr_multiline_0])
       expect(tokenizer.dig("root", 0)).to eq(['"', { "token" => "string", "next" => "@flexr_multiline_0" }])
       expect(tokenizer.fetch("flexr_multiline_0").first).to eq(['"', { "token" => "string", "next" => "@pop" }])
+    end
+
+    it "rejects state changes on whitespace runs that an editor would split at line boundaries" do
+      body = <<~'SPEC'
+        rule(/[ \n]+/) { push :space; emit :WHITESPACE }
+        state(:space, inclusive: false) { rule("x", emit: :IDENT) }
+      SPEC
+      found = diagnostic("monarch", body)
+
+      expect(found.fetch("message")).to include("cannot repeat a state operation")
+      expect(located_source(found)).to include("push :space")
     end
 
     it "rejects a pop that can run in the root state" do

@@ -6,8 +6,6 @@ require "stringio"
 require "tmpdir"
 
 # Runs exported grammars in the editor engines and compares highlighted byte ranges with Flexr tokens.
-# Set FLEXR_TEXTMATE_ENGINES to a directory containing the vscode-textmate and vscode-oniguruma packages,
-# and FLEXR_MONARCH_DIR to monaco-editor/esm/vs/editor/standalone/common/monarch.
 RSpec.describe "exported grammars in editor engines" do
   support = File.expand_path("support/export_engines", __dir__)
 
@@ -32,19 +30,22 @@ RSpec.describe "exported grammars in editor engines" do
   scopes = {
     "textmate" => {
       NUMBER: "constant.numeric.integer", FLOAT: "constant.numeric.float", HEX: "constant.numeric.hex",
-      IDENT: "variable.other", STRING: "string.quoted.double", COMMENT: "comment.block",
+      IDENT: "variable.other", KEYWORD: "keyword.control", STRING: "string.quoted.double", COMMENT: "comment.block",
       LINE_COMMENT: "comment.line", OPERATOR: "keyword.operator", DELIMITER: "punctuation", CONTENTS: "string",
       SPACE: "punctuation.whitespace"
     },
     "monarch" => {
-      NUMBER: "number", FLOAT: "number.float", HEX: "number.hex", IDENT: "identifier", STRING: "string",
+      NUMBER: "number", FLOAT: "number.float", HEX: "number.hex", IDENT: "identifier", KEYWORD: "keyword", STRING: "string",
       COMMENT: "comment", LINE_COMMENT: "comment.line", OPERATOR: "operator", DELIMITER: "delimiter",
       CONTENTS: "string.inner", SPACE: "white"
     }
   }
+  installed = File.join(support, "node_modules")
+  required = ENV["FLEXR_REQUIRE_EDITOR_ENGINES"] == "1"
   engines = {
-    "textmate" => [ENV.fetch("FLEXR_TEXTMATE_ENGINES", nil), File.join(support, "textmate.cjs")],
-    "monarch" => [ENV.fetch("FLEXR_MONARCH_DIR", nil), File.join(support, "monarch.mjs")]
+    "textmate" => [ENV.fetch("FLEXR_TEXTMATE_ENGINES", installed), File.join(support, "textmate.cjs"), "vscode-textmate/release/main.js"],
+    "monarch" => [ENV.fetch("FLEXR_MONARCH_DIR", File.join(installed, "monaco-editor/esm/vs/editor/standalone/common/monarch")),
+                  File.join(support, "monarch.mjs"), "monarchLexer.js"]
   }
 
   around do |example|
@@ -79,10 +80,12 @@ RSpec.describe "exported grammars in editor engines" do
     scopes
   end
 
+  def normalize_line_endings(document) = document.gsub(/\r\n?/, "\n")
+
   def engine_scopes(engine, script, grammar, document)
-    lines = document.split("\n", -1)
+    lines = normalize_line_endings(document).split("\n", -1)
     eols = lines.each_index.map { |index| index < lines.length - 1 }
-    output, errors, status = Open3.capture3("node", script, engine, stdin_data: JSON.generate(grammar: grammar, lines: lines, eols: eols))
+    output, errors, status = Open3.capture3(ENV.fetch("FLEXR_NODE", "node"), script, engine, stdin_data: JSON.generate(grammar: grammar, lines: lines, eols: eols))
     raise "#{script} failed: #{errors}" unless status.success?
 
     scopes = []
@@ -113,11 +116,16 @@ RSpec.describe "exported grammars in editor engines" do
     end
   end
 
-  engines.each do |target, (engine, script)|
+  engines.each do |target, (engine, script, entrypoint)|
     context target do
       before do
-        skip "set #{target == 'textmate' ? 'FLEXR_TEXTMATE_ENGINES' : 'FLEXR_MONARCH_DIR'} to run #{target} engine checks" unless engine
-        skip "Node.js is required" unless system("node", "--version", out: File::NULL, err: File::NULL)
+        missing = if !File.file?(File.join(engine, entrypoint))
+          "Install the editor engines with npm ci --prefix spec/support/export_engines"
+        elsif !system(ENV.fetch("FLEXR_NODE", "node"), "--version", out: File::NULL, err: File::NULL)
+          "Node.js is required"
+        end
+        raise missing if missing && required
+        skip missing if missing
       end
 
       documents.each_with_index do |document, index|
@@ -125,8 +133,14 @@ RSpec.describe "exported grammars in editor engines" do
           mapping = scopes.fetch(target)
           grammar = export(target, corpus, mapping)
 
-          expected = runs(expected_scopes(corpus, document, mapping), document)
-          expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(expected)
+          ["\n", "\r\n", "\r"].product([false, true]).each do |separator, final_newline|
+            raw = document.delete_suffix("\n").gsub("\n", separator)
+            raw += separator if final_newline
+            normalized = normalize_line_endings(raw)
+            expected = runs(expected_scopes(corpus, normalized, mapping), normalized)
+            expect(runs(engine_scopes(engine, script, grammar, raw), normalized)).to eq(expected),
+              "#{target} differs for endings #{separator.inspect} and final newline #{final_newline}"
+          end
         end
       end
 
@@ -141,7 +155,52 @@ RSpec.describe "exported grammars in editor engines" do
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(expected)
       end
 
-      if target == "monarch"
+      if target == "textmate"
+        it "reproduces visible highlighting caused by a synthetic final line feed" do
+          mapping = scopes.fetch(target)
+          body = 'rule("x", emit: :IDENT)'
+          grammar = export(target, body, mapping)
+          expect(runs(engine_scopes(engine, script, grammar, "x"), "x")).to eq([["x", mapping.fetch(:IDENT)]])
+
+          grammar.dig("repository", "initial", "patterns").unshift("match" => 'x\n', "name" => mapping.fetch(:KEYWORD))
+          expect(runs(engine_scopes(engine, script, grammar, "x"), "x")).to eq([["x", mapping.fetch(:KEYWORD)]])
+        end
+      else
+        it "matches a terminal line feed only when the document has one" do
+          mapping = scopes.fetch(target)
+          body = <<~'SPEC'
+            token_kind :struct
+            rule(/x\n/, emit: :KEYWORD, priority: 1)
+            rule("x", emit: :IDENT)
+          SPEC
+          grammar = export(target, body, mapping)
+          expect(runs(engine_scopes(engine, script, grammar, "x\r\nx"), "x\nx")).to eq([
+            ["x", mapping.fetch(:KEYWORD)], ["\n", :line_feed], ["x", mapping.fetch(:IDENT)]
+          ])
+        end
+
+        it "keeps named pushes and pops through 128 levels across lines" do
+          body = <<~'SPEC'
+            token_kind :struct
+            rule("(") { push :nested; emit :DELIMITER }
+            rule("x", emit: :IDENT)
+            state(:nested, inclusive: false) do
+              rule("(") { push :nested; emit :DELIMITER }
+              rule(")") { pop; emit :DELIMITER }
+              rule("x", emit: :CONTENTS)
+              rule(/\n/, skip: true)
+            end
+          SPEC
+          mapping = scopes.fetch(target)
+          grammar = export(target, body, mapping)
+          openers = "(" * 128
+          closers = ")" * 128
+          document = "#{openers}x\n#{closers}x"
+
+          expected = runs(expected_scopes(body, document, mapping), document)
+          expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(expected)
+        end
+
         it "follows pushed, switched, and popped states across lines" do
           body = <<~SPEC
             token_kind :struct

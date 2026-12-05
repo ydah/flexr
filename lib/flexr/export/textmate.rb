@@ -37,6 +37,15 @@ module Flexr
 
       def valid_token_name?(token) = SCOPE_NAME.match?(token)
 
+      def check_end_of_document!(dfa, rule)
+        witness = Lines.terminal_line_feed_witness(dfa)
+        return unless witness
+
+        unsupported!("TextMate adds a line feed at the end of the document, so this rule could highlight #{witness.chop.inspect} " \
+                     "as a match for #{witness.inspect} even when the line feed is absent", rule.span,
+                     note: "match the visible text and the line feed separately")
+      end
+
       def check_effect!(rule, effect)
         return if effect.state_operations.empty?
 

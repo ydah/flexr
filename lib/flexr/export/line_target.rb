@@ -19,6 +19,8 @@ module Flexr
 
       def check_regexp!(_ast, _rule) = nil
 
+      def check_end_of_document!(_dfa, _rule) = nil
+
       def renderer = @renderer ||= RegexpSource.new(dialect)
 
       def onigmo = @onigmo ||= RegexpSource.new(:onigmo)
@@ -38,12 +40,20 @@ module Flexr
 
         source = render(ast, rule)
         projection = ::Regexp.new(source)
-        witness = Lines.crossing_witness(compile(projection))
-        return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast)) unless witness
+        dfa = compile(projection)
+        witness = Lines.crossing_witness(dfa)
+        unless witness
+          check_end_of_document!(dfa, rule)
+          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast))
+        end
         return region_entry(rule, effect, region) if region
 
         run = Lines.run(ast)
-        return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), run: run) if run
+        if run
+          unsupported!("#{label} export cannot repeat a state operation when a character run continues on the next line", rule.span) unless
+            effect.state_operations.empty?
+          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), run: run)
+        end
 
         unsupported!("#{label} matches one line at a time, but this rule can match #{witness.inspect} across a line feed", rule.span,
                      note: "write a block as pattern(\"open\") + upto(\"close\") or a delimited string such as /\"(?:\\\\.|[^\"\\\\])*\"/")

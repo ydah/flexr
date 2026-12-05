@@ -36,6 +36,14 @@ module Flexr
         best&.force_encoding(Encoding::UTF_8)
       end
 
+      def terminal_line_feed_witness(dfa)
+        shortest_paths(dfa, nonempty: true).each do |state, prefix|
+          following = step(dfa, state, LINE_FEED)
+          return "#{prefix}\n".force_encoding(Encoding::UTF_8) if following && accepting?(dfa, following)
+        end
+        nil
+      end
+
       # Shortest input that starts with `prefix` and also starts with a string the DFA accepts, if any.
       def shared_start(dfa, prefix)
         live = live_states(dfa)
@@ -159,24 +167,24 @@ module Flexr
       end
 
       def line_literal?(text)
-        text && !text.empty? && !text.delete_suffix("\n").include?("\n")
+        text && !text.empty? && !text.include?("\n")
       end
 
       def border?(text)
         (1...text.length).any? { |size| text.start_with?(text[-size..]) }
       end
 
-      def shortest_paths(dfa)
-        paths = { dfa.start => "".b }
-        queue = [dfa.start]
+      def shortest_paths(dfa, nonempty: false)
+        paths = nonempty ? {} : { dfa.start => "".b }
+        queue = [[dfa.start, "".b]]
         until queue.empty?
-          state = queue.shift
+          state, prefix = queue.shift
           256.times do |byte|
             following = step(dfa, state, byte)
             next if following.nil? || paths.key?(following)
 
-            paths[following] = paths.fetch(state) + byte.chr
-            queue << following
+            path = paths[following] = prefix + byte.chr
+            queue << [following, path]
           end
         end
         paths
