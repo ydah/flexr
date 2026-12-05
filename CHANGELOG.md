@@ -5,6 +5,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Added
+
+- Use `flexr export SPEC --to textmate` or `--to monarch` to write a TextMate grammar or a Monaco Monarch tokenizer as JSON. Each export checks rule selection and match lengths against the specification. It also checks how the editor tokenizes one line at a time. Block comments and delimited strings become begin/end regions or Monarch states. If the editor would highlight differently, export stops with a witness input and the rule location. Monarch export also compares its regexps in Node.js and Onigmo.
+- `flexr export` reports every rule it cannot represent, not only the first.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added

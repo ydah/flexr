@@ -6,7 +6,7 @@ The executable is `flexr`, with usage:
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr new NAME --parser lrama|racc
-flexr export SPEC.rb --to rouge [options]
+flexr export SPEC.rb --to rouge|textmate|monarch [options]
 ```
 
 Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
@@ -29,7 +29,7 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `explain SPEC` | List parsed rules, patterns, and DFA backup bounds | Text on stdout |
 | `bench SPEC` | Run the benchmark harness | Benchmark output |
 | `import INPUT` | Translate flex, Rexical, or oedipus_lex input | Ruby on stdout or `--output` |
-| `export SPEC` | Translate a Flexr specification to a Rouge RegexLexer | Ruby on stdout or `--output` |
+| `export SPEC` | Translate a Flexr specification to a Rouge lexer, TextMate grammar, or Monarch tokenizer | Ruby or JSON on stdout or `--output` |
 | `new NAME --parser PARSER` | Create a Racc or Lrama calculator project | New project directory |
 
 `trace` without input describes the automaton. To execute a specification and
@@ -50,7 +50,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 
 | Option | Values / argument | Applies to |
 |---|---|---|
-| `-o, --output PATH` | File path | Generation and import |
+| `-o, --output PATH` | File path | Generation, import, and export |
 | `-b, --backend NAME` | `table`, `direct`, `firstmatch`, `auto` | Compilation |
 | `--token-kind KIND` | `array`, `struct`, `yield` | Generated/runtime contract |
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
@@ -77,7 +77,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--residuals` | Show remaining DFA expressions | Explain and trace |
 | `--verify` | Execute the generated cases in all three modes | Skeleton |
 | `--from oedipus_lex` | Select the oedipus_lex `.rex` dialect | Import |
-| `--to rouge` | Select the Rouge format | Export |
+| `--to TARGET` | `rouge` (default), `textmate`, `monarch` | Export |
 | `--token-map PATH` | JSON mapping of token kinds and channels | Export |
 | `--parser PARSER` | `lrama` or `racc` | New project |
 
@@ -87,7 +87,7 @@ The complete help output is kept as a checked snapshot:
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr new NAME --parser lrama|racc
-       flexr export SPEC.rb --to rouge [options]
+       flexr export SPEC.rb --to rouge|textmate|monarch [options]
 
 Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
 Options:
@@ -117,7 +117,7 @@ Options:
       --dry-run               print the fixed spec without writing (fix only)
       --accept-changes        apply changed or unverified fixes (fix only)
       --from oedipus_lex      read an oedipus_lex .rex file (import only)
-      --to rouge             write a Rouge RegexLexer (export only)
+      --to TARGET             rouge | textmate | monarch (export only)
       --token-map PATH       JSON mapping of token kinds and channels (export only)
 <!-- flexr-help:end -->
 
@@ -288,6 +288,68 @@ input and the relevant rule location.
 The check covers the statically parsed rules and state actions. Constructs such
 as pattern algebra, lookbehind, arbitrary Ruby actions, and lexer method
 overrides produce diagnostics at their source locations.
+
+## Export an editor grammar
+
+```sh
+flexr export lexer.flexr.rb --to textmate --token-map scopes.json -o lexer.tmLanguage.json
+flexr export lexer.flexr.rb --to monarch --token-map tokens.json -o lexer.monarch.json
+```
+
+`--to textmate` writes a TextMate grammar as JSON. Its `scopeName` is
+`source.` followed by the snake-cased class path, for example
+`source.paint.lexer` for `Paint::Lexer`. `--to monarch` writes a Monarch
+language definition as JSON with `unicode` and `includeLF` set. Pass the
+object to `monaco.languages.setMonarchTokensProvider`. Both exporters accept
+the same `tokens` and `channels` map as the Rouge exporter. TextMate values
+are scope names, and Monarch values are token names. Skipped text has no
+TextMate scope and the empty Monarch token `""`.
+
+Both editors tokenize one line at a time, and they try a state's patterns in
+rule order. The exporter writes each regexp from Flexr's parsed form instead
+of copying its source. Character classes become explicit code point sets, so
+`/i`, `.`, and `\s` keep Flexr's meaning without engine flags. The exporter
+proves rule selection and match lengths in the same way as the Rouge
+exporter, then checks what changes at line feeds:
+
+- A rule that stays within one line is exported as one pattern. TextMate
+  adds a line feed to every line, including the last. It rejects a rule that
+  could match visible text followed by that synthetic line feed. Match the
+  visible text and the line feed separately.
+- A block such as `pattern("/*") + upto("*/")`, `/\/\*(?~\*\/)\*\//`, or a
+  delimited string such as `/"(?:\\.|[^"\\])*"/` becomes a region. TextMate
+  uses `begin` and `end`. Monarch pushes a `flexr_multiline_N` state that pops
+  at the closing delimiter. An editor enters the region when the opening
+  literal matches, so the export stops if a later rule could also match at
+  that position.
+- A character run such as `/\s+/` resumes on the next line. The export stops
+  if an earlier rule could match at the start of the continued run or if the
+  run changes the lexer state.
+- Any other rule that can match past a line feed stops the export with the
+  shortest such input.
+
+TextMate grammars have no state stack, so the TextMate exporter rejects state
+operations. Monarch maps `push` to `next`, `begin_state` to `switchTo`, and
+`pop` to `@pop`. It rejects an action with two state operations, and a `pop`
+that can run while Flexr's state stack is empty. Monarch would throw where
+Flexr returns to the initial state.
+
+Monarch runs ECMAScript regexps. The exporter rejects a repetition whose body
+can match the empty string, because ECMAScript and Onigmo end such loops at
+different lengths. It then runs every exported regexp in Node.js and in Onigmo
+on inputs generated from the rules, and reports the first input where match
+lengths differ. This check needs Node.js on `PATH`, or set `FLEXR_NODE` to
+its executable. The sample check finds differences. It does not prove that
+none exist.
+
+Compare highlighting with Flexr on UTF-8 text after normalizing CRLF and
+bare CR to LF, and preserve whether the last line ends with a separator.
+The editors tokenize line content, so the export covers visible characters
+and does not preserve original line-ending bytes. A rule that needs a raw CR
+can behave differently on the original byte stream. An unterminated block
+can stay highlighted through EOF while Flexr reports a lexical error.
+Editor limits for long lines and deep state stacks apply independently of
+Flexr's runtime limits.
 
 ## DFA residuals
 

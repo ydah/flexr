@@ -12,4 +12,5 @@ module Flexr
   autoload :RakeTask, File.expand_path("flexr/rake_task", __dir__)
   autoload :CLI, File.expand_path("flexr/cli", __dir__)
   autoload :Trace, File.expand_path("flexr/trace", __dir__)
+  autoload :Export, File.expand_path("flexr/export", __dir__)
 end
