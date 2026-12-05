@@ -10,6 +10,11 @@ module Flexr
       evidence[selection] ||= []
       evidence[:parser_contexts] = [] if parser_contexts
       options = source.config.fetch(:options, {})
+      parser_options = { unicode: options[:unicode] == true }
+      if options.key?(:max_backreference_expansion) &&
+         Regexp::Parser.instance_method(:initialize).parameters.include?(%i[key max_backreference_expansion])
+        parser_options[:max_backreference_expansion] = options[:max_backreference_expansion]
+      end
       shortest = Array(options[:shortest_states])
       evidence[:shortest_states] = shortest.filter_map { |state| source.states.fetch(state)[:location] } if shortest.any?
 
@@ -23,7 +28,7 @@ module Flexr
         names << :tagged_captures if rule.tagged_capture_programs&.any?
         names << :opaque_actions if declaration.bind_action && declaration.action_steps.nil?
         (rule.patterns + [rule.trailing]).each do |pattern|
-          regexp_features(pattern, source.config.fetch(:encoding), options[:unicode], names)
+          regexp_features(pattern, source.config.fetch(:encoding), parser_options, names)
         end
         names.uniq.each { |name| (evidence[name] ||= []) << declaration.span }
       end
@@ -34,18 +39,18 @@ module Flexr
       new(names: evidence.keys.to_set.freeze, evidence: evidence)
     end
 
-    def self.regexp_features(pattern, encoding, unicode, names)
+    def self.regexp_features(pattern, encoding, parser_options, names)
       case pattern
       when ::Regexp
         encoding = Encoding::BINARY if pattern.encoding == Encoding::BINARY
-        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: encoding, unicode: unicode == true).parse
+        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: encoding, **parser_options).parse
         ast_features(ast, names)
       when Pattern
         if pattern.operation == :regexp
-          ast = Regexp::Parser.new(pattern.operands.first, encoding: encoding, unicode: unicode == true).parse
+          ast = Regexp::Parser.new(pattern.operands.first, encoding: encoding, **parser_options).parse
           ast_features(ast, names)
         else
-          pattern.operands.each { |operand| regexp_features(operand, encoding, unicode, names) }
+          pattern.operands.each { |operand| regexp_features(operand, encoding, parser_options, names) }
         end
       end
     end
