@@ -8,6 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Added
 
 - Regexp sources passed to `Regexp.new` accept the control and meta escapes `\cA`, `\C-a`, and `\M-a`, including combinations such as `\M-\C-a`, inside and outside character classes. In UTF-8, meta escapes combine with neighboring escaped bytes into one character. Without a fixed regexp encoding, `\c?` and control escapes of hexadecimal or octal escapes report `FLEXR-E014` because Ruby changes their meaning after matching a non-ASCII subject.
+- Regexp rules accept backreferences (`\1`, `\k<1>`, `\k<-1>`, and `\k<name>`) to a capture that matches exactly once, such as `/(a|b)\1/` or `/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/`. By default each referenced capture can match at most 16 distinct strings of up to 64 bytes each, and `option max_backreference_expansion: n` sets the count from 1 to 256. All referenced captures together are limited to 256 alternatives. The capture and each reference keep their own case-insensitive flag, and named groups keep their values in `captures`. Other backreferences still report `FLEXR-E014`, with a note that names the limit that was reached.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 

@@ -377,7 +377,7 @@ module Flexr
       return "" unless rule.trailing
 
       dfa ||= Flexr.compile_pattern(normalize_trailing(rule.trailing), encoding: parsed.config[:encoding],
-                                   options: { unicode: effective_options(parsed)[:unicode] == true })
+                                   options: effective_options(parsed).slice(:unicode, :max_backreference_expansion))
       "trailing_dfa: #{ruby_literal(dfa_data(dfa, compression: table_compression(parsed)))}, "
     rescue CompileError => e
       e.diagnostic.location ||= rule.span if e.diagnostic
@@ -689,6 +689,9 @@ module Flexr
       end
       if (shortest = parsed.options[:shortest_states])
         (passthrough.config[:options] ||= {})[:shortest_states] = shortest
+      end
+      if (limit = parsed.options[:max_backreference_expansion])
+        (passthrough.config[:options] ||= {})[:max_backreference_expansion] = limit
       end
       if (tables = parsed.options[:keyword_tables])
         (passthrough.config[:options] ||= {})[:keyword_tables] = tables

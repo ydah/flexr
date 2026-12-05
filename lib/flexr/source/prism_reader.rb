@@ -242,6 +242,8 @@ module Flexr
         when :option
           @config[:options] ||= {}
           positional(node).each { |item| @config[:options][Configuration.option!(static(item))] = true }
+          limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
+          @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
         when :accel
           @config[:options] ||= {}
           @config[:options][:accel] = Configuration.accelerator!(static(positional(node).first))

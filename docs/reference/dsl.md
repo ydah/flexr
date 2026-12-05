@@ -266,7 +266,7 @@ them. Other encodings raise `FLEXR-E011`. The regexp encoding can override the
 specification encoding for an individual pattern only when the resulting byte
 model is valid.
 
-## `option(*values)`
+## `option(*values, max_backreference_expansion: nil)`
 
 Adds boolean options to the specification. Stable options include
 `:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` remains
@@ -278,6 +278,20 @@ for indirect calls. `:dynamic_delimiters` includes the
 [delimiter helpers](actions.md#dynamic-delimiters) in a standalone lexer for
 indirect calls. Unknown option names raise immediately so misspellings
 cannot silently change behavior.
+
+`max_backreference_expansion:` sets how many distinct strings one referenced
+capture can match when flexr [expands a backreference](regexp.md#backreferences).
+The default is 16. It accepts an Integer from 1 to 256 and raises
+`ArgumentError` for other values. Static generation requires a literal value or
+a constant that it can resolve. The same limit applies to runtime, generated, and
+standalone lexers, and to `flexr check`, `explain`, `trace`, and `fix`.
+
+```ruby
+class Lexer < Flexr::Lexer
+  option max_backreference_expansion: 32
+  rule(/(?i:(?<tag>abcde))\k<tag>/, emit: :PAIR)
+end
+```
 
 ## `accel(value)`
 
