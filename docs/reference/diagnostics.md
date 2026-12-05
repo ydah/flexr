@@ -199,11 +199,17 @@ atomic groups in general: [Ruby's atomic grouping](https://docs.ruby-lang.org/en
 can change whether the rest of a pattern matches. The example still excludes
 escaped quotes and line feeds.
 
-For numbered backreferences, the help uses a capture with only two possible
-values. Rewrite `rule(/(a|b)\1/)` or `rule(/(a|b)\k<1>/)` as
-`rule(/(?:aa|bb)/)` and keep the action. This accepts `aa` and `bb`, while
-rejecting `ab` and `ba`. If the repeated text cannot be enumerated, split the
-rule into states and compare the matched text in actions.
+flexr expands a backreference such as `rule(/(a|b)\1/)` itself when the
+capture has the [supported shape](regexp.md#backreferences). When a capture
+has the supported shape but exceeds a size limit, the note names the limit: the
+number of strings per capture, which `option max_backreference_expansion:`
+can raise, 64 bytes per string, 256 combined alternatives, or the enumeration
+work budget. For other backreferences, the help shows the same expansion
+written by hand:
+`rule(/(a|b)\1/)` or `rule(/(a|b)\k<1>/)` becomes `rule(/(?:aa|bb)/)` with the
+same action. This accepts `aa` and `bb`, while rejecting `ab` and `ba`. If the
+repeated text cannot be enumerated, split the rule into states and compare the
+matched text in actions.
 
 For a non-recursive subexpression call, the help shows
 `rule(/(a|b)\g<1>/)` becoming `rule(/[ab]{2}/)` with the same action.

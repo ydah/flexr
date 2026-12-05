@@ -21,7 +21,7 @@ byte-oriented automaton. All matches start at the current lexer position.
 | `\R` | Supported | Recognizes CRLF as one atomic line break |
 | Positive `(?=...)` and negative `(?!...)` lookahead | Supported | See [lookahead](#lookahead) |
 | Positive `(?<=...)` and negative `(?<!...)` lookbehind | Supported | See [lookbehind](#lookbehind) |
-| Backreferences | Unsupported | Enumerate finite repeated strings, or use states and action checks |
+| Backreferences `\1`, `\k<1>`, `\k<-1>`, `\k<name>` | Partial | Captures that match once from at most 16 strings of up to 64 bytes each by default. See [backreferences](#backreferences) |
 | `\b`, `\B` | Supported | See [word boundaries](#word-boundaries) |
 | `\G` | Unsupported | At the start of a rule, omit it: rules already match at the current lexer position |
 | `\K` | Unsupported | Use the prefix/suffix state example in `FLEXR-E014` where applicable to preserve token text and location |
@@ -54,7 +54,7 @@ not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
 octal digits. Begin with `\0` for an unambiguous escape outside a character
 class when the value fits in that form. Ruby interprets decimal forms such as
 `\1` and `\10` as backreferences when they refer to captures, and flexr
-reports `FLEXR-E014` for those references.
+reads them as [backreferences](#backreferences) too.
 
 In UTF-8, consecutive escaped bytes can form a multibyte character. For
 example, `\303\251` and `\303\xA9` both match `é`. In binary mode, `\377`
@@ -85,6 +85,45 @@ of `?` or of a hexadecimal or octal escape. A fresh `Regexp.new('\c?')` matches
 these escapes. Write the intended byte instead, such as `\x7F` for the meaning
 of the regexp literal `/\c?/`. A regexp with a fixed encoding, such as
 `Regexp.new('é|\c?')`, keeps the preprocessed byte `0x1f`.
+
+## Backreferences
+
+flexr rewrites a backreference as an alternation over the captured strings.
+`/(a|b)\1/` becomes `/(?:aa|bb)/`, and `/(a|ab)\1/` accepts `aa` and `abab`.
+The rewrite applies when each referenced capture meets these conditions:
+
+- It matches exactly once before every reference to it. It cannot be inside a
+  repetition, an alternative, or a lookaround, and it must close before the
+  reference.
+- It matches one of at most 16 distinct strings, and each string is at most
+  64 bytes. Strings that differ only in case count separately, so
+  `(?i:(abcd))` has 16 strings. Set
+  [`option max_backreference_expansion:`](dsl.md#optionvalues-max_backreference_expansion-nil)
+  to an Integer from 1 to 256 to change the count. The byte limit is fixed.
+- Its contents can use literals, character classes without properties or
+  negation, alternatives, and bounded repetition. Anchors, lookaround,
+  unbounded repetition, other references, and references to captures inside
+  other referenced captures are rejected.
+- Together, all referenced captures produce at most 256 alternatives, the
+  product of their string counts. The option does not raise this limit.
+
+The references themselves can appear anywhere after their capture, including
+inside repetition and lookaround. `\k<name>` must name exactly one group, and
+numbered references cannot be used once the pattern has named groups.
+
+Case-insensitive matching applies separately to the capture and to each
+reference, as in Ruby. `/(?i:(a))\1/` accepts `aa` and `AA`, while
+`/(a)(?i:\1)/` accepts `aa` and `aA`. Both sites can use different flags, as in
+`/(?i:(a))(?-i:\1)/`. In UTF-8, a case-insensitive reference requires an ASCII
+capture. Named groups keep their name and matched text in `captures`, so
+`/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/` reports the opening quote as `q`.
+
+A backreference that misses one of these limits reports `FLEXR-E014`. The
+diagnostic note names the limit that was reached, and the help shows a
+hand-written rewrite. Enumeration stops when it reaches a limit or a fixed work
+budget, before it builds the rejected set of strings. When a rule has numbered
+references, `flexr fix` leaves its unnamed groups in place because removing one
+would renumber them.
 
 ## Line breaks
 
@@ -272,6 +311,7 @@ describe the original body. Groups in pattern algebra and trailing context
 affect matching and produce no entries in `captures`.
 
 Unnamed groups are treated as grouping syntax and produce `FLEXR-W013`.
-Backreferences and calls to capture groups still report `FLEXR-E014`.
+A [supported backreference](#backreferences) to a named group keeps the group
+in `captures`. Calls to capture groups still report `FLEXR-E014`.
 See [tagged DFA programs](../implementations/20261124_tagged_capture_programs.md)
 for the extraction strategy.

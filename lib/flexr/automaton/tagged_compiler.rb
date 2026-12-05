@@ -15,9 +15,10 @@ module Flexr
       Result = Data.define(:program, :reason)
       private_constant :AST, :PENDING_POSITION
 
-      def self.compile(regexp, encoding: Encoding::UTF_8, unicode: false, max_registers: MAX_REGISTERS, max_states: MAX_STATES)
+      def self.compile(regexp, encoding: Encoding::UTF_8, unicode: false, max_registers: MAX_REGISTERS, max_states: MAX_STATES,
+                       max_backreference_expansion: nil)
         outcome = catch(:tagged_compile_limit) do
-          new(max_registers, max_states).compile(regexp, encoding, unicode)
+          new(max_registers, max_states).compile(regexp, encoding, unicode, max_backreference_expansion)
         end
         if outcome.is_a?(Symbol)
           Result.new(program: nil, reason: outcome)
@@ -42,10 +43,10 @@ module Flexr
         @work = MAX_WORK
       end
 
-      def compile(regexp, subject_encoding, unicode)
+      def compile(regexp, subject_encoding, unicode, max_backreference_expansion = nil)
         encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : subject_encoding
         ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding, unicode: unicode,
-                                preserve_captures: true).parse
+                                preserve_captures: true, max_backreference_expansion: max_backreference_expansion).parse
         groups = regexp.names.to_h { |name| [name.freeze, []] }
         @group_count = 0
         number_groups(ast, groups)

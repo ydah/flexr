@@ -100,7 +100,8 @@ module Flexr
         unsupported!("Rouge export cannot represent Flexr Unicode property matching", rule.span) if
           Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
 
-        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding).parse
+        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding,
+                                 max_backreference_expansion: @options[:max_backreference_expansion]).parse
         unsupported!("Rouge export cannot represent this context-dependent regexp", rule.span) if
           Regexp::AST.contextual?(ast) || Regexp::AST.anchors(ast).any? || Regexp::AST.absence?(ast)
         regexp

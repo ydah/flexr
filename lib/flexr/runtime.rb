@@ -68,6 +68,7 @@ require_relative "runtime/delegation"
 require_relative "runtime/delimiters"
 require_relative "dsl"
 require_relative "dsl/shortest_states"
+require_relative "dsl/backreference_expansion"
 require_relative "runtime/lazy_compilation"
 require_relative "keywords"
 require_relative "lexer"
@@ -129,7 +130,8 @@ module Flexr
       regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(pattern.to_s)
       encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : Encoding::UTF_8
       ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
-                               unicode: options[:unicode] == true).parse
+                               unicode: options[:unicode] == true,
+                               max_backreference_expansion: options[:max_backreference_expansion]).parse
       Regexp::Normalizer.new(ast, encoding: encoding, options: regexp.options).normalize
     end
   end
