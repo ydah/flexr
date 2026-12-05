@@ -19,5 +19,5 @@ flexr lexer.flexr.rb -o lexer.rb
 ```
 
 Do not enable `backend :firstmatch` merely to hide a migration difference. It
-is experimental, requires `option :experimental`, and generation performs a
-differential check against the table matcher.
+selects the first matching rule instead of the longest match, and generation
+reports the differences from longest-match behavior as `FLEXR-W010`.

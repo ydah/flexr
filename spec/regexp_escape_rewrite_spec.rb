@@ -44,7 +44,6 @@ RSpec.describe "regexp escape rewrites" do
     it "preserves the match-reset suffix and its location with #{backend}" do
       lexer = Class.new(Flexr::Lexer) do
         backend backend
-        option :experimental if backend == :firstmatch
         token_kind :struct
         rule(/a/, followed_by: /b/) { begin_state :suffix }
         state(:suffix) do

@@ -166,7 +166,6 @@ RSpec.describe "generated artifact safety" do
       require "flexr"
       class GeneratorSafetyFirstmatchLexer < Flexr::Lexer
         backend :firstmatch
-        option :experimental
         rule(/a|ab/, emit: :ALTERNATIVE)
         rule(/\\p{L}+/) { emit :WORD }
       end

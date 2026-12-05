@@ -72,7 +72,6 @@ RSpec.describe Flexr do
   it "does not let state-local firstmatch rules leak into initial" do
     lexer_class = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       state :word do
         rule(/a+/) { emit :WORD }
       end
@@ -375,7 +374,6 @@ RSpec.describe Flexr do
       require "flexr"
       class FirstmatchFixture < Flexr::Lexer
         backend :firstmatch
-        option :experimental
         rule(/a/) { emit :A }
         rule(/aa/) { emit :AA }
       end

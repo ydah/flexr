@@ -166,7 +166,7 @@ RSpec.describe "compiler diagnostic locations" do
 
   it "locates firstmatch warnings at the later rule" do
     statement = "rule(/aa/, skip: true)"
-    write_spec("  backend :firstmatch\n  option :experimental\n  rule(/a/, skip: true)\n  #{statement}")
+    write_spec("  backend :firstmatch\n  rule(/a/, skip: true)\n  #{statement}")
 
     status, diagnostics = check
 

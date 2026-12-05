@@ -8,7 +8,6 @@ RSpec.describe "trailing context rule examples" do
   def lexer_class(backend = :table, &)
     Class.new(Flexr::Lexer) do
       backend backend
-      option :experimental if backend == :firstmatch
       class_eval(&)
     end
   end
@@ -229,7 +228,6 @@ RSpec.describe "trailing context rule examples" do
         require "flexr"
         class TrailingExampleLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a/, followed_by: /b/, emit: :A)
           rule(/a/, followed_by: /b/, emit: :HIDDEN)
           rule(/b/, emit: :B)
