@@ -523,8 +523,30 @@ module Flexr
             [match, "  nil"]
           when :literal
             [match, "  result << [FLEXR_BATCH_TYPES[winner], FLEXR_BATCH_VALUES[winner]]"]
+          when :interior
+            [match, "  length = ending - position - 2", "  length = 0 if length < 0",
+             "  result << [FLEXR_BATCH_TYPES[winner], source.byteslice(position + 1, length)]"]
+          when :float
+            body = <<~RUBY
+              length = ending - position
+              value = nil
+              if length <= 2
+                first = source.getbyte(position) - 48
+                if first >= 0 && first <= 9
+                  if length == 1
+                    value = first.to_f
+                  else
+                    second = source.getbyte(position + 1) - 48
+                    value = (first * 10 + second).to_f if second >= 0 && second <= 9
+                  end
+                end
+              end
+              value ||= source.byteslice(position, length).to_f
+              result << [FLEXR_BATCH_TYPES[winner], value]
+            RUBY
+            [match, *body.lines(chomp: true).map { |line| "  #{line}" }]
           else
-            value = { text: "text", float: "text.to_f", integer: "text.to_i", interior: "text.byteslice(1...-1)" }.fetch(kind)
+            value = { text: "text", integer: "text.to_i" }.fetch(kind)
             [match, "  text = source.byteslice(position, ending - position)", "  result << [FLEXR_BATCH_TYPES[winner], #{value}]"]
           end
         end

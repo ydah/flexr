@@ -372,11 +372,25 @@ module JsonExample
         when 7, 8, 9
           result << [FLEXR_BATCH_TYPES[winner], FLEXR_BATCH_VALUES[winner]]
         when 10
-          text = source.byteslice(position, ending - position)
-          result << [FLEXR_BATCH_TYPES[winner], text.to_f]
+          length = ending - position
+          value = nil
+          if length <= 2
+            first = source.getbyte(position) - 48
+            if first >= 0 && first <= 9
+              if length == 1
+                value = first.to_f
+              else
+                second = source.getbyte(position + 1) - 48
+                value = (first * 10 + second).to_f if second >= 0 && second <= 9
+              end
+            end
+          end
+          value ||= source.byteslice(position, length).to_f
+          result << [FLEXR_BATCH_TYPES[winner], value]
         when 11
-          text = source.byteslice(position, ending - position)
-          result << [FLEXR_BATCH_TYPES[winner], text.byteslice(1...-1)]
+          length = ending - position - 2
+          length = 0 if length < 0
+          result << [FLEXR_BATCH_TYPES[winner], source.byteslice(position + 1, length)]
         end
         last_start = position
         position = ending

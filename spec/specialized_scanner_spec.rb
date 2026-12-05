@@ -75,6 +75,38 @@ RSpec.describe "specialized direct scanner" do
     end
   end
 
+  it "keeps exact floating values and independent mutable strings in collected tokens" do
+    specification = <<~'RUBY'
+      require "flexr"
+      class SpecializedScannerFixture < Flexr::Lexer
+        backend :direct
+        rule(/ +/, skip: true)
+        rule(/"[^"]*"|z/) { emit :STRING, text.byteslice(1...-1) }
+        rule(/[+\-a-z0-9.]+/) { emit :NUMBER, text.to_f }
+      end
+    RUBY
+    with_lexer(specification) do |lexer|
+      prefix = %(9 42 -0 +8 12x 2.5 1e3 123 "same" "same" z "" ) * 8
+      string_input = %(#{prefix}"last")
+      scanner = lexer.new(string_input)
+      tokens = scanner.tokens
+      expect(Marshal.dump(tokens)).to eq(Marshal.dump(lexer.new(string_input).each_token.to_a))
+
+      first, second = tokens.select { |type, value| type == :STRING && value == "same" }.map(&:last)
+      expect(first).not_to equal(second)
+      first.replace("changed")
+      expect(second).to eq("same")
+      expect(scanner.text).to eq('"last"')
+      expect(scanner.text).to equal(scanner.text)
+      expect(scanner.text).not_to equal(tokens.last.last)
+
+      number_input = "#{prefix}42"
+      scanner = lexer.new(number_input)
+      expect(scanner.tokens.last).to eq([:NUMBER, 42.0])
+      expect(scanner.text).to eq("42")
+    end
+  end
+
   it "keeps longer matches and newline locations when collecting direct tokens" do
     specification = source.sub('rule(/[ ]+/', 'rule(/[ \n]+/').sub('rule(/é+/, emit: :WORD)', <<~RUBY.chomp)
       rule("=", emit: :EQ)

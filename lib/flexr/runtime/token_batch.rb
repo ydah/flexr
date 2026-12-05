@@ -19,6 +19,8 @@ module Flexr
         buffer = lexer.buffer
         return false unless buffer.instance_of?(Buffer) && buffer.method(:byteslice).source_location == BUFFER_BYTESLICE
         return false unless Array.instance_method(:<<).source_location.nil?
+        integer_conversion = Integer.instance_method(:to_f)
+        return false unless integer_conversion.owner.equal?(Integer) && integer_conversion.source_location.nil?
         return false unless STRING_METHODS.all? do |name|
           method = String.instance_method(name)
           method.owner.equal?(String) && method.source_location.nil?
