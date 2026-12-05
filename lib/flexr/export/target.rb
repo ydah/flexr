@@ -21,8 +21,12 @@ module Flexr
     # pattern in the order the target engine tries them, proves rule selection against the target's semantics,
     # and writes the target format.
     class Target
-      # projection: Regexp tried by the ordered model. source: the pattern written in the target's syntax, if any.
-      Entry = Data.define(:rule, :effect, :projection, :source)
+      # projection: Regexp tried by the ordered model. source: the pattern written in the target's syntax.
+      # region: Lines::Region when the rule spans lines. run: code point ranges X when the rule is `X+` and X
+      # contains a line feed, so a line-based engine resumes the run on the next line.
+      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run) do
+        def initialize(region: nil, run: nil, **) = super
+      end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
       private_constant :UNSUPPORTED_OPTIONS, :CONSTANT_NAME

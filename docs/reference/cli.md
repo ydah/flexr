@@ -6,7 +6,7 @@ The executable is `flexr`, with usage:
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr new NAME --parser lrama|racc
-flexr export SPEC.rb --to rouge [options]
+flexr export SPEC.rb --to rouge|textmate|monarch [options]
 ```
 
 Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
@@ -29,7 +29,7 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `explain SPEC` | List parsed rules, patterns, and DFA backup bounds | Text on stdout |
 | `bench SPEC` | Run the benchmark harness | Benchmark output |
 | `import INPUT` | Translate flex, Rexical, or oedipus_lex input | Ruby on stdout or `--output` |
-| `export SPEC` | Translate a Flexr specification to a Rouge RegexLexer | Ruby on stdout or `--output` |
+| `export SPEC` | Translate a Flexr specification to a Rouge lexer, TextMate grammar, or Monarch tokenizer | Ruby or JSON on stdout or `--output` |
 | `new NAME --parser PARSER` | Create a Racc or Lrama calculator project | New project directory |
 
 `trace` without input describes the automaton. To execute a specification and
@@ -50,7 +50,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 
 | Option | Values / argument | Applies to |
 |---|---|---|
-| `-o, --output PATH` | File path | Generation and import |
+| `-o, --output PATH` | File path | Generation, import, and export |
 | `-b, --backend NAME` | `table`, `direct`, `firstmatch`, `auto` | Compilation |
 | `--token-kind KIND` | `array`, `struct`, `yield` | Generated/runtime contract |
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
@@ -77,7 +77,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--residuals` | Show remaining DFA expressions | Explain and trace |
 | `--verify` | Execute the generated cases in all three modes | Skeleton |
 | `--from oedipus_lex` | Select the oedipus_lex `.rex` dialect | Import |
-| `--to rouge` | Select the Rouge format | Export |
+| `--to TARGET` | `rouge` (default), `textmate`, `monarch` | Export |
 | `--token-map PATH` | JSON mapping of token kinds and channels | Export |
 | `--parser PARSER` | `lrama` or `racc` | New project |
 
@@ -87,7 +87,7 @@ The complete help output is kept as a checked snapshot:
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr new NAME --parser lrama|racc
-       flexr export SPEC.rb --to rouge [options]
+       flexr export SPEC.rb --to rouge|textmate|monarch [options]
 
 Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
 Options:
@@ -117,7 +117,7 @@ Options:
       --dry-run               print the fixed spec without writing (fix only)
       --accept-changes        apply changed or unverified fixes (fix only)
       --from oedipus_lex      read an oedipus_lex .rex file (import only)
-      --to rouge             write a Rouge RegexLexer (export only)
+      --to TARGET             rouge | textmate | monarch (export only)
       --token-map PATH       JSON mapping of token kinds and channels (export only)
 <!-- flexr-help:end -->
 

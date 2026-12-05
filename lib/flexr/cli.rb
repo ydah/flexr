@@ -840,7 +840,7 @@ module Flexr
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
                flexr new NAME --parser lrama|racc
-               flexr export SPEC.rb --to rouge [options]
+               flexr export SPEC.rb --to rouge|textmate|monarch [options]
 
         Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
         Options:
@@ -870,7 +870,7 @@ module Flexr
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
-              --to rouge             write a Rouge RegexLexer (export only)
+              --to TARGET             rouge | textmate | monarch (export only)
               --token-map PATH       JSON mapping of token kinds and channels (export only)
       USAGE
       status
