@@ -27,9 +27,10 @@ module Flexr
 
       options, output, rule_number, benchmark_args, positionals, command_args = parse(args, command)
       raise ArgumentError, "lrama format is only valid for tokens" if options.format == :lrama && command != :tokens
+      raise ArgumentError, "markdown format is only valid for diff" if options.format == :markdown && command != :diff
       spec = positionals.shift
       raise ArgumentError, "a SPEC.rb path is required" unless spec
-      if command == :diff
+      if command == :diff && !command_args[:base]
         command_args[:comparison] = positionals.shift
         raise ArgumentError, "a second SPEC.rb path is required for diff" unless command_args[:comparison]
       end
@@ -139,6 +140,9 @@ module Flexr
           options.color = required_argument!(args, argument).to_sym
         when "--format"
           options.format = required_argument!(args, argument).to_sym
+        when "--base"
+          raise ArgumentError, "--base is only valid for diff" unless command == :diff
+          command_args[:base] = required_argument!(args, argument)
         when "--target"
           raise ArgumentError, "--target is only valid for the check command" unless command == :check
           options.target = required_argument!(args, argument)
@@ -216,7 +220,7 @@ module Flexr
       when :fix
         fix(spec, options, out, err, input: input, accept_changes: command_args[:accept_changes])
       when :diff
-        print_diff(spec, command_args.fetch(:comparison), options, out, err)
+        print_diff(spec, command_args.fetch(:comparison, spec), options, out, err, base: command_args[:base])
       when :stats
         print_stats(spec, options, out)
       when :tokens
@@ -284,16 +288,33 @@ module Flexr
       raise ArgumentError, "invalid Rouge token map: #{e.message}"
     end
 
-    def print_diff(left_path, right_path, options, out, err)
+    def print_diff(left_path, right_path, options, out, err, base: nil)
       require_relative "source/semantic_diff"
 
-      path = left_path
-      left = diff_input(path, options)
+      path = base ? "#{base}:#{left_path}" : left_path
+      previous = base ? Source::PrismReader.new(git_source(left_path, base), path: path).read : read_spec(path)
+      left = diff_input(previous, options)
       path = right_path
-      right = diff_input(path, options)
+      current = read_spec(path)
+      right = diff_input(current, options)
       states = Source::SemanticDiff.new(left, right, limit: options.max_dfa_states).states
       if options.format == :json
         out.puts JSON.generate(states: states.map { |entry| diff_state_json(entry) })
+      elsif options.format == :markdown
+        require "stringio"
+        out.puts "### Lexer behavior", ""
+        states.each do |entry|
+          report = StringIO.new
+          print_diff_state(entry, report)
+          result = entry.result
+          [[result.left, previous, "left"], [result.right, current, "right"]].each do |match, spec, side|
+            next unless match
+
+            offset = spec.rules.fetch(match.rule_index).span.first
+            report.puts "  #{side} rule at line #{spec.source.byteslice(0, offset).count("\n") + 1}"
+          end
+          report.string.each_line { |line| out.print "    ", line }
+        end
       else
         states.each { |entry| print_diff_state(entry, out) }
       end
@@ -310,8 +331,24 @@ module Flexr
       EXIT_OK
     end
 
-    def diff_input(path, options)
-      parsed = read_spec(path)
+    def git_source(path, ref)
+      commit = git_revision(path, ref)
+      git = ["git", "-C", File.dirname(File.expand_path(path))]
+      contents, _, status = Open3.capture3(*git, "cat-file", "blob", "#{commit}:./#{File.basename(path)}", binmode: true)
+      raise CompileError, "cannot read #{path.inspect} at #{ref.inspect}" unless status.success?
+
+      contents.force_encoding(Encoding::UTF_8)
+    end
+
+    def git_revision(path, ref)
+      require "open3"
+      git = ["git", "-C", File.dirname(File.expand_path(path))]
+      commit, _, status = Open3.capture3(*git, "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}")
+      raise CompileError, "cannot resolve Git revision #{ref.inspect}" unless status.success?
+      commit.chomp
+    end
+
+    def diff_input(parsed, options)
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: backend == :firstmatch)
       Source::SemanticDiff::Input.from_source(parsed: parsed, compiled: compiled, backend: backend)
@@ -838,6 +875,7 @@ module Flexr
       out.puts <<~USAGE
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
+               flexr diff --base REF SPEC.rb [--format markdown]
                flexr new NAME --parser lrama|racc
                flexr export SPEC.rb --to rouge [options]
 
@@ -857,7 +895,7 @@ module Flexr
           -W, --warn LEVEL           all | default | none
               --warn-as-error
               --color WHEN            auto | always | never
-              --format FMT            human | json | lrama (tokens only)
+              --format FMT            human | json | lrama (tokens only) | markdown (diff only)
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
