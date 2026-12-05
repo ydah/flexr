@@ -11,7 +11,7 @@ module Flexr
         config = klass.__flexr_config
         return unless config.options.fetch(:accel, :auto) == :auto && config.backend != :firstmatch &&
           !config.options[:allow_empty_match] && !config.options[:shortest_states] &&
-          !config.options[:input_stack] && Runtime::Boundary.standard_lexer?(klass)
+          !config.options[:input_stack] && !config.options[:reject] && Runtime::Boundary.standard_lexer?(klass)
 
         compiled = klass.__flexr_runtime_compiled
         return unless compiled.machines.size == 1
@@ -25,7 +25,8 @@ module Flexr
         return if dfa.accepts.any? { |entries| entries.any? { |acceptance| acceptance.bol_only || acceptance.end_anchor } }
         return if dfa.rule_ids.any? do |rule_id|
           rule = compiled.rules.fetch(rule_id)
-          rule.trailing || rule.capture_patterns || rule.contextual_patterns
+          rule.trailing || rule.capture_patterns || rule.contextual_patterns ||
+            (rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token))
         end
 
         transitions = dfa.direct&.fetch(:nxt) || dfa.transitions.flat_map { |row| row.map { |target| target || -1 } }
