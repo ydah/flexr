@@ -16,3 +16,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Static rule-set expansion](20261122_static_rule_set_expansion.md)
 - [Verify and prepare the flexr 2 runtime](20261122_v2_runtime_implementation.md)
 - [Tagged DFA programs for named captures](20261124_tagged_capture_programs.md)
+- [Lowering for lazy quantifiers before terminators of one length](20261205_lazy_quantifier_lowering.md)

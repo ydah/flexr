@@ -193,19 +193,23 @@ module Flexr
           return dfa
         end
 
-        nfa = NFABuilder.new(&method(:compile_difference)).build(patterns)
+        nfa = NFABuilder.new(&method(:compile_operation)).build(patterns)
         ec, class_count = nfa.byte_classes.build
         subset_construction(nfa, ec, class_count, operation: operation)
       end
 
-      def compile_difference(node)
+      def compile_operation(node)
         @differences[node] ||= begin
-          operation = node.operation || "absence group"
           accept = Acceptance.new(rule_index: 0, pattern_index: 0)
-          left = determinize([[node.left, accept]], operation: operation)
-          right = determinize([[node.right, accept]], operation: operation)
-          difference = DFAOperations.difference(left, right) { |state| enforce_state_limit!(state, operation) }
-          Minimizer.minimize(difference)
+          if node.is_a?(Regexp::AST::FirstEnding)
+            result = DFAOperations.first_ending(determinize([[node.child, accept]], operation: "lazy quantifier"))
+          else
+            operation = node.operation || "absence group"
+            left = determinize([[node.left, accept]], operation: operation)
+            right = determinize([[node.right, accept]], operation: operation)
+            result = DFAOperations.difference(left, right) { |state| enforce_state_limit!(state, operation) }
+          end
+          Minimizer.minimize(result)
         end
       end
 
@@ -219,6 +223,7 @@ module Flexr
         when :literal
           regexp = pattern_regexp(pattern.operands.first)
           ast = parse_regexp(regexp)
+          reject_lazy_quantifier(ast, "pattern values")
           if Regexp::AST.anchors(ast).any? { |anchor| anchor.kind == :bol }
             diagnostic = Diagnostics.error("FLEXR-E009", "the beginning-of-line anchor is not allowed inside pattern values",
                                            help: "use an anchored regexp directly as a rule pattern")
@@ -228,6 +233,7 @@ module Flexr
         when :regexp
           source = pattern.operands.first
           ast = Regexp::Parser.new(source, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true).parse
+          reject_lazy_quantifier(ast, "pattern values")
           Regexp::AST.anchors(ast).each { |anchor| anchor.kind = :line_start if anchor.kind == :bol }
           normalizer = Regexp::Normalizer.new(ast, encoding: @spec.encoding, prebuilt_properties: @prebuilt_properties)
           body = normalizer.normalize
@@ -515,10 +521,18 @@ module Flexr
 
             ast = parse_regexp(regexp)
             has_absence = Regexp::AST.absence?(ast)
-            if has_absence && @spec.backend == :firstmatch
-              diagnostic = Diagnostics.error("FLEXR-E014", "absence groups in rule patterns require a longest-match backend",
+            lazy_lowering = Regexp::AST.lazy_lowering(ast)
+            if (has_absence || lazy_lowering) && @spec.backend == :firstmatch
+              feature = has_absence ? "absence groups" : "lazy quantifiers"
+              diagnostic = Diagnostics.error("FLEXR-E014", "#{feature} in rule patterns require a longest-match backend",
                                              help: "use backend :table, :direct, or :auto")
               raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
+            end
+            if lazy_lowering
+              @pattern_diagnostics << Diagnostics.info(
+                "FLEXR-I007", "lazy quantifier in #{regexp.inspect} stops at the first terminator",
+                location: rule.location, note: "lowered to #{lazy_lowering}"
+              )
             end
             contextual = Regexp::AST.contextual?(ast)
             firstmatch = @spec.backend == :firstmatch
@@ -702,6 +716,7 @@ module Flexr
         return unless rule.trailing.is_a?(::Regexp)
 
         ast = parse_regexp(rule.trailing)
+        reject_lazy_quantifier(ast, "trailing context")
         return unless Regexp::AST.absence?(ast) || Regexp::AST.next_byte_assertion?(ast) || Regexp::AST.contextual?(ast)
         @active_rules = [rule]
         body, bol_only, end_anchor = strip_anchors(ast)
@@ -710,6 +725,16 @@ module Flexr
         return unless empty_acceptance(rule.trailing_dfa)
 
         reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}")
+      end
+
+      def reject_lazy_quantifier(ast, context)
+        return unless Regexp::AST.lazy_lowering(ast)
+
+        diagnostic = Diagnostics.error(
+          "FLEXR-E014", "lazy quantifiers in #{context} are not supported by flexr",
+          help: %q{for quoted text, rewrite /".*?"/ as pattern('"') + (pattern(/.*"/) & upto('"')); flexr lowers lazy quantifiers only in rule patterns}
+        )
+        raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
       def empty_acceptance(dfa)

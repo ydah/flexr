@@ -5,6 +5,14 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Added
+
+- Regexp rules can end with a lazy repeat of one character before terminators of one length, such as `%r{/\*.*?\*/}m`, `/".*?"/`, or `/'.+?'/`. The token ends at the same position as in Ruby. Other lazy forms still report `FLEXR-E014`, and `flexr check --warn all` reports `FLEXR-I006` for each lowered regexp.
+
+### Removed
+
+- `flexr fix` and the Ruby LSP add-on no longer rewrite `/".*?"/` to an absence group, because the original rule now compiles.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added

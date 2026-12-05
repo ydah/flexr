@@ -125,7 +125,21 @@ module FlexrVerification
     }
   end
 
-  def differential_outcomes(pattern, input, compiled, host_patterns)
+  # Full-string acceptance cannot show where a lazy repeat stops, so compare the end of the match.
+  def match_end_outcomes(pattern, input, compiled, host_patterns)
+    key = [pattern.source, pattern.options]
+    host_expected = begin
+      (host_patterns[key] ||= Regexp.new("\\A(?:#{pattern.source})", pattern.options)).match(input)&.[](0)&.bytesize
+    rescue RegexpError, ArgumentError, EncodingError
+      nil
+    end
+    recognizer = compiled[key] ||= Class.new(Flexr::Lexer) { rule(pattern, skip: true) }.recognizer
+    [host_expected, recognizer.match(input, 0)&.last]
+  end
+
+  def differential_outcomes(pattern, input, compiled, host_patterns, match_end: false)
+    return match_end_outcomes(pattern, input, compiled, host_patterns) if match_end
+
     key = [pattern.source, pattern.options]
     host_expected = begin
       (host_patterns[key] ||= Regexp.new("\\A(?:#{pattern.source})\\z", pattern.options)).match?(input)
@@ -145,7 +159,7 @@ module FlexrVerification
   end
 
   def differential_mismatch(pattern, input, expected, actual)
-    "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected} actual=#{actual}"
+    "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected.inspect} actual=#{actual.inspect}"
   end
 
   def with_fuzz_lexers(spec)
@@ -186,7 +200,7 @@ module FlexrVerification
       pattern = Regexp.new(FailureCase.decode_bytes(FailureCase.section(source, "source")), options)
       raise ArgumentError, "regexp encoding differs from the recorded encoding" unless pattern.encoding.name == source.fetch("encoding")
 
-      outcomes = differential_outcomes(pattern, input, {}, {})
+      outcomes = differential_outcomes(pattern, input, {}, {}, match_end: record["oracle"] == "match_end")
       abort "differential replay skipped: host and vendored Unicode results differ" unless outcomes
       expected, actual = outcomes
       abort differential_mismatch(pattern, input, expected, actual) unless expected == actual
@@ -532,10 +546,15 @@ task "bench:matrix" do
 end
 
 namespace :test do
-  desc "Compare Flexr pattern acceptance with Ruby's regexp engine"
+  desc "Compare Flexr pattern acceptance and lazy match ends with Ruby's regexp engine"
   task :differential do
+    lazy_patterns = [%r{/\*.*?\*/}m, /".*?"/, /""".*?"""/m, /<!--.*?-->/m, /'.+?'/, /x.*?(?:ab|ba)/, /q[^"\n]*?ab/i]
     patterns = [/[a-z]+/, /a(?:b|c)?/, /[0-9]{1,3}/, /[^\n]+/, /foo/,
-                /[[:alpha:]]+/, /[[:alnum:]]+/, /\p{L}+/, /\p{Nd}+/]
+                /[[:alpha:]]+/, /[[:alnum:]]+/, /\p{L}+/, /\p{Nd}+/, *lazy_patterns]
+    # Lazy patterns compare match ends and draw half their inputs from their own characters.
+    delimiters = lazy_patterns.to_h do |pattern|
+      [pattern, pattern.source.delete("\\").chars.flat_map { |char| [char, char.upcase] }.uniq + %W[\n é]]
+    end
     cases = Integer(ENV.fetch("FLEXR_DIFFERENTIAL_CASES", "1000000"), 10)
     seed = Integer(ENV.fetch("FLEXR_SEED", "17"), 10)
     random = Random.new(seed)
@@ -546,12 +565,15 @@ namespace :test do
     version_mismatches = 0
     cases.times do |index|
       pattern = patterns[random.rand(patterns.length)]
-      input = if random.rand(3).zero?
+      input = if delimiters.key?(pattern) && random.rand(2).zero?
+        Array.new(random.rand(16)) { delimiters.fetch(pattern).sample(random: random) }.join
+      elsif random.rand(3).zero?
         random.rand(2).zero? ? unicode_inputs.sample(random: random) : FlexrVerification.random_unicode_string(random)
       else
         Array.new(random.rand(10)) { random.rand(32..126) }.pack("C*")
       end
-      outcomes = FlexrVerification.differential_outcomes(pattern, input, compiled, host_patterns)
+      match_end = delimiters.key?(pattern)
+      outcomes = FlexrVerification.differential_outcomes(pattern, input, compiled, host_patterns, match_end: match_end)
       unless outcomes
         version_mismatches += 1
         next
@@ -565,6 +587,7 @@ namespace :test do
         root: FlexrVerification::ROOT, task: "test:differential", seed: seed, case: index + 1, input: input,
         pattern: { source: FlexrVerification::FailureCase.encode_bytes(pattern.source), options: pattern.options,
                    encoding: pattern.encoding.name },
+        oracle: match_end ? "match_end" : "full_match",
         backends: { expected: "ruby_regexp", actual: "table" }, expected: expected, actual: actual
       )
     end
