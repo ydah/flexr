@@ -7,6 +7,7 @@ flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
+flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 ```
 
 Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
@@ -30,6 +31,7 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `bench SPEC` | Run the benchmark harness | Benchmark output |
 | `import INPUT` | Translate flex, Rexical, or oedipus_lex input | Ruby on stdout or `--output` |
 | `export SPEC` | Translate a Flexr specification to a Rouge RegexLexer | Ruby on stdout or `--output` |
+| `lsp --spec SPEC --token-map PATH` | Serve semantic tokens and diagnostics for files written in the lexer language | LSP over standard input and output |
 | `new NAME --parser PARSER` | Create a Racc or Lrama calculator project | New project directory |
 
 `trace` without input describes the automaton. To execute a specification and
@@ -38,6 +40,8 @@ In shortest-match states, an input trace compares eligible body lengths.
 With a live reader, it records the selected candidate without querying the
 reader for additional candidates.
 `dot` marks accepting states and accelerated regions for visual inspection.
+See the [language server reference](language-server.md) for `lsp` launch
+options and token maps.
 
 For longest-match backends, `explain`, structural `trace`, and `dot` show
 the maximum DFA backup in bytes for each lexical state. This is the longest path through nonaccepting

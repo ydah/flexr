@@ -9,7 +9,7 @@ require_relative "migration"
 
 module Flexr
   module CLI
-    COMMANDS = %w[generate check fix diff stats tokens dot explain trace skeleton bench import new].freeze
+    COMMANDS = %w[generate check fix diff stats tokens dot explain trace skeleton bench import new lsp].freeze
     EXIT_OK = 0
     EXIT_FAILURE = 1
     EXIT_USAGE = 2
@@ -19,6 +19,12 @@ module Flexr
     def run(argv, out: $stdout, err: $stderr, input: $stdin)
       args = argv.dup
       command = args.first == "export" || COMMANDS.include?(args.first) ? args.shift.to_sym : :generate
+      if command == :lsp
+        require_relative "lsp"
+        return LSP.usage(out) if args.intersect?(%w[--help -h])
+
+        return LSP.command(args, input: input, out: out, err: err)
+      end
       if args.include?("--help") || args.include?("-h")
         return command == :new ? new_project_usage(out) : usage(out)
       end
@@ -38,6 +44,8 @@ module Flexr
       execute(command, spec, options, output, rule_number, benchmark_args, out, err, command_args: command_args, input: input)
     rescue ArgumentError => e
       err.puts "error: #{e.message}"
+      return LSP.usage(err, status: EXIT_USAGE) if command == :lsp
+
       command == :new ? new_project_usage(err, status: EXIT_USAGE) : usage(err, status: EXIT_USAGE)
     rescue Flexr::Error, Errno::ENOENT, Errno::EACCES, SyntaxError => e
       err.puts render_error(e, options: options, path: spec,
@@ -840,8 +848,9 @@ module Flexr
                flexr diff LEFT.rb RIGHT.rb [options]
                flexr new NAME --parser lrama|racc
                flexr export SPEC.rb --to rouge [options]
+               flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
-        Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
+        Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
         Options:
           -o, --output PATH          generated output path
           -b, --backend NAME         table | direct | firstmatch | auto

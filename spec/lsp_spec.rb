@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+require "json"
+require "open3"
+require "rbconfig"
+require "timeout"
+require_relative "../lib/flexr/text_positions"
+
+RSpec.describe "flexr lsp" do
+  def send_message(out, method, params = {}, id: nil)
+    message = {jsonrpc: "2.0", method: method, params: params}
+    message[:id] = id unless id.nil?
+    body = JSON.generate(message)
+    out.write("Content-Length: #{body.bytesize}\r\n\r\n#{body}")
+    out.flush
+  end
+
+  def receive(input)
+    Timeout.timeout(10) do
+      header = input.gets("\r\n\r\n")
+      raise "server closed its output" unless header
+
+      length = header[/Content-Length: (\d+)/i, 1].to_i
+      JSON.parse(input.read(length))
+    end
+  end
+
+  def result(input, id)
+    loop do
+      message = receive(input)
+      next unless message["id"] == id
+
+      return message.fetch("result")
+    end
+  end
+
+  %w[spec generated].each do |mode|
+    it "applies a UTF-16 edit inside a multiline token and returns full, delta, and range results via --#{mode}" do
+      Dir.mktmpdir do |directory|
+        spec = File.join(directory, "lexer.flexr.rb")
+        map = File.join(directory, "tokens.json")
+        File.write(spec, <<~LEXER)
+          require "flexr"
+          class LspFixtureLexer < Flexr::Lexer
+            rule(/[a-z]+/, emit: :NAME)
+            rule(/"[^"]*"/, emit: :STRING)
+            rule(/=/, skip: true)
+          end
+        LEXER
+        File.write(map, JSON.generate(tokens: { NAME: "variable", STRING: "string" }))
+        if mode == "generated"
+          generated = File.join(directory, "lexer.rb")
+          File.binwrite(generated, Flexr::Generator.new(spec).generate)
+          spec = generated
+        end
+        Open3.popen3(RbConfig.ruby, "exe/flexr", "lsp", "--#{mode}", spec, "--token-map", map) do |stdin, stdout, stderr, process|
+          send_message(stdin, "initialize", {capabilities: {}}, id: 1)
+          capabilities = result(stdout, 1).fetch("capabilities")
+          expect(capabilities).to include("positionEncoding" => "utf-16")
+          types = capabilities.fetch("semanticTokensProvider").fetch("legend").fetch("tokenTypes")
+          variable = types.index("variable")
+          string = types.index("string")
+          send_message(stdin, "initialized")
+          uri = "file:///lsp-fixture"
+          document = {uri: uri}
+          send_message(stdin, "textDocument/didOpen", {textDocument: document.merge(version: 1, text: "a=\"x😀\nzz\"")})
+          send_message(stdin, "textDocument/semanticTokens/full", {textDocument: document}, id: 2)
+          original = result(stdout, 2)
+          expect(original.fetch("data")).to eq([0, 0, 1, variable, 0, 0, 2, 4, string, 0, 1, 0, 3, string, 0])
+
+          range = {start: {line: 0, character: 4}, end: {line: 0, character: 6}}
+          send_message(stdin, "textDocument/didChange", {
+                         textDocument: document.merge(version: 2), contentChanges: [{range: range, text: "a"}]
+                       })
+          send_message(stdin, "textDocument/semanticTokens/full/delta", {
+                         textDocument: document, previousResultId: original.fetch("resultId")
+                       }, id: 3)
+          data = original.fetch("data").dup
+          result(stdout, 3).fetch("edits").reverse_each do |edit|
+            data[edit.fetch("start"), edit.fetch("deleteCount")] = edit.fetch("data", [])
+          end
+          send_message(stdin, "textDocument/semanticTokens/full", {textDocument: document}, id: 4)
+          expect(data).to eq(result(stdout, 4).fetch("data"))
+          expect(data).to eq([0, 0, 1, variable, 0, 0, 2, 3, string, 0, 1, 0, 3, string, 0])
+          send_message(stdin, "textDocument/semanticTokens/range", {
+                         textDocument: document, range: {start: {line: 1, character: 0}, end: {line: 1, character: 3}}
+                       }, id: 5)
+          expect(result(stdout, 5).fetch("data")).to eq([1, 0, 3, string, 0])
+          send_message(stdin, "textDocument/didChange", {
+                         textDocument: document.merge(version: 3), contentChanges: [{text: "a=!"}]
+                       })
+          diagnostic = receive(stdout).fetch("params").fetch("diagnostics").fetch(0)
+          expect(diagnostic.fetch("range")).to eq(
+            "start" => { "line" => 0, "character" => 2 }, "end" => { "line" => 0, "character" => 3 }
+          )
+          send_message(stdin, "textDocument/didChange", {
+                         textDocument: document.merge(version: 4), contentChanges: [
+                           {range: {start: {line: 0, character: 2}, end: {line: 0, character: 3}}, text: "\"z\""},
+                           {range: {start: {line: 0, character: 0}, end: {line: 0, character: 1}}, text: "bc"}
+                         ]
+                       })
+          expect(receive(stdout).fetch("params").fetch("diagnostics")).to eq([])
+          send_message(stdin, "textDocument/semanticTokens/full/delta", {
+                         textDocument: document, previousResultId: original.fetch("resultId")
+                       }, id: 6)
+          expect(result(stdout, 6).fetch("data")).to eq([0, 0, 2, variable, 0, 0, 3, 3, string, 0])
+          send_message(stdin, "textDocument/didClose", {textDocument: document})
+          expect(receive(stdout).fetch("params").fetch("diagnostics")).to eq([])
+          send_message(stdin, "shutdown", {}, id: 7)
+          expect(result(stdout, 7)).to be_nil
+          send_message(stdin, "exit")
+          expect(process.value).to be_success, stderr.read
+        end
+      end
+    end
+  end
+end
+
+RSpec.describe Flexr::TextPositions do
+  it "reindexes a CR and LF that meet after deleting a line's text" do
+    positions = described_class.new("a\rx\nb", "utf-16")
+    edited = positions.reindex("a\r\nb", 2, 3, "")
+
+    expect(edited.position(3)).to eq([1, 0])
+    expect(edited.offset("line" => 1, "character" => 1)).to eq(4)
+  end
+
+  it "converts UTF-8, UTF-16, and UTF-32 positions across CRLF and CR separators" do
+    source = "a😀é\r\nb\rc"
+    { "utf-8" => [1, 5, 7], "utf-16" => [1, 3, 4], "utf-32" => [1, 2, 3] }.each do |encoding, columns|
+      positions = described_class.new(source, encoding)
+      [1, 5, 7].zip(columns).each do |offset, column|
+        expect(positions.position(offset)).to eq([0, column])
+        expect(positions.offset("line" => 0, "character" => column)).to eq(offset)
+      end
+      expect(positions.position(9)).to eq([1, 0])
+      expect(positions.position(11)).to eq([2, 0])
+      expect(positions.offset("line" => 0, "character" => 100)).to eq(7)
+    end
+    positions = described_class.new(source, "utf-16")
+    expect { positions.offset("line" => 0, "character" => 2) }.to raise_error(ArgumentError, /surrogate/)
+  end
+end
