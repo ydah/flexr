@@ -43,7 +43,7 @@ Source ranges are available for:
   limits (`FLEXR-E007`), misplaced anchors (`FLEXR-E009`), and unsupported regexp
   constructs (`FLEXR-E014`), including errors in trailing context.
 - Rule warnings: `FLEXR-W001`, `FLEXR-W003`, `FLEXR-W010`, `FLEXR-W012`,
-  `FLEXR-W013`, `FLEXR-W014`, and `FLEXR-W026`.
+  `FLEXR-W013`, `FLEXR-W014`, and `FLEXR-W027`.
 - Rule overlap information: `FLEXR-I001`, pointing to the lower-ranked rule.
 - State and specification diagnostics: DFA state limits (`FLEXR-E006`), empty
   states (`FLEXR-W002`), large transition tables (`FLEXR-W011`), and slow DFA
@@ -287,12 +287,12 @@ the diagnostics apply when the escape reaches the parser unchanged.
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
 | `FLEXR-W025` | The parser-state ambiguity check is incomplete | Inspect the reason in the diagnostic |
-| `FLEXR-W026` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
+| `FLEXR-W027` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
 
 `FLEXR-E018` also rejects a rule that uses both `after_token:` and
 `not_after_token:`. If the class declares `emits` or `keywords`, it rejects a
 filter type that is not declared, emitted by a rule, `:error`, or an
-indentation type. `FLEXR-W026` needs every default-channel rule to state its
+indentation type. `FLEXR-W027` needs every default-channel rule to state its
 types with `emit:` or `emits:`. Its note lists the possible previous tokens
 and names filter types that appear only on non-default channels.
 

@@ -1194,7 +1194,7 @@ module Flexr
           note = "the previous token can be #{possible}"
           trivia = types.compact.select { |type| channel_token_type?(type) } - kinds
           note += "; #{trivia.map(&:inspect).join(', ')} only appear on non-default channels, which do not count" unless trivia.empty?
-          Diagnostics.warning("FLEXR-W026", "#{Diagnostics.rule_label(rule)} is never eligible under #{name}: #{types.inspect}",
+          Diagnostics.warning("FLEXR-W027", "#{Diagnostics.rule_label(rule)} is never eligible under #{name}: #{types.inspect}",
                               location: rule.location, note: note,
                               help: "name a type that a default-channel rule emits, or remove the filter")
         end

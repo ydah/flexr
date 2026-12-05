@@ -187,7 +187,7 @@ filters, and `flexr export --to rouge` rejects them.
 If the class declares `emits` or `keywords`, every filter type must be
 declared, emitted by a rule, `:error`, or an indentation type. Otherwise
 compilation fails with `FLEXR-E018`. When every default-channel rule states
-its types with `emit:` or `emits:`, `FLEXR-W026` reports a filter that no
+its types with `emit:` or `emits:`, `FLEXR-W027` reports a filter that no
 possible previous token satisfies, such as one that names only a comment
 channel's type. Static generation requires Symbol literals or
 statically resolvable constants; with `--eval`, a Ruby expression can

@@ -529,7 +529,7 @@ RSpec.describe "previous-token rule filters" do
       rule("/", emit: :DIV, after_token: :comment)
       rule("/", emit: :SLASH)
     end
-    warning = trivia.compile!.diagnostics.find { |diagnostic| diagnostic.code == "FLEXR-W026" }
+    warning = trivia.compile!.diagnostics.find { |diagnostic| diagnostic.code == "FLEXR-W027" }
     expect(warning).not_to be_nil
     expect(warning.message).to include('rule "/"', "after_token:")
     expect(warning.note).to include(":comment", "start of input", ":IDENT")
@@ -538,13 +538,13 @@ RSpec.describe "previous-token rule filters" do
       rule(/[a-z]+/, emit: :IDENT)
       rule("/", emit: :DIV, not_after_token: [nil, :IDENT, :DIV, :error])
     end
-    expect(exhaustive.compile!.diagnostics.map(&:code)).to include("FLEXR-W026")
+    expect(exhaustive.compile!.diagnostics.map(&:code)).to include("FLEXR-W027")
 
     open = Class.new(Flexr::Lexer) do
       rule(/[a-z]+/) { emit :IDENT }
       rule("/", emit: :DIV, after_token: :NUMBER)
     end
-    expect(open.compile!.diagnostics.map(&:code)).not_to include("FLEXR-W026")
+    expect(open.compile!.diagnostics.map(&:code)).not_to include("FLEXR-W027")
     expect(trivia.new("a/").tokens).to eq([[:IDENT, "a"], [:SLASH, "/"]])
   end
 
