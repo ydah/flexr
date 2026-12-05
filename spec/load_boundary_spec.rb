@@ -29,7 +29,7 @@ RSpec.describe "load boundaries" do
     expect(status).to be_success, stderr
   end
 
-  it "loads and scans with a compiled lexer before loading compiler or regexp code" do
+  it "scans with a compiled lexer before loading the interpreter, compiler, or regexp code" do
     source = <<~RUBY
       require "flexr"
       class LoadBoundaryLexer < Flexr::Lexer
@@ -39,12 +39,40 @@ RSpec.describe "load boundaries" do
     RUBY
 
     run_generated(source, <<~'RUBY')
+      before = $LOADED_FEATURES.dup
       load ARGV.fetch(0)
       forbidden = %r{/flexr/(?:automaton/(?:compiler|dfa_operations)\.rb|regexp/|unicode/(?!version\.rb)|runtime/(?:contextual_regexp|error_continuation)\.rb|trace\.rb)}
       abort "wrong generated tokens" unless LoadBoundaryLexer.new("if").tokens == [[:IF, "if"]]
+      on_demand = %r{(?:/flexr/diagnostics\.rb|/flexr/runtime/(?:interpreter|location|push|token)\.rb|/json\.rb)\z}
+      loaded = ($LOADED_FEATURES - before).grep(on_demand)
+      abort "compiled scan loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
       abort "wrong fallback token" unless LoadBoundaryLexer.new("if").next_token(expect: [:WORD]) == [:WORD, "if"]
+      abort "fallback did not load interpreter" unless $LOADED_FEATURES.any? { |path| path.end_with?("/flexr/runtime/interpreter.rb") }
       loaded = $LOADED_FEATURES.grep(forbidden)
       abort "loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
+    RUBY
+  end
+
+  it "loads structured tokens and the interpreter when first used in a Ractor" do
+    skip "requires reliable parallel dispatch on CRuby 4.0.6 or newer" if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.0.6")
+
+    source = <<~RUBY
+      require "flexr"
+      class LoadBoundaryLexer < Flexr::Lexer
+        token_kind :struct
+        rule("if", emit: :IF)
+        rule(/[a-z]+/, emit: :WORD)
+      end
+    RUBY
+
+    run_generated(source, <<~'RUBY')
+      load ARGV.fetch(0)
+      Flexr::Generated.shareable!(LoadBoundaryLexer)
+      result = Ractor.new do
+        token = LoadBoundaryLexer.new("if", filename: "source").next_token(expect: [:WORD])
+        [token.type, token.value, token.location.filename, token.location.byte_begin, token.location.byte_end]
+      end.value
+      abort "wrong located token: #{result.inspect}" unless result == [:WORD, "if", "source", 0, 2]
     RUBY
   end
 
