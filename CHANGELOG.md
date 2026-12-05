@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Added
+
+- Run `flexr check --portable` to list the constructs a non-Ruby target cannot reproduce. Each finding has a source location and a reason. Blockers report `FLEXR-E038` and fail the check.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added
