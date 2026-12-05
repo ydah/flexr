@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "flexr/native"
+require "flexr/native/generator"
 require "stringio"
 
 class NativeLexerTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
+  JSON_LEXER = File.join(ROOT, "examples/json/lexer.flexr.rb")
+  JSON_INPUT = File.binread(File.join(ROOT, "benchmark/baselines/json.json")).freeze
 
   def with_native(enabled)
     Flexr.native = enabled
@@ -14,38 +16,72 @@ class NativeLexerTest < Minitest::Test
     Flexr.native = true
   end
 
-  def native_calls
+  def native_calls(method = :scan, &)
     calls = 0
     trace = TracePoint.new(:c_call) do |event|
-      calls += 1 if event.method_id == :scan && event.self.is_a?(Flexr::Native::Table)
+      calls += 1 if event.method_id == method && event.self.is_a?(Flexr::Native::Table)
     end
-    [trace.enable { yield }, calls]
+    [trace.enable(&), calls]
+  end
+
+  def load_json_lexer(source)
+    scope = Module.new
+    scope.module_eval(source)
+    scope.const_get(:JsonExample, false)::Lexer
+  end
+
+  def test_gem_dependency_bounds
+    gemspec = Gem::Specification.load(File.join(ROOT, "native/flexr-native.gemspec"))
+    dependency = gemspec.runtime_dependencies.find { |entry| entry.name == "flexr" }
+
+    refute dependency.match?("flexr", "2.2.99")
+    assert dependency.match?("flexr", "2.3.0")
+    assert dependency.match?("flexr", "3.0.0")
+    refute dependency.match?("flexr", "4.0.0")
   end
 
   def test_runtime_and_generated_json_match_ruby
-    path = File.join(ROOT, "examples/json/lexer.flexr.rb")
-    source = File.read(path)
-    direct = Flexr::Generator.new(path, options: {backend: :direct}).generate
-    packed = Flexr::Generator.new(path, options: {backend: :table, table_format: :packed, table_compression: :full}).generate
-    input = File.binread(File.join(ROOT, "benchmark/baselines/json.json")).freeze
-    [source, direct, packed].each do |specification|
-      scope = Module.new
-      scope.module_eval(specification)
-      lexer = scope.const_get(:JsonExample)::Lexer
-      dfa = lexer.compile!.machines.fetch(:initial).dfa
-      assert dfa.packed if specification == packed
-      expected = with_native(false) { lexer.new(input).tokens }
-      actual, calls = native_calls { lexer.new(input).each_token.to_a }
+    source = File.read(JSON_LEXER)
+    direct = Flexr::Generator.new(JSON_LEXER, options: {backend: :direct}).generate
+    [source, direct].each do |specification|
+      lexer = load_json_lexer(specification)
+      lexer.compile!
+      expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
+      actual, calls = native_calls { lexer.new(JSON_INPUT).each_token.to_a }
 
       assert_operator calls, :>, 0
       assert_equal expected, actual
     end
   end
 
+  def test_generated_packed_json_matches_ruby_in_both_token_apis
+    schema = Flexr::Generated::ARTIFACT_SCHEMA_VERSION
+    abi = Flexr::Generated::RUNTIME_ABI_VERSION
+    if (expected_schema = ENV.fetch("FLEXR_NATIVE_TEST_SCHEMA", nil))
+      assert_equal Integer(expected_schema, 10), schema
+    end
+
+    options = {backend: :table, table_format: :packed, table_compression: :full}
+    artifact = Flexr::Generator.new(JSON_LEXER, options: options).generate
+    assert_includes artifact, "# artifact-schema: #{schema}\n"
+    assert_includes artifact, "# runtime-abi: #{abi}\n"
+    lexer = load_json_lexer(artifact)
+    assert lexer.compile!.machines.fetch(:initial).dfa.packed
+
+    expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
+    batch, batches = native_calls(:materialize) { lexer.new(JSON_INPUT).tokens }
+    stream, scans = native_calls { lexer.new(JSON_INPUT).each_token.to_a }
+
+    assert_equal 1, batches
+    assert_operator scans, :>, 0
+    assert_equal expected, batch
+    assert_equal expected, stream
+  end
+
   def test_disabling_native_works_after_building_the_lexer
     lexer = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
     lexer.compile!
-    scanner = lexer.new("a".freeze)
+    scanner = lexer.new("a")
     actual, calls = with_native(false) { native_calls { scanner.tokens } }
 
     assert_equal [[:A, "a"]], actual
@@ -60,8 +96,8 @@ class NativeLexerTest < Minitest::Test
     cases = [
       [+"abb", { freeze_input: false }],
       [StringIO.new("abb"), {}],
-      ["abb".freeze, { retain_input: false }],
-      ["abb".freeze, { max_steps: 10 }]
+      ["abb", { retain_input: false }],
+      ["abb", { max_steps: 10 }]
     ]
     cases.each do |input, options|
       actual, calls = native_calls { lexer.new(input, **options).tokens }
@@ -75,7 +111,7 @@ class NativeLexerTest < Minitest::Test
       rule("a", emit: :A)
       rule(/a*b/, emit: :AB)
     end
-    outcomes, calls = native_calls { lexer.new("aaabaaa".freeze).tokens }
+    outcomes, calls = native_calls { lexer.new("aaabaaa").tokens }
     assert_equal [[:AB, "aaab"], [:A, "a"], [:A, "a"], [:A, "a"]], outcomes
     assert_equal 0, calls
   end

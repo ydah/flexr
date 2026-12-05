@@ -14,17 +14,17 @@ class NativeBatchTest < Minitest::Test
     scope
   end
 
-  def materializations
+  def materializations(&)
     calls = 0
     trace = TracePoint.new(:c_call) do |event|
       calls += 1 if event.method_id == :materialize && event.self.is_a?(Flexr::Native::Table)
     end
-    [trace.enable { yield }, calls]
+    [trace.enable(&), calls]
   end
 
   def test_materializes_real_json_from_verified_actions
     lexer = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
-    input = '{ "strings": ["", "é", "\\u00e9"], "values": [null, true, false, -0, 1.23e4] }'.freeze
+    input = '{ "strings": ["", "é", "\\u00e9"], "values": [null, true, false, -0, 1.23e4] }'
     expected = lexer.new(input).tokens
     [input, input.b.freeze].each do |source|
       tokens, calls = materializations { lexer.new(source).tokens }
@@ -36,7 +36,7 @@ class NativeBatchTest < Minitest::Test
 
   def test_replays_invalid_input_through_ruby_for_lexical_errors
     lexer = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
-    input = '{"answer": ?}'.freeze
+    input = '{"answer": ?}'
     expected = assert_raises(Flexr::LexError) { lexer.new(input, filename: "invalid.json").tokens }
     actual = assert_raises(Flexr::LexError) { lexer.new(input, filename: "invalid.json").tokens }
     assert_equal [expected.byte_pos, expected.filename, expected.text, expected.continuation],
@@ -99,7 +99,7 @@ class NativeBatchTest < Minitest::Test
     _stdout, warning = capture_io do
       assert_raises(Flexr::LexError) { klass.new("1e999999 ?").tokens }
     end
-    assert_equal 1, warning.lines.count { |line| line.include?("out of range") }
+    assert_equal(1, warning.lines.count { |line| line.include?("out of range") })
   ensure
     $VERBOSE = previous
   end
@@ -121,7 +121,7 @@ class NativeBatchTest < Minitest::Test
   def test_opaque_actions_still_run_once
     Dir.mktmpdir("native-actions-") do |directory|
       path = File.join(directory, "lexer.flexr.rb")
-      File.write(path, <<~'RUBY_CODE')
+      File.write(path, <<~RUBY_CODE)
         class OpaqueLexer < Flexr::Lexer
           COUNT = []
           rule("a") { COUNT << text; emit :A, COUNT.length }
@@ -141,8 +141,8 @@ class NativeBatchTest < Minitest::Test
     Flexr.native = enabled
     lexer = klass.new(input, filename: "fuzz.json")
     [:tokens, lexer.tokens, lexer.byte_pos, lexer.lineno, lexer.last_location]
-  rescue Flexr::LexError => error
-    [:error, error.byte_pos, error.filename, error.text, error.continuation]
+  rescue Flexr::LexError => e
+    [:error, e.byte_pos, e.filename, e.text, e.continuation]
   ensure
     Flexr.native = true
   end

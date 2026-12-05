@@ -13,7 +13,7 @@ module Flexr
   end
 
   def self.native=(enabled)
-    raise ArgumentError, "native must be true or false" unless enabled == true || enabled == false
+    raise ArgumentError, "native must be true or false" unless true.equal?(enabled) || false.equal?(enabled)
 
     Native.enabled = enabled
   end

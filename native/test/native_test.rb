@@ -5,7 +5,10 @@ require "flexr/native"
 
 class NativeTableTest < Minitest::Test
   def table(states = 3, classes = 3, start = 0, byte_classes: nil, transitions: nil, winners: nil)
-    byte_classes ||= Array.new(256, 0).tap { |bytes| bytes[97] = 1; bytes[98] = 2 }.pack("L<*")
+    byte_classes ||= Array.new(256, 0).tap do |bytes|
+      bytes[97] = 1
+      bytes[98] = 2
+    end.pack("L<*")
     transitions ||= [-1, 1, -1, -1, 1, 2, -1, -1, -1].pack("L<*")
     winners ||= [-1, 2, 7].pack("L<*")
     Flexr::Native::Table.new(states, classes, start, byte_classes, transitions, winners)
@@ -14,10 +17,10 @@ class NativeTableTest < Minitest::Test
   def test_uses_the_last_accepting_state
     dfa = table
     assert dfa.frozen?
-    assert_equal((4 << 32) | 7, dfa.scan("aaab!".freeze, 0))
-    assert_equal((2 << 32) | 2, dfa.scan("!a!".freeze, 1))
-    assert_nil dfa.scan("aaab!".freeze, 4)
-    assert_nil dfa.scan("aaab!".freeze, 5)
+    assert_equal((4 << 32) | 7, dfa.scan("aaab!", 0))
+    assert_equal((2 << 32) | 2, dfa.scan("!a!", 1))
+    assert_nil dfa.scan("aaab!", 4)
+    assert_nil dfa.scan("aaab!", 5)
   end
 
   def test_validates_dimensions_and_table_entries
@@ -34,11 +37,11 @@ class NativeTableTest < Minitest::Test
 
   def test_rejects_invalid_cursor_boundaries
     dfa = table
-    assert_raises(ArgumentError) { dfa.scan("aaaa".freeze, -1) }
-    assert_raises(ArgumentError) { dfa.scan("a".freeze, 2) }
-    assert_raises(TypeError) { dfa.scan("aaaa".freeze, 0.5) }
+    assert_raises(ArgumentError) { dfa.scan("aaaa", -1) }
+    assert_raises(ArgumentError) { dfa.scan("a", 2) }
+    assert_raises(TypeError) { dfa.scan("aaaa", 0.5) }
     assert_raises(TypeError) { dfa.scan(Object.new, 0) }
-    assert_raises(ArgumentError) { Flexr::Native::Table.allocate.scan("a".freeze, 0) }
+    assert_raises(ArgumentError) { Flexr::Native::Table.allocate.scan("a", 0) }
   end
 
   def test_matches_a_ruby_dfa_on_seeded_byte_inputs
@@ -78,11 +81,11 @@ class NativeTableTest < Minitest::Test
 
   def test_validates_batch_program_shape
     dfa = table
-    assert_raises(ArgumentError) { dfa.materialize("a".freeze, [[5, :BAD, nil]]) }
-    assert_raises(ArgumentError) { dfa.materialize("a".freeze, [[1, "BAD", nil]]) }
-    assert_raises(ArgumentError) { dfa.materialize("a".freeze, [[1, :BAD]]) }
+    assert_raises(ArgumentError) { dfa.materialize("a", [[5, :BAD, nil]]) }
+    assert_raises(ArgumentError) { dfa.materialize("a", [[1, "BAD", nil]]) }
+    assert_raises(ArgumentError) { dfa.materialize("a", [[1, :BAD]]) }
     assert_raises(ArgumentError) { dfa.materialize(+"a", []) }
-    assert_nil dfa.materialize("aaab".freeze, [[0, nil, nil]])
+    assert_nil dfa.materialize("aaab", [[0, nil, nil]])
   end
 
   def test_materializes_float_values_with_rubys_conversion_rules
@@ -106,6 +109,6 @@ class NativeTableTest < Minitest::Test
 
     dfa = table
     assert Ractor.shareable?(dfa)
-    assert_equal((3 << 32) | 7, Ractor.new(dfa) { |scanner| scanner.scan("aab".freeze, 0) }.value)
+    assert_equal((3 << 32) | 7, Ractor.new(dfa) { |scanner| scanner.scan("aab", 0) }.value)
   end
 end
