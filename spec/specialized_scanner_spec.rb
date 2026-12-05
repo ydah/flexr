@@ -1,0 +1,158 @@
+# frozen_string_literal: true
+
+require "stringio"
+
+RSpec.describe "specialized direct scanner" do
+  let(:source) do
+    <<~RUBY
+      require "flexr"
+      class SpecializedScannerFixture < Flexr::Lexer
+        backend :direct
+        rule(/[ ]+/, skip: true)
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/[0-9]+/) { emit :NUMBER, text.to_i }
+        rule(/é+/, emit: :WORD)
+      end
+    RUBY
+  end
+
+  it "uses the specialized matcher with ordinary frozen ASCII and still calls execute" do
+    with_lexer(source) do |lexer|
+      scanner = lexer.new("abc 123")
+      observed = []
+      scanner.define_singleton_method(:execute) do |rule|
+        observed << rule.index
+        super(rule)
+      end
+      expect(scanner).to receive(:__flexr_generated_scan_stable_direct).exactly(3).times.and_call_original
+      expect(scanner.tokens).to eq([[:WORD, "abc"], [:NUMBER, 123]])
+      expect(observed).to eq([1, 0, 2])
+      expect(scanner.byte_pos).to eq(7)
+      expect(scanner.last_location.byte_begin).to eq(4)
+    end
+  end
+
+  it "collects proven actions together and preserves the final cursor and text object" do
+    with_lexer(source) do |lexer|
+      prefix = "abc 123 " * 20
+      scanner = lexer.new("#{prefix}xyz", filename: "sample")
+      calls = Hash.new(0)
+      trace = TracePoint.new(:call) do |event|
+        calls[event.method_id] += 1 if event.self.equal?(scanner)
+      end
+
+      tokens = trace.enable(target_thread: Thread.current) { scanner.tokens }
+      expect(calls[:__flexr_generated_token_batch]).to eq(1)
+      expect(calls[:__flexr_generated_scan_stable_direct]).to eq(0)
+      expect(tokens).to eq(([[:WORD, "abc"], [:NUMBER, 123]] * 20) + [[:WORD, "xyz"]])
+      expect(scanner.text).to equal(tokens.last.last)
+      expect(scanner.last_location).to have_attributes(byte_begin: 160, byte_end: 163, column_begin: 161, column_end: 164)
+      expect(scanner.next_token).to be_nil
+    end
+  end
+
+  it "preserves errors, prior reads, alternate channels, and action hooks" do
+    with_lexer(source) do |lexer|
+      prefix = "abc 123 " * 20
+      input = "#{prefix}xyz"
+      expected = ([[:WORD, "abc"], [:NUMBER, 123]] * 20) + [[:WORD, "xyz"]]
+      bad = lexer.new("#{prefix}!", filename: "bad")
+      expect { bad.tokens }.to raise_error(Flexr::LexError) { |error| expect(error.byte_pos).to eq(160) }
+
+      scanner = lexer.new(input)
+      expect(scanner.next_token).to eq([:WORD, "abc"])
+      expect(scanner.tokens).to eq(expected.drop(1))
+
+      scanner = lexer.new(input)
+      hits = []
+      scanner.define_singleton_method(:emit) do |type, value|
+        hits << type
+        super(type, value)
+      end
+      expect(scanner.tokens).to eq(expected)
+      expect(hits).to eq(expected.map(&:first))
+      expect(lexer.new(input).tokens(channels: :all)).to eq(expected)
+    end
+  end
+
+  it "keeps longer matches and newline locations when collecting direct tokens" do
+    specification = source.sub('rule(/[ ]+/', 'rule(/[ \n]+/').sub('rule(/é+/, emit: :WORD)', <<~RUBY.chomp)
+      rule("=", emit: :EQ)
+      rule("==", emit: :DOUBLE_EQ)
+    RUBY
+    with_lexer(specification) do |lexer|
+      prefix = "= ==\n" * 32
+      scanner = lexer.new("#{prefix}= ")
+      expect(scanner.tokens).to eq(([[:EQ, "="], [:DOUBLE_EQ, "=="]] * 32) + [[:EQ, "="]])
+      expect(scanner.text).to eq(" ")
+      expect(scanner.last_location).to have_attributes(byte_begin: 161, byte_end: 162, line_begin: 33, column_begin: 2)
+    end
+  end
+
+  it "keeps Trace and generated action overrides on ordinary token collection" do
+    with_lexer(source) do |lexer|
+      input = "abc 123 " * 20
+      trace = Flexr::Trace.new(lexer.new(input))
+      expect(trace.run).to eq([[:WORD, "abc"], [:NUMBER, 123]] * 20)
+      expect(trace.steps.map { |step| step.fetch(:rule) }).to eq([1, 0, 2, 0] * 20)
+
+      previous = lexer.instance_method(:__flexr_generated_execute)
+      lexer.send(:define_method, :__flexr_generated_execute) do |rule|
+        previous.bind_call(self, rule)
+        emit(:OVERRIDE, text) if rule.index == 1
+      end
+      expect(lexer.new(input).tokens).to eq([[:OVERRIDE, "abc"], [:NUMBER, 123]] * 20)
+    end
+  end
+
+  it "preserves filtered, streaming, mutable, UTF-8, and custom string scans through the existing matcher" do
+    with_lexer(source) do |lexer|
+      filtered = lexer.new("abc")
+      streaming = lexer.new(StringIO.new("abc"), chunk_size: 1, retain_input: false)
+      mutable = lexer.new(+"abc", freeze_input: false)
+      utf8 = lexer.new("é")
+      custom = lexer.new(Class.new(String).new("abc").freeze)
+      [filtered, streaming, mutable, utf8, custom].each do |scanner|
+        expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct)
+      end
+      expect(filtered.next_token(expect: [:WORD])).to eq([:WORD, "abc"])
+      expect(streaming.tokens).to eq([[:WORD, "abc"]])
+      expect(mutable.tokens).to eq([[:WORD, "abc"]])
+      expect(utf8.tokens).to eq([[:WORD, "é"]])
+      expect(custom.tokens).to eq([[:WORD, "abc"]])
+    end
+  end
+
+  it "routes guarded scans and error recovery through the existing matcher" do
+    with_lexer(source) do |lexer|
+      guarded = lexer.new("abc", cancellation: -> { false })
+      recovery = lexer.new("!abc", error_mode: :token)
+      [guarded, recovery].each { |scanner| expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct) }
+      expect(guarded.tokens).to eq([[:WORD, "abc"]])
+      expect(recovery.tokens).to eq([[:error, "!"], [:WORD, "abc"]])
+    end
+  end
+
+  it "omits specialization for additional matching or stream capabilities and the table backend" do
+    [
+      source.sub("backend :direct", "backend :table"),
+      source.sub("rule(/[a-z]+/, emit: :WORD)", 'rule(/[a-z]+/, followed_by: " ", emit: :WORD)'),
+      source.sub("rule(/[ ]+/, skip: true)", 'rule(/\R/, skip: true)'),
+      source.sub("backend :direct", "backend :direct\n  option :input_stack")
+    ].each do |specification|
+      with_lexer(specification) do |lexer|
+        expect(lexer.private_method_defined?(:__flexr_generated_scan_stable_direct)).to be(false)
+      end
+    end
+  end
+
+  def with_lexer(source)
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr.rb")
+      File.write(path, source)
+      namespace = Module.new
+      namespace.module_eval(Flexr::Generator.new(path).generate, path)
+      yield namespace.const_get(:SpecializedScannerFixture)
+    end
+  end
+end
