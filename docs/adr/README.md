@@ -76,6 +76,7 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 
 | ADR | Summary |
 | --- | --- |
+| [Run portable Playground examples as prebuilt JavaScript modules](20261205_run_portable_playground_examples_in_javascript.md) | A published Playground pairs generated modules with matching tagged example sources. |
 | [Generate a self-contained ECMAScript lexer from portable specs](20261205_generate_ecmascript_lexer_modules.md) | Keep the byte tables and token value semantics in one importable module. |
 | [Require equivalent token streams for portable specifications](20261205_define_portable_specification_subset.md) | Require portable rule effects and exact token values across targets. |
 | [Compile lexer transitions over bytes](20260809_byte_level_dfa.md) | One transition model handles UTF-8 and binary input and allows deterministic recovery from malformed UTF-8. |

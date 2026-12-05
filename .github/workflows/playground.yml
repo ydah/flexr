@@ -22,6 +22,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-tags: true
+      # prepare:playground runs `flexr generate --target js` for JavaScript mode.
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
+        with:
+          ruby-version: "4.0"
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: 10
