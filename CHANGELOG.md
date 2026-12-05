@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Added
+
+- Generate Racc parser-state token masks with `flexr generate --racc-grammar`. Include `Flexr::RaccIntegration` in the parser to pass its LR state to `next_token(parser_state:)`. `flexr check --racc-grammar` reports tied terminals as it does for Lrama.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added
