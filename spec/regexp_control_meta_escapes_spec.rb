@@ -13,6 +13,7 @@ RSpec.describe "regexp control and meta escapes" do
     '\377', '\777', '\8', '\d', 'A', '\b', '\-', '\\', ""
   ]
   contexts = ["%s", "[%s]", "[^%s]", '[\x00-%s]', "%s{2}", "a%sb", "(%s)|c"]
+  sources = prefixes.product(targets, contexts).map { |prefix, target, context| format(context, prefix + target) }
   binary_inputs = (0..255).map { |byte| [byte].pack("C") }
   binary_inputs += binary_inputs.flat_map { |input| [input * 2, "a#{input}".b, "a#{input}b".b] }
   binary_inputs += ["c", "a]b", "\x01]"].map(&:b)
@@ -34,22 +35,27 @@ RSpec.describe "regexp control and meta escapes" do
     inputs.grep(Regexp.new("\\A(?:#{regexp.source})\\z", regexp.options))
   end
 
-  # After a regexp without a fixed encoding matches a non-ASCII subject, Ruby
-  # compiles it again for later US-ASCII subjects.
-  def recompilation_changes?(source, options, inputs)
-    fresh = Regexp.new("\\A(?:#{source})\\z", options)
-    return false if fresh.fixed_encoding?
+  def single_ractor_recompilation_changes(sources, options, inputs)
+    payload = JSON.generate(sources: sources, options: options, subjects: inputs.select(&:ascii_only?).uniq)
+    output, errors, status = Open3.capture3(RbConfig.ruby, "-rjson", "-e", <<~'RUBY', stdin_data: payload)
+      $VERBOSE = nil
+      request = JSON.parse($stdin.read)
+      subjects = request.fetch("subjects").map { |subject| subject.force_encoding(Encoding::US_ASCII) }
+      changed = request.fetch("sources").each_with_object({}) do |source, result|
+        regexp = Regexp.new("\\A(?:#{source})\\z", request.fetch("options"))
+        next if regexp.fixed_encoding?
 
-    recompiled = Regexp.new("\\A(?:#{source})\\z", options)
-    begin
-      verbose = $VERBOSE
-      $VERBOSE = nil # This probe deliberately matches a binary regexp against UTF-8.
-      recompiled.match?("é")
-    ensure
-      $VERBOSE = verbose
-    end
-    subjects = inputs.select(&:ascii_only?).map { |input| input.dup.force_encoding(Encoding::US_ASCII) }
-    subjects.any? { |subject| fresh.match?(subject) != recompiled.match?(subject) }
+        before = subjects.map { |subject| regexp.match?(subject) }
+        regexp.match?("é")
+        after = subjects.map { |subject| regexp.match?(subject) }
+        result[source] = [before, after] if before != after
+      rescue RegexpError
+        next
+      end
+      puts JSON.generate(changed)
+    RUBY
+    expect(status).to be_success, errors
+    JSON.parse(output)
   end
 
   {
@@ -57,9 +63,9 @@ RSpec.describe "regexp control and meta escapes" do
     "binary" => [Regexp::NOENCODING, Encoding::BINARY, binary_inputs]
   }.each do |label, (options, encoding, inputs)|
     it "matches and rejects exactly as Regexp.new does in #{label} sources, inside and outside classes" do
+      ambiguous_sources = single_ractor_recompilation_changes(sources, options, inputs)
       counts = Hash.new(0)
-      prefixes.product(targets, contexts).each do |prefix, target, context|
-        source = format(context, prefix + target)
+      sources.each do |source|
         regexp = ruby_regexp(source, options)
         parse = lambda do
           parser_options = regexp.is_a?(Regexp) ? regexp.options : options
@@ -70,7 +76,7 @@ RSpec.describe "regexp control and meta escapes" do
             expect(error.diagnostic.code).to eq("FLEXR-E001"), "#{source.inspect}: #{error.message}"
           }
           counts[:invalid] += 1
-        elsif recompilation_changes?(source, options, inputs)
+        elsif ambiguous_sources.key?(source)
           expect(&parse).to raise_error(Flexr::UnsupportedRegexpError) { |error|
             expect(error.diagnostic.code).to eq("FLEXR-E014")
             expect(error.diagnostic.help).to include('rule(/\x7F/)', "keep the action")
@@ -161,10 +167,8 @@ RSpec.describe "regexp control and meta escapes" do
   it "matches Ruby's literal \\c? and rejects the ambiguous escape reaching Regexp.new in each mode" do
     expect(/\c?/.source).to eq('\x7F')
     expect(flexr_matches(/\c?/, Encoding::UTF_8, utf8_inputs)).to eq(["\x7f"])
-    ambiguous = Regexp.new('\c?')
-    expect(ambiguous.match?(0x1f.chr)).to be(true)
-    ambiguous.match?("é")
-    expect([ambiguous.match?(0x1f.chr), ambiguous.match?(0x7f.chr)]).to eq([false, true])
+    ambiguous = single_ractor_recompilation_changes(['\c?'], 0, ["\x1f", "\x7f"])
+    expect(ambiguous.fetch('\c?')).to eq([[true, false], [false, true]])
 
     expect_e014 = lambda do |&block|
       expect(&block).to raise_error(Flexr::UnsupportedRegexpError) { |error|
