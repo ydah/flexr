@@ -289,6 +289,62 @@ The check covers the statically parsed rules and state actions. Constructs such
 as pattern algebra, lookbehind, arbitrary Ruby actions, and lexer method
 overrides produce diagnostics at their source locations.
 
+## Export an editor grammar
+
+```sh
+flexr export lexer.flexr.rb --to textmate --token-map scopes.json -o lexer.tmLanguage.json
+flexr export lexer.flexr.rb --to monarch --token-map tokens.json -o lexer.monarch.json
+```
+
+`--to textmate` writes a TextMate grammar as JSON. Its `scopeName` is
+`source.` followed by the snake-cased class path, for example
+`source.paint.lexer` for `Paint::Lexer`. `--to monarch` writes a Monarch
+language definition as JSON with `unicode` and `includeLF` set. Pass the
+object to `monaco.languages.setMonarchTokensProvider`. Both exporters accept
+the same `tokens` and `channels` map as the Rouge exporter. TextMate values
+are scope names, and Monarch values are token names. Skipped text has no
+TextMate scope and the empty Monarch token `""`.
+
+Both editors tokenize one line at a time, and they try a state's patterns in
+rule order. The exporter writes each regexp from Flexr's parsed form instead
+of copying its source. Character classes become explicit code point sets, so
+`/i`, `.`, and `\s` keep Flexr's meaning without engine flags. The exporter
+proves rule selection and match lengths in the same way as the Rouge
+exporter, then checks what changes at line feeds:
+
+- A rule whose match ends at a line feed, or that never matches one, is
+  exported as one pattern.
+- A block such as `pattern("/*") + upto("*/")`, `/\/\*(?~\*\/)\*\//`, or a
+  delimited string such as `/"(?:\\.|[^"\\])*"/` becomes a region. TextMate
+  uses `begin` and `end`. Monarch pushes a `flexr_multiline_N` state that pops
+  at the closing delimiter. An editor enters the region when the opening
+  literal matches, so the export stops if a later rule could also match at
+  that position.
+- A character run such as `/\s+/` resumes on the next line. The export stops
+  if an earlier rule could match at the start of the continued run.
+- Any other rule that can match past a line feed stops the export with the
+  shortest such input.
+
+TextMate grammars have no state stack, so the TextMate exporter rejects state
+operations. Monarch maps `push` to `next`, `begin_state` to `switchTo`, and
+`pop` to `@pop`. It rejects an action with two state operations, and a `pop`
+that can run while Flexr's state stack is empty. Monarch would throw where
+Flexr returns to the initial state.
+
+Monarch runs ECMAScript regexps. The exporter rejects a repetition whose body
+can match the empty string, because ECMAScript and Onigmo end such loops at
+different lengths. It then runs every exported regexp in Node.js and in Onigmo
+on inputs generated from the rules, and reports the first input where match
+lengths differ. This check needs Node.js on `PATH`, or set `FLEXR_NODE` to
+its executable. The sample check finds differences. It does not prove that
+none exist.
+
+The checks model LF line endings and a final line feed. Editors remove CR
+before they tokenize, so a rule that must match a CR can highlight differently
+in a CRLF file. VS Code's TextMate tokenizer also passes a line feed after the
+last line when the file has none, so a rule that ends with a line feed can
+match there.
+
 ## DFA residuals
 
 ```sh
