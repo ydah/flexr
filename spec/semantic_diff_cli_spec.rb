@@ -40,6 +40,16 @@ RSpec.describe "flexr diff" do
       expect(out.string).to include("initial", '"a" at byte 0', ":A", ":B", "line 3")
       expect(Flexr::CLI.run(["diff", "--base", "missing-ref", path], out: out, err: err)).to eq(2)
       expect(err.string).to include("missing-ref")
+
+      File.write(File.join(repo, "new.flexr.rb"), left)
+      summary = File.join(repo, "summary")
+      outputs = File.join(repo, "outputs")
+      env = {"FLEXR_BASE" => "HEAD", "FLEXR_SPECS" => "**/*.flexr.rb", "GITHUB_STEP_SUMMARY" => summary,
+             "GITHUB_OUTPUT" => outputs}
+      action = File.expand_path("../actions/lexer-diff/compare.rb", __dir__)
+      expect(system(env, RbConfig.ruby, action, chdir: repo)).to be(true)
+      expect(File.read(summary)).to include("Specification added.", '"a" at byte 0', ":B")
+      expect(File.read(outputs)).to eq("changed=true\n")
     end
   end
 
