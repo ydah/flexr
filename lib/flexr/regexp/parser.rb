@@ -12,7 +12,6 @@ module Flexr
         "word" => "Word", "space" => "Space"
       }.freeze
       POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
-      LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
       MAX_BACKREFERENCE = 1000
 
       attr_reader :source
@@ -82,6 +81,8 @@ module Flexr
           return AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting))
         end
 
+        return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
+
         parse_repetition(atom, starting)
       end
 
@@ -94,7 +95,8 @@ module Flexr
           min
         end
         expect("}")
-        raise_syntax("invalid repetition") if min.nil? || (!max.nil? && max < min)
+        min ||= 0
+        raise_syntax("invalid repetition") if max && max < min
         if (max || min) > 1000
           raise_diagnostic(
             diagnostic("FLEXR-E007", "repetition limit exceeds 1000",
@@ -459,7 +461,7 @@ module Flexr
         when "k"
           read_until(">") if consume?("<")
           reject_backreference("backreferences")
-        when "R", *LITERAL_ESCAPES
+        when "R", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
           @last_codepoint = char.ord
         else
