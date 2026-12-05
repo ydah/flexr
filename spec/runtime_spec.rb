@@ -62,7 +62,6 @@ RSpec.describe "Flexr runtime" do
     newly_assigned = [0x18db8].pack("U")
     lexer_class = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/\p{L}/) { emit :LETTER }
       rule(/./) { emit :OTHER }
     end
@@ -154,7 +153,6 @@ RSpec.describe "Flexr runtime" do
     input = RuntimeChunkedInput.new("a" * 100_000)
     lexer_class = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a/) { emit :LETTER }
     end
 
@@ -166,7 +164,6 @@ RSpec.describe "Flexr runtime" do
     input = RuntimeChunkedInput.new("aaab")
     lexer_class = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a{2,4}b/) { emit :AB }
       rule(/./) { emit :CHAR }
     end
@@ -204,7 +201,6 @@ RSpec.describe "Flexr runtime" do
   it "enforces max_token_size in the firstmatch backend" do
     lexer_class = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a+/) { emit :WORD, text }
     end
 

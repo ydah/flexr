@@ -7,11 +7,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Added
 
-- Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) and each removed option (`FLEXR-W026`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
+- Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
 
-### Deprecated
+### Removed
 
-- `option :experimental` has no effect and is removed in 3.0. With deprecation warnings enabled, flexr reports each use at its call site.
+- `option :experimental` raises an error. Delete the option when upgrading to 3.0.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 

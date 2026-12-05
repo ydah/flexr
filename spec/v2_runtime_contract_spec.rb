@@ -50,7 +50,6 @@ RSpec.describe "v2 runtime contracts" do
         File.write(source, <<~RUBY)
           class RactorGeneratedFixture < Flexr::Lexer
             backend :#{backend}
-            #{'option :experimental' if backend == :firstmatch}
             token_kind :struct
             rule(/[a-z]+/) { emit :WORD }
             rule(/[0-9]+/) { emit :INT, text.to_i }
@@ -157,7 +156,6 @@ RSpec.describe "v2 runtime contracts" do
       File.write(source, <<~'RUBY')
         class ReferenceRactorFixture < Flexr::Lexer
           backend :firstmatch
-          option :experimental
           rule(/\p{L}+/, emit: :WORD)
         end
       RUBY
@@ -180,7 +178,6 @@ RSpec.describe "v2 runtime contracts" do
       File.write(source, <<~RUBY)
         class StandaloneRactorFixture < Flexr::Lexer
           backend :firstmatch
-          option :experimental
           rule(/a/, emit: :A)
         end
       RUBY
