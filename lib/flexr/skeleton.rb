@@ -82,6 +82,13 @@ module Flexr
           lines << "  #{item.fetch(:state)} #{display_input(item.fetch(:input))} #{JSON.generate(item.fetch(:outcomes))}"
         end
       end
+      if (targets = report[:target_verification])
+        lines << "Targets: #{targets.fetch(:matched)}/#{targets.fetch(:compared)} runs matched in " \
+          "#{targets.fetch(:targets).join(', ')} (error modes #{targets.fetch(:error_modes).join(', ')})"
+        targets.fetch(:mismatches).each do |item|
+          lines << "  #{item.fetch(:state)} #{display_input(item.fetch(:input))} #{item.fetch(:error_mode)}: #{item.fetch(:reason)}"
+        end
+      end
       lines.join("\n")
     end
 

@@ -13,6 +13,7 @@ pages explain how to use those specifications.
 | Run a specification | [Run at runtime](how-to/run-a-lexer-at-runtime.md) |
 | Generate Ruby | [Generate a lexer](how-to/generate-a-lexer.md) |
 | Ship one file | [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md) |
+| Run the lexer in JavaScript | [Generate a JavaScript lexer](how-to/generate-a-javascript-lexer.md) |
 | Add states or trailing context | [States](how-to/use-states.md), [trailing context](how-to/use-trailing-context.md) |
 | Integrate a parser | [Racc](how-to/integrate-with-racc.md), [Lrama](how-to/integrate-with-lrama.md) |
 | Migrate an existing lexer | [flex](how-to/migrate-from-flex.md), [Rexical](how-to/migrate-from-rexical.md), [oedipus_lex](how-to/migrate-from-oedipus-lex.md) |
@@ -29,6 +30,7 @@ pages explain how to use those specifications.
 - [Run a lexer at runtime](how-to/run-a-lexer-at-runtime.md)
 - [Generate a lexer](how-to/generate-a-lexer.md)
 - [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md)
+- [Generate a JavaScript lexer](how-to/generate-a-javascript-lexer.md)
 - [Use states](how-to/use-states.md)
 - [Use trailing context](how-to/use-trailing-context.md)
 - [Handle errors](how-to/handle-errors.md)

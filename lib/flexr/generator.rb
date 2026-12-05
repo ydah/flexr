@@ -8,7 +8,7 @@ require_relative "source"
 
 module Flexr
   class Generator
-    attr_reader :diagnostics
+    attr_reader :diagnostics, :portability
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
     INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
@@ -39,6 +39,7 @@ module Flexr
     end
 
     def generate
+      return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
@@ -61,6 +62,36 @@ module Flexr
     end
 
     private
+
+    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar].freeze
+    private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
+
+    def generate_javascript
+      raise ArgumentError, "--target js requires static generation; remove --eval" if @eval_mode
+      JAVASCRIPT_INCOMPATIBLE_OPTIONS.each do |name|
+        raise ArgumentError, "--target js cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
+      end
+
+      require_relative "javascript"
+      ArtifactWriter.ensure_distinct!(@path, @output) if @output
+      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      parsed = Source::PrismReader.new(source, path: @path).read
+      compiled = compile_parsed(parsed)
+      @diagnostics = Array(compiled.diagnostics)
+      validate_diagnostics!(compiled)
+      portability = @portability = Portability.new(parsed, compiled, backend: effective_backend(parsed))
+      blockers = portability.diagnostics.select(&:error?)
+      unless blockers.empty?
+        diagnostic = blockers.first.dup
+        count = blockers.length == 1 ? "1 blocker" : "#{blockers.length} blockers"
+        diagnostic.note = "#{count} found; run `flexr check --portable` to list them"
+        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+      end
+      @diagnostics.concat(portability.diagnostics)
+      result = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed)).source
+      ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      result
+    end
 
     def legacy_target
       target = @options[:target_ruby]

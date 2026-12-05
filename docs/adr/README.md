@@ -76,6 +76,7 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 
 | ADR | Summary |
 | --- | --- |
+| [Generate a self-contained ECMAScript lexer from portable specs](20261205_generate_ecmascript_lexer_modules.md) | Keep the byte tables and token value semantics in one importable module. |
 | [Require equivalent token streams for portable specifications](20261205_define_portable_specification_subset.md) | Require portable rule effects and exact token values across targets. |
 | [Compile lexer transitions over bytes](20260809_byte_level_dfa.md) | One transition model handles UTF-8 and binary input and allows deterministic recovery from malformed UTF-8. |
 | [Select the longest match at each input position by default](20260809_leftmost_longest.md) | Ranking includes trailing context in the match length, and the scanner consumes only the winning rule body. |
