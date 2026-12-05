@@ -4,7 +4,7 @@ module Flexr
   class TokenTape
     include Enumerable
 
-    LF = "\n"
+    LF = -"\n"
 
     def self.scan(lexer_class, input, channels:, filename:)
       raise ArgumentError, "channels must be :default or :all" unless %i[default all].include?(channels)

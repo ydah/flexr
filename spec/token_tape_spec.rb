@@ -151,6 +151,15 @@ RSpec.describe Flexr::Lexer, ".tape" do
           abort "standalone tape allocated per token"
         end
         abort "token tape differs" unless tape.to_tokens == expected
+
+        if defined?(Ractor)
+          Flexr::Generated.shareable!(TapeStandaloneLexer)
+          worker = Ractor.new(source) do |input|
+            TapeStandaloneLexer.tape(input).location(1).to_h
+          end
+          location = worker.respond_to?(:value) ? worker.value : worker.take
+          abort "standalone tape location differs in a Ractor" unless location == expected[1].location.to_h
+        end
       RUNNER
       _output, error, status = Open3.capture3({"RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems",
                                             "-e", runner, artifact)
