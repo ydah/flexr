@@ -83,6 +83,7 @@ module Flexr
       # Profile plans are chosen per lexer state and cannot see the previous token.
       raise ArgumentError, "--profile does not support after_token: or not_after_token: rules" if
         @options[:profile] && token_filters?(parsed)
+      validate_reject!(parsed) if reject?(parsed)
 
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
@@ -115,6 +116,11 @@ module Flexr
       if token_filters?(parsed)
         guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support previous-token rule filters")' \
           ' unless defined?(Flexr::Runtime::TokenFilters)'
+        install = "#{guard}\n#{indent}#{install}"
+      end
+      if reject?(parsed)
+        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support reject!")' \
+          ' unless defined?(Flexr::Runtime::Reject)'
         install = "#{guard}\n#{indent}#{install}"
       end
       if parsed.rules.any?(&:channel)
@@ -430,11 +436,13 @@ module Flexr
         options[name] = @options[name] if @options.key?(name)
       end
       options[:standalone] = true if standalone?(parsed)
+      options[:reject] = true if parsed.uses_reject
       options
     end
 
     def generated_options_expression(parsed)
       options = effective_options(parsed)
+      options[:reject_states] = parsed.reject_states if parsed.reject_states
       shortest = options.delete(:shortest_states)
       literal = ruby_literal(options)
       return literal unless shortest
@@ -475,6 +483,7 @@ module Flexr
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
       sources << "runtime/token_filters.rb" if token_filters?(parsed)
+      sources << "runtime/reject.rb" if reject?(parsed)
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
         compiled.rules.any? { |rule| rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs }
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)
@@ -520,6 +529,20 @@ module Flexr
 
     def matcher_runtime?(parsed)
       effective_backend(parsed) == :firstmatch || parsed.rules.any?(&:trailing)
+    end
+
+    def reject?(parsed)
+      parsed.uses_reject || parsed.config.dig(:options, :reject) == true
+    end
+
+    def validate_reject!(parsed)
+      return unless effective_backend(parsed) == :firstmatch
+
+      diagnostic = Diagnostics.error(
+        "FLEXR-E013", "reject! requires a longest-match backend",
+        help: "use backend :table, :direct, or :auto; firstmatch has no ranked candidates to retry"
+      )
+      raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
     end
 
     def token_filters?(parsed)

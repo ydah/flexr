@@ -148,7 +148,7 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E010` | Prism reported source syntax errors | Fix Ruby syntax in the specification |
 | `FLEXR-E011` | Encoding is not UTF-8 or binary | Change `encoding` |
 | `FLEXR-E012` | Runtime token exceeded the size limit | Raise `max_token_size` or split the token |
-| `FLEXR-E013` | `reject` is not supported | Use states and `less` |
+| `FLEXR-E013` | `reject` is not supported, or `reject!` ran after an action effect, outside a rule action, without `option :reject`, with `firstmatch`, or with more than `max_reject_candidates` candidates | Use `reject!` before any effect in a longest-match lexer, raise the candidate limit, or use states and `less` |
 | `FLEXR-E014` | Regexp construct is not DFA-compatible | Follow the diagnostic alternative |
 | `FLEXR-E017` | Pattern is not statically resolvable | Rewrite as a static expression or use trusted `--eval` |
 | `FLEXR-E018` | A rule pattern, trailing context, channel, priority, `emits:`, `after_token:`, or `not_after_token:` annotation is invalid | Check the accepted values for the option named in the diagnostic |

@@ -77,6 +77,7 @@ require_relative "generated/tagged_capture_programs"
 require_relative "automaton/lookahead"
 require_relative "runtime/lookbehind"
 require_relative "runtime/token_filters"
+require_relative "runtime/reject"
 
 
 module Flexr

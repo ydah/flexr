@@ -6,13 +6,14 @@ require_relative "action_effects"
 module Flexr
   module Source
     class SemanticDiff
-      Input = Data.define(:compiled, :backend, :rules, :encoding, :options, :inclusive_states, :effects, :keyword_effects) do
+      Input = Data.define(:compiled, :backend, :rules, :encoding, :options, :inclusive_states, :effects, :keyword_effects,
+                          :reject_states) do
         def self.from_source(parsed:, compiled:, backend:)
           config = parsed.config
           inclusive_states = parsed.states.filter_map { |name, state| name if state.fetch(:inclusive) }
           effects = parsed.rules.to_h { |rule| [rule.index, ActionEffects.for_rule(rule)] }
           new(compiled: compiled, backend: backend, encoding: config.fetch(:encoding), options: config.fetch(:options, {}),
-              inclusive_states: inclusive_states, effects: effects)
+              inclusive_states: inclusive_states, effects: effects, reject_states: parsed.reject_states)
         end
 
         def self.from_lexer(lexer, ordered: true)
@@ -38,14 +39,16 @@ module Flexr
             [rule.index, effect]
           end
           inclusive_states = spec.states.values.filter_map { |state| state.name if state.inclusive }
+          reject_states = spec.options[:reject_states] || (spec.states.keys if spec.options[:reject])
           new(compiled: compiled, backend: spec.backend, encoding: spec.encoding, options: spec.options,
-              inclusive_states: inclusive_states, effects: effects)
+              inclusive_states: inclusive_states, effects: effects, reject_states: reject_states)
         end
 
-        def initialize(compiled:, backend:, encoding:, options:, inclusive_states:, effects:)
+        def initialize(compiled:, backend:, encoding:, options:, inclusive_states:, effects:, reject_states: nil)
           rules = prepare_trailing(compiled.rules, encoding, options[:unicode] == true)
           super(compiled: compiled, backend: backend, rules: rules, encoding: encoding, options: options,
-                inclusive_states: inclusive_states, effects: effects, keyword_effects: remaps(rules, options, effects))
+                inclusive_states: inclusive_states, effects: effects, keyword_effects: remaps(rules, options, effects),
+                reject_states: reject_states&.map(&:to_sym)&.freeze)
         end
 
         def filtered_rules = rules.select { |rule| Runtime::TokenFilters.filtered?(rule) }
@@ -123,11 +126,12 @@ module Flexr
         filtered = @left.filtered_rules + @right.filtered_rules
         kinds = Runtime::TokenFilters.kinds(filtered) unless filtered.empty?
         names.flat_map do |name|
-          next StateResult.new(state: name, result: compare_state(name, reason)) unless kinds
+          state_reason = reason || reject_reason(name)
+          next StateResult.new(state: name, result: compare_state(name, state_reason)) unless kinds
 
           kinds.map do |kind|
             masks = [@left, @right].map { |input| filter_mask(input, kind) }
-            StateResult.new(state: name, result: compare_state(name, reason, masks), previous_token: PreviousToken.for(kind))
+            StateResult.new(state: name, result: compare_state(name, state_reason, masks), previous_token: PreviousToken.for(kind))
           end
         end
       end
@@ -155,6 +159,12 @@ module Flexr
 
       def different_state(reason)
         Automaton::TokenDiff::Result.new(status: :different, input: nil, offset: nil, left: nil, right: nil, reason: reason)
+      end
+
+      # A rejected match continues with a lower-ranked candidate, so the DFA
+      # acceptances alone do not determine the selected rule.
+      def reject_reason(name)
+        "a rule in this state can call reject!" if [@left, @right].any? { |input| input.reject_states&.include?(name) }
       end
 
       def incomparable_reason

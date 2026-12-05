@@ -324,7 +324,9 @@ includes support for external callers of `push_input` in a standalone lexer.
 `:delegation` adds the [delegation helper](actions.md#delegate-a-capture-to-another-lexer)
 for indirect calls. `:dynamic_delimiters` includes the
 [delimiter helpers](actions.md#dynamic-delimiters) in a standalone lexer for
-indirect calls. Unknown option names raise immediately so misspellings
+indirect calls. `:reject` enables [`reject!`](actions.md#reject) when an action
+reaches it only through another method. Actions that call `reject!` directly
+enable it automatically. Unknown option names raise immediately so misspellings
 cannot silently change behavior.
 
 ## `accel(value)`

@@ -7,12 +7,12 @@ module Flexr
       RuleDefinition = Struct.new(
       :index, :patterns, :trailing, :action_source, :action, :states, :bol_only, :end_anchor,
       :pattern_conditions, :bind_action, :reads_locals, :channel, :dynamic_channel, :priority, :emit_shorthand, :emits,
-      :span, :action_steps, :after_token, :not_after_token, keyword_init: true
+      :span, :action_steps, :after_token, :not_after_token, :rejects, keyword_init: true
     )
       SpecSource = Struct.new(
         :source, :path, :class_name, :rules, :config, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
-      :uses_dynamic_delimiters, keyword_init: true
+      :uses_dynamic_delimiters, :uses_reject, :reject_states, keyword_init: true
     )
 
     class PrismReader
@@ -27,6 +27,7 @@ module Flexr
         @rule_set_modules = {}
         @resolved_constant_definitions = {}
         @rules = []
+        @rule_reject_calls = {}
         @spans = []
         @edits = []
         @states = { initial: { inclusive: true } }
@@ -69,6 +70,7 @@ module Flexr
         uses_delegation = false
         uses_input_stack = false
         uses_dynamic_delimiters = false
+        uses_reject = rejects_outside_rules = false
         each_node(prism.value) do |node|
           next unless node.is_a?(::Prism::CallNode)
 
@@ -77,17 +79,34 @@ module Flexr
           uses_delegation ||= node.name == :delegate
           uses_input_stack ||= node.name == :push_input
           uses_dynamic_delimiters ||= %i[scan_until scan_until_line].include?(node.name)
+          next unless node.name == :reject!
+
+          uses_reject = true
+          rejects_outside_rules ||= !@rule_reject_calls.key?(node.location.start_offset)
         end
+        reject_states = reject_states(rejects_outside_rules) if uses_reject || @config.dig(:options, :reject)
         SpecSource.new(source: @source, path: @path, class_name: class_name, rules: @rules,
                        config: @config, dsl_spans: @spans.uniq(&:first),
                        first_dsl_offset: first_dsl_offset, constants: @constants, states: @states,
                        flexr_require_spans: require_spans, dsl_edits: @edits, uses_patterns: uses_patterns,
                        uses_rule_sets: uses_rule_sets,
                        uses_input_stack: uses_input_stack, uses_delegation: uses_delegation,
-                       uses_dynamic_delimiters: uses_dynamic_delimiters)
+                       uses_dynamic_delimiters: uses_dynamic_delimiters, uses_reject: uses_reject,
+                       reject_states: reject_states)
       end
 
       private
+
+      # Lexical states whose rules can run reject!. A call outside rule
+      # actions, such as in a helper method, can reach any state.
+      def reject_states(outside_rules)
+        return @states.keys if outside_rules || @config.dig(:options, :reject)
+
+        inclusive = @states.filter_map { |name, state| name if state[:inclusive] }
+        @rules.select(&:rejects).flat_map do |rule|
+          rule.states.include?(:initial) ? rule.states | inclusive : rule.states
+        end.uniq
+      end
 
       def find_lexer_class(node, namespace = [])
         candidates = lexer_class_candidates(node, namespace)
@@ -494,10 +513,12 @@ module Flexr
           skip: skip, emit: emit, block: block_action, default: channel ? [:emit, channel] : "proc { emit(nil, text) }"
         )
         bind_action = !block_action.nil? && action.equal?(block_action)
-        reads_locals = false
+        reads_locals = rejects = false
         if node.block
           each_node_including_self(node.block) do |child|
             reads_locals = true if child.is_a?(Prism::LocalVariableReadNode)
+            rejects = @rule_reject_calls[child.location.start_offset] = true if
+              child.is_a?(Prism::CallNode) && child.name == :reject!
           end
         end
         rule_index = @rules.length
@@ -514,7 +535,7 @@ module Flexr
           emits: emits, after_token: after_token, not_after_token: not_after_token,
           bol_only: false, end_anchor: nil, priority: priority, emit_shorthand: bind_action && !emits && emit_shorthand(node.block),
           span: [node.location.start_offset, node.location.end_offset], bind_action: bind_action, reads_locals: reads_locals,
-          action_steps: (ActionEffects.steps(node.block) if bind_action)
+          action_steps: (ActionEffects.steps(node.block) if bind_action), rejects: rejects
         )
       end
 

@@ -36,6 +36,7 @@ Flexr.cache_dir = nil
 Flexr::Lexer.rule(/[0-9]+/, emits: [:INTEGER]) { emit :INTEGER, text.to_i }
 Flexr::Lexer.rule("/", emit: :DIV, after_token: %i[IDENT INTEGER])
 Flexr::Lexer.rule(%r{/[a-z]+/}, emit: :REGEX, not_after_token: [nil, :IDENT])
+Flexr::Lexer.rule(/a+/) { text.bytesize > 2 ? reject! : emit(:RUN) }
 Flexr::Lexer.rule(/(?<value>[0-9]+)mm/) do
   # @type var value: String?
   value = captures[:value]
@@ -72,6 +73,17 @@ Flexr::Lexer.new("12", cancellation: ->(current) { current.byte_pos > 100 })
 Flexr::Lexer.new("12", cancellation: false.method(:!))
 Flexr::Lexer.new("12", cancellation: PublicApiTypecheck::Cancellation.new)
 Flexr::Lexer.new("12", cancellation: PublicApiTypecheck::ContextCancellation.new)
+Flexr::Lexer.new("12", max_reject_candidates: 64)
+Flexr::Lexer.push(max_reject_candidates: 64)
+begin
+  Flexr::Lexer.new("aaa").tokens
+rescue Flexr::RejectAfterEffectError => e
+  # @type var effect: Symbol
+  effect = e.effect
+  puts effect, e.code
+rescue Flexr::Runtime::RejectLimitError => e
+  puts e.code, e.rule
+end
 lexer.on_error = ->(_error) { :skip }
 lexer.on_error = PublicApiTypecheck::ErrorHandler.new
 lexer.on_error = PublicApiTypecheck::ErrorHandler.new.method(:call)
