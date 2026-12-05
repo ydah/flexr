@@ -8,7 +8,7 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Literals, concatenation, alternation | Supported | |
 | Unnamed groups and `(?:...)` | Supported | Captures are treated as non-capturing and warn |
 | Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
-| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot |
+| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot, including `XID_Start` and `XID_Continue` |
 | `*`, `+`, `?` | Supported | Greedy forms only |
 | `{n}`, `{n,m}`, `{n,}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
@@ -40,6 +40,12 @@ Unknown alphabetic escapes are rejected rather than silently treated as
 literals; escaped regexp punctuation remains supported.
 Empty matches are rejected with `FLEXR-E005` unless `option :allow_empty_match`
 is explicitly enabled, in which case flexr advances to guarantee progress.
+
+## Word character classes
+
+In UTF-8, `\p{Word}` and `[[:word:]]` match Alphabetic, Mark, Decimal_Number,
+Connector_Punctuation, and Join_Control characters from the vendored UCD.
+In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
 
 ## Bounded repetition
 

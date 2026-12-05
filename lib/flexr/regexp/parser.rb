@@ -11,7 +11,7 @@ module Flexr
         "digit" => "Nd", "alpha" => "Alphabetic", "alnum" => "Alnum",
         "word" => "Word", "space" => "Space"
       }.freeze
-      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
+      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].freeze
       LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
       MAX_BACKREFERENCE = 1000
 
@@ -331,6 +331,7 @@ module Flexr
         when "punct" then [[33, 47], [58, 64], [91, 96], [123, 126]]
         when "space" then [[9, 13], [32, 32]]
         when "upper" then [[65, 90]]
+        when "word" then Unicode::Property::ASCII_WORD
         when "xdigit" then [[48, 57], [65, 70], [97, 102]]
         else
           raise_syntax("unknown POSIX character class: #{name}")
