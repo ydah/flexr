@@ -38,6 +38,7 @@ pages explain how to use those specifications.
 - [Handle errors](how-to/handle-errors.md)
 - [Track token locations](how-to/track-token-locations.md)
 - [Highlight a language with the language server](how-to/highlight-with-the-language-server.md)
+- [Export editor grammars](how-to/export-editor-grammars.md)
 - [Integrate with Racc](how-to/integrate-with-racc.md)
 - [Integrate with Lrama](how-to/integrate-with-lrama.md)
 - [Review lexer changes](how-to/review-lexer-changes.md)

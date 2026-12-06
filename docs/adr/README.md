@@ -124,3 +124,4 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Expose token kinds and byte ranges through a token tape](20261205_expose_columnar_token_tape.md) | A tape retains source snapshots and preserves existing token values. |
 | [Select verified regexp scanning from a generation profile](20261205_select_verified_regexp_offload_from_profiles.md) | The DFA determines eligible regions and fallback behavior. |
 | [Keep native DFA scanning opt-in](20261205_optional_native_dfa_scanning.md) | A separate CRuby extension can use the same DFA without adding a dependency to the standard Flexr gem. |
+| [Export only what the target engine's model can be shown to tokenize the same way](20261205_verify_exports_against_target_semantics.md) | Exporters prove ordered rule selection, then check line-by-line tokenization and, for Monarch, ECMAScript regexps. |

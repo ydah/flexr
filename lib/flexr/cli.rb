@@ -183,7 +183,8 @@ module Flexr
           raise ArgumentError, "--to is only valid for export" unless command == :export
 
           format = required_argument!(args, argument)
-          raise ArgumentError, "unsupported export format: #{format.inspect}" unless format == "rouge"
+          Export.target(format)
+          command_args[:export_target] = format
         when "--token-map"
           raise ArgumentError, "--token-map is only valid for export" unless command == :export
 
@@ -301,7 +302,7 @@ module Flexr
       when :bench
         run_benchmark(spec, options, benchmark_args, out)
       when :export
-        export_rouge(spec, options, output, command_args[:token_map], out)
+        export_spec(spec, options, output, command_args.fetch(:export_target, "rouge"), command_args[:token_map], out)
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
@@ -325,16 +326,15 @@ module Flexr
       end
     end
 
-    def export_rouge(spec, options, output, mapping_path, out)
-      require_relative "source/rouge_exporter"
-
+    def export_spec(spec, options, output, target_name, mapping_path, out)
+      target = Export.target(target_name)
       ArtifactWriter.ensure_distinct!(spec, output) if output
       ArtifactWriter.ensure_distinct!(mapping_path, output) if output && mapping_path
       token_map = mapping_path ? JSON.parse(File.binread(mapping_path)) : {}
       parsed = read_spec(spec)
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: backend == :firstmatch)
-      source = Source::RougeExporter.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states).generate
+      source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states).generate
       if output
         ArtifactWriter.write!(output, source, source_path: spec)
       else
@@ -342,7 +342,7 @@ module Flexr
       end
       EXIT_OK
     rescue JSON::ParserError => e
-      raise ArgumentError, "invalid Rouge token map: #{e.message}"
+      raise ArgumentError, "invalid token map: #{e.message}"
     end
 
     def print_diff(left_path, right_path, options, out, err, base: nil)
@@ -953,7 +953,8 @@ module Flexr
         end
         source = diagnostic_source(path, normalize: normalize_source, max_bytes: max_bytes) if
           error.diagnostic.location && options&.format != :json
-        return DiagnosticSet.new.tap { |set| set << error.diagnostic }.render(
+        diagnostics = error.respond_to?(:diagnostics) ? error.diagnostics : [error.diagnostic]
+        return DiagnosticSet.new.tap { |set| diagnostics.each { |diagnostic| set << diagnostic } }.render(
           format: options&.format || :human, color: options&.color || :auto, source: source, path: path
         )
       end
@@ -978,7 +979,7 @@ module Flexr
                flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
                flexr certify --verify FILE
                flexr new NAME --parser lrama|racc
-               flexr export SPEC.rb --to rouge [options]
+               flexr export SPEC.rb --to rouge|textmate|monarch [options]
                flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
         Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
@@ -1015,7 +1016,7 @@ module Flexr
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
-              --to rouge             write a Rouge RegexLexer (export only)
+              --to TARGET             rouge | textmate | monarch (export only)
               --token-map PATH       JSON mapping of token kinds and channels (export only)
       USAGE
       status

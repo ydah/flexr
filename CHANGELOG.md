@@ -17,6 +17,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Run `flexr check --portable` to list the constructs a non-Ruby target cannot reproduce. Each finding has a source location and a reason. Blockers report `FLEXR-E038` and fail the check.
 - Generate a portable ECMAScript lexer with `flexr generate --target js`. Use `flexr skeleton --verify --targets ruby,js` to compare its tokens with Ruby.
 - Use the Playground’s JavaScript mode to scan the JSON, TOML, GraphQL, and SQL examples in the browser without downloading Ruby.
+- Use `flexr export SPEC --to textmate` or `--to monarch` to write a TextMate grammar or a Monaco Monarch tokenizer as JSON. Each export checks rule selection and match lengths against the specification. It also checks how the editor tokenizes one line at a time. Block comments and delimited strings become begin/end regions or Monarch states. If the editor would highlight differently, export stops with a witness input and the rule location. Monarch export also compares its regexps in Node.js and Onigmo.
+- `flexr export` reports every rule it cannot represent, not only the first.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
