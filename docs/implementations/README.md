@@ -19,3 +19,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Tagged DFA programs for named captures](20261124_tagged_capture_programs.md)
 - [Split the runtime load boundary](20261205_split_runtime_load_boundary.md)
 - [Derive lexer capabilities](20261205_derive_runtime_composition_from_capabilities.md)
+- [Match Unicode identifier and word classes](20261205_match_unicode_identifier_and_word_classes.md)

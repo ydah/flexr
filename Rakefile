@@ -495,7 +495,8 @@ task "unicode:verify" do
   )
   abort "vendored Alnum table is stale" unless properties.fetch("Alnum") == expected_alnum
 
-  expected_word = FlexrVerification.merge_ranges(expected_alnum + [[0x5f, 0x5f]])
+  word_groups = %w[Alphabetic M Nd Pc].flat_map { |property| properties.fetch(property) }
+  expected_word = FlexrVerification.merge_ranges(word_groups + [[0x200c, 0x200d]])
   abort "vendored Word table is stale" unless properties.fetch("Word") == expected_word
 
   scalar_count = 0
