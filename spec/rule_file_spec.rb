@@ -87,6 +87,23 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "continues a definition after an unescaped backslash" do
+    rules = <<~'RULES'
+      SIGN       "+"|\
+                 "-"
+      BACKSLASH  \\
+      %%
+      {SIGN}       emit :SIGN
+      {BACKSLASH}  emit :BACKSLASH
+      %%
+      class Signs < Flexr::Lexer
+      end
+    RULES
+    scope = Module.new
+    scope.module_eval(Flexr::Source.ruby_source("signs.flexr", rules))
+    expect(scope::Signs.new("+\\-").tokens).to eq([[:SIGN, "+"], [:BACKSLASH, "\\"], [:SIGN, "-"]])
+  end
+
   it "keeps Unicode property names distinct from pattern names" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "letters.flexr")

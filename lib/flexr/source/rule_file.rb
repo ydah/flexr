@@ -33,7 +33,7 @@ module Flexr
         require "prism"
         section do |line|
           first = @line
-          while line[/\\+\z/].to_s.size.odd?
+          while continued?(line)
             fail_at("unfinished definition") if @lines.empty? || @lines.first.strip == "%%"
             line = line.chop + next_line.lstrip
           end
@@ -77,6 +77,12 @@ module Flexr
         # Count the discarded carriage returns preceding this normalized byte offset.
         @crlf_offsets ||= @source.b.enum_for(:scan, /\r\n/).each_with_index.map { |_, i| ::Regexp.last_match.begin(0) - i }
         offset + (@crlf_offsets.bsearch_index { |newline| newline >= offset } || @crlf_offsets.size)
+      end
+
+      def continued?(line)
+        index = line.bytesize
+        index -= 1 while index.positive? && line.getbyte(index - 1) == "\\".ord
+        (line.bytesize - index).odd?
       end
 
       def next_line
