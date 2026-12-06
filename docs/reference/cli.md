@@ -239,6 +239,8 @@ With `--base`, Flexr reads the same path from the named Git commit and
 compares it with the working file. Fetch the base commit before running the
 command in a shallow checkout. The Markdown report includes the shortest
 witness and the source line of each selected rule.
+Use the [lexer comparison action](../../actions/lexer-diff/README.md) to add
+the report to a pull request's job summary.
 
 The shortest witness is measured in bytes. It includes any input prefix
 needed for left context. The reported offset marks where matching starts in the
