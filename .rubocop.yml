@@ -7,6 +7,7 @@ AllCops:
     - "lib/flexr/unicode/data/**/*"
     - "lib/flexr/regexp/tokenizer.rb"
     - "spec/fixtures/generated.rb"
+    - "spec/fixtures/schema2_artifact.rb"
     - "vendor/**/*"
 
 Metrics/MethodLength:

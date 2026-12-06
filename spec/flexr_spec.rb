@@ -302,7 +302,8 @@ RSpec.describe Flexr do
     expect(dfa.transitions).to be_a(Flexr::Automaton::TransitionRows)
     expect(dfa.transitions.materialized_count).to eq(0)
     expect(GeneratedFixture::Lexer.new("42").tokens).to eq([[:INT, 42]])
-    expect(dfa.transitions.materialized_count).to eq(0)
+    # Small tables build dense rows on the first scan, as literal tables do.
+    expect(dfa.transitions.materialized_count).to eq(dfa.states)
   ensure
     FileUtils.rm_f(output) if output
   end
@@ -349,11 +350,13 @@ RSpec.describe Flexr do
       end
     RUBY
 
+    literal = Flexr::Generator.new(spec, options: { table_format: :literal }).generate
     generated = Flexr::Generator.new(spec, output: output).generate
 
-    expect(generated).to include("direct: {nxt:")
-    expect(generated).not_to include("dispatch:", "__flexr_generated_direct_transition", "case class_id")
-    expect(generated).not_to include("packed:", "transitions:")
+    expect(literal).to include("direct: {nxt: [")
+    expect(generated).to include("direct: {encoding: :base64, bits: 16, nxt: \"")
+    expect([literal, generated]).to all(satisfy { |source| !source.match?(/dispatch:|__flexr_generated_direct_transition|case class_id/) })
+    expect([literal, generated]).to all(satisfy { |source| !source.match?(/packed:|transitions:/) })
     load output
     dfa = GeneratedDirectFixture.compile!.machines.fetch(:initial).dfa
     expect(dfa.direct).not_to be_nil

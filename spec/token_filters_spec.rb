@@ -343,7 +343,9 @@ RSpec.describe "previous-token rule filters" do
       rule("!", emit: :START)
     end
     expect(kinds(only_later, "!a!")).to eq(%i[START IDENT BANG])
-    expect(generate_static("  rule(\"/\", emit: :DIV, after_token: [nil, :IDENT])\n")).to include("after_token: [nil, :IDENT]")
+    namespace = Module.new
+    namespace.module_eval(generate_static("  rule(\"/\", emit: :DIV, after_token: [nil, :IDENT])\n"))
+    expect(namespace.const_get(:StaticFilters).__flexr_rules.first.after_token).to eq([nil, :IDENT])
   end
 
   it "uses the token type after keyword reclassification" do

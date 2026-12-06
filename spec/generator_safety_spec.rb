@@ -30,7 +30,7 @@ RSpec.describe "generated artifact safety" do
     expect(artifacts.last).to eq(
       schema_version: Flexr::Generated::ARTIFACT_SCHEMA_VERSION,
       compiler_version: "99.0.0", runtime_abi_version: Flexr::Generated::RUNTIME_ABI_VERSION,
-      unicode_version: Flexr::Unicode::VERSION
+      unicode_version: Flexr::Unicode::VERSION, capabilities: [:longest]
     )
   end
 
@@ -139,8 +139,8 @@ RSpec.describe "generated artifact safety" do
         File.binwrite(path, lexer_source.sub("rule(/a/)", "rule(/a+/)"))
         generated = Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
 
-        # Reserve 16 KiB for error reporting, 4 KiB for push support, and 384 bytes for rule context options.
-        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (20 * 1024) + 384
+        # Reserve 16 KiB for error reporting, 4 KiB for push support, and 512 bytes for rule context options and artifact metadata.
+        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (20 * 1024) + 512
         expect(incremental_bytes).to be < 14 * 1024
         expect(parallel_bytes).to be < 13 * 1024
         expect(tape_bytes).to be < 12 * 1024

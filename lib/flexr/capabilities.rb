@@ -10,6 +10,7 @@ module Flexr
       evidence[selection] ||= []
       evidence[:parser_contexts] = [] if parser_contexts
       options = source.config.fetch(:options, {})
+      evidence[:reject] ||= [] if options[:reject] || (source.respond_to?(:reject_states) && source.reject_states&.any?)
       parser_options = { unicode: options[:unicode] == true }
       if options.key?(:max_backreference_expansion) &&
          Regexp::Parser.instance_method(:initialize).parameters.include?(%i[key max_backreference_expansion])
@@ -24,6 +25,8 @@ module Flexr
         names << :priority unless rule.priority.zero?
         names << :channels if rule.channel
         names << :trailing_context if rule.trailing
+        names << :token_filters if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+        names << :reject if declaration.respond_to?(:rejects) && declaration.rejects
         names << :captures if rule.capture_patterns
         names << :tagged_captures if rule.tagged_capture_programs&.any?
         names << :opaque_actions if declaration.bind_action && declaration.action_steps.nil?

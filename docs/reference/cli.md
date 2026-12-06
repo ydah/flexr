@@ -73,7 +73,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
 | `--rbs PATH` | Output path for an RBS signature of the lexer class | Static generation |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
-| `--table-format VALUE` | `literal`, `packed` | Generation |
+| `--table-format VALUE` | `packed` (default), `literal` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. For `fix`, it limits the comparison search. |
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |

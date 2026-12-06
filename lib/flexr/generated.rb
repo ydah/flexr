@@ -2,22 +2,25 @@
 
 module Flexr
   module Generated
-    ARTIFACT_SCHEMA_VERSION = 2
-    RUNTIME_ABI_VERSION = 2
+    ARTIFACT_SCHEMA_VERSION = 3
+    RUNTIME_ABI_VERSION = 3
 
     module_function
 
-    def artifact_metadata
+    def artifact_metadata(capabilities = [])
       {
         schema_version: ARTIFACT_SCHEMA_VERSION,
         compiler_version: VERSION,
         runtime_abi_version: RUNTIME_ABI_VERSION,
-        unicode_version: Unicode::VERSION
+        unicode_version: Unicode::VERSION,
+        capabilities: capabilities
       }
     end
 
     def install!(klass, payload)
       rules = payload.fetch(:rules)
+      # Schema 3 stores rule fields in columns
+      rules = Array.new(rules[:index].length) { |row| rules.transform_values { |column| column[row] } } if rules.is_a?(Hash)
       config = payload
       klass.__flexr_reset!
       klass.backend(config.fetch(:backend, :table))
@@ -147,32 +150,25 @@ module Flexr
       raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
     end
 
-    def decode_packed(packed)
-      return packed unless packed.is_a?(Hash) && packed[:encoding]&.to_sym == :base64
+    # Little-endian integers of :bits width; -1 is nil except in :nxt
+    def decode_table(table)
+      return table unless table.is_a?(Hash) && table[:encoding]&.to_sym == :base64
 
-      {
-        base: decode_array(packed.fetch(:base)),
-        default: decode_array(packed.fetch(:default), nil_value: -1),
-        next: decode_array(packed.fetch(:next), nil_value: -1),
-        check: decode_array(packed.fetch(:check), nil_value: -1),
-        fallback: packed.key?(:fallback) ? decode_array(packed.fetch(:fallback), nil_value: -1) : nil
-      }
+      directive = table[:bits] == 16 ? "s<*" : "l<*"
+      table.each_with_object({}) do |(key, value), decoded|
+        value = value.unpack1("m0").unpack(directive) if value.is_a?(String)
+        value = value.map { |item| item unless item == -1 } if value.is_a?(Array) && key != :nxt
+        decoded[key] = value unless %i[encoding bits].include?(key)
+      end
     end
 
     def load_dfa(data)
       Automaton::DFA.new(
         transitions: data[:transitions], accepts: data.fetch(:accepts), ec: data.fetch(:ec),
         class_count: data.fetch(:class_count), start: data.fetch(:start), rule_ids: data.fetch(:rule_ids),
-        packed: decode_packed(data[:packed]), direct: data[:direct], state_count: data.fetch(:state_count), starts: data[:starts],
+        packed: decode_table(data[:packed]), direct: decode_table(data[:direct]), state_count: data.fetch(:state_count), starts: data[:starts],
         left_context: data[:left_context]
       )
-    end
-
-    def decode_array(encoded, nil_value: nil)
-      values = encoded.unpack1("m0").unpack("l<*")
-      return values unless nil_value
-
-      values.map { |value| value == nil_value ? nil : value }
     end
 
   end

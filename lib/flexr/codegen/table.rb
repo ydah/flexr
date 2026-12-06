@@ -28,7 +28,7 @@ module Flexr
         ].join("\n")
       end
 
-      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, packed: false, profile: nil,
+      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
                  token_filters: false, stable_direct: false, batch_actions: nil)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
@@ -46,8 +46,8 @@ module Flexr
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         memoized = memoized_body || compiled.machines.values.any?(&:backup_recovery_states)
         recovery_only = memoized && !memoized_body
-        small_table = !packed &&
-          compiled.machines.values.sum { |machine| machine.dfa.states * machine.dfa.class_count } <= DENSE_SCAN_CELL_LIMIT
+        # Packed and literal artifacts load the same tables, so only the table size selects dense rows.
+        small_table = compiled.machines.values.sum { |machine| machine.dfa.states * machine.dfa.class_count } <= DENSE_SCAN_CELL_LIMIT
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
         captures = compiled.rules.any?(&:capture_patterns)
