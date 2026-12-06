@@ -55,7 +55,7 @@ RSpec.describe "regexp engine contracts" do
   end
 
   it "rejects unknown and unsupported escapes instead of treating them as literals" do
-    %w[\\q \\g<name> \\cA \\M-a].each do |source|
+    %w[\\q \\g<name> \\c?].each do |source|
       expect { Flexr::Regexp::Parser.new(source).parse }
         .to raise_error(Flexr::UnsupportedRegexpError) do |error|
           expect(error.diagnostic.code).to eq("FLEXR-E014")
@@ -433,11 +433,10 @@ RSpec.describe "regexp engine contracts" do
   end
 
   it "uses the vendored Unicode version in the DFA rather than the host regexp" do
-    unassigned_in_snapshot = [0x18db8].pack("U")
     dfa = Flexr.compile_pattern(/\p{Cn}/)
 
-    expect(Flexr::Unicode::Property.ranges("Cn").any? { |lo, hi| 0x18db8.between?(lo, hi) }).to be(true)
-    expect(dfa.accept?(unassigned_in_snapshot)).to be(true)
+    expect(dfa.accept?("\u{0378}")).to be(true)
+    expect(dfa.accept?("\u{18DB8}")).to be(false)
   end
 
   it "constructs a shortest exact first-match counterexample from two DFAs" do

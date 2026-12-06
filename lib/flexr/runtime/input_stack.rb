@@ -43,7 +43,7 @@ module Flexr
     end
 
     def clear_input_scanners
-      @interpreter = @__flexr_whole_scanner = @__flexr_generated_accel_scanner = nil
+      @interpreter = @__flexr_whole_scanner = @__flexr_whole_utf8_scanner = @__flexr_generated_accel_scanner = nil
     end
   end
 end

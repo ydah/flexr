@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 RSpec.describe "Unicode source generation" do
+  it "recognizes and case-folds Beria Erfe letters added in Unicode 17" do
+    capital = "\u{16EA0}"
+    lowercase = "\u{16EBB}"
+
+    expect(Flexr.compile_pattern(/\p{Lu}/).accept?(capital)).to be(true)
+    expect(Flexr.compile_pattern(/\u{16EA0}/i).accept?(lowercase)).to be(true)
+  end
+
   it "applies replacement and insertion offsets in bytes while preserving UTF-8" do
     rewritten = Flexr::Source::Passthrough.rewrite("前abc後", [[3, 6, "語"]], insertion: 6, payload: "界")
     expect(rewritten).to eq("前語界後")
