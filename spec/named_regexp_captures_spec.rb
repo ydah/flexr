@@ -68,7 +68,7 @@ RSpec.describe "named regexp captures" do
     RUBY
 
     expect(outcomes(source, "ab")).to all(eq([%w[CAPTURE ab]]))
-    firstmatch = source.sub("rule(/", "backend :firstmatch\n  option :experimental\n  rule(/")
+    firstmatch = source.sub("rule(/", "backend :firstmatch\n  rule(/")
     expect(outcomes(firstmatch, "ab")).to all(eq([%w[CAPTURE a], %w[B b]]))
   end
 

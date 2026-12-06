@@ -60,6 +60,12 @@ module Flexr
           "@ tail ",
           [WORD, SKIP_SPACE, 'rule("@") { emit :WORD, "alpha" }'],
           [WORD, SKIP_SPACE, 'rule("@") { push_input("alpha") }']
+        ],
+        "after_token" => [
+          "alpha / beta / ",
+          [WORD, 'rule("/", emit: :DIV)', SKIP_SPACE],
+          [WORD, 'rule("/", emit: :DIV, after_token: :WORD)', 'rule(%r{/[a-z ]+/}, emit: :REGEX, not_after_token: :WORD)',
+           SKIP_SPACE]
         ]
       }.freeze
 

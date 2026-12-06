@@ -28,7 +28,8 @@ module Flexr
         ].join("\n")
       end
 
-      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil)
+      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
+                 token_filters: false, stable_direct: false, batch_actions: nil)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           return <<~RUBY.lines.map { |line| indent + line }.join
@@ -63,7 +64,19 @@ module Flexr
         scan_cache = direct ? "@__flexr_generated_scan_layout" : "@__flexr_generated_scan_fast"
         fast_path = direct ? "__flexr_generated_direct_layout" : "__flexr_generated_fast_path?"
         expectation = "(parser_context&.expected)" if parser_contexts
+        lines.concat(stable_direct_source(indent)) if stable_direct
         lines << "#{indent}def scan_one"
+        if stable_direct
+          lines << "#{indent}  source = @__flexr_stable_scan_source"
+          lines << "#{indent}  if source && @simple_location_input && @error_mode == :raise && !@on_error &&"
+          lines << "#{indent}      !@max_steps && !@cancellation && !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)"
+          lines << "#{indent}    return __flexr_generated_scan_stable_direct(source) if @__flexr_generated_direct_source.equal?(source)"
+          lines << "#{indent}    if source.instance_of?(String) && source.singleton_methods.empty?"
+          lines << "#{indent}      @__flexr_generated_direct_source = source"
+          lines << "#{indent}      return __flexr_generated_scan_stable_direct(source)"
+          lines << "#{indent}    end"
+          lines << "#{indent}  end"
+        end
         lines << "#{indent}  parser_context = @__flexr_parser_context" if parser_contexts
         if shortest_states&.any?
           lines << "#{indent}  case @state"
@@ -71,8 +84,16 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
           lines << "#{indent}  end"
         end
-        lines << "#{indent}  if @__flexr_generated_scan_state != @state"
-        lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        if token_filters
+          # Each previous-token context scans a view of the state's DFA with ineligible acceptances removed.
+          lines << "#{indent}  context = __flexr_token_context"
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state || @__flexr_generated_scan_context != context"
+          lines << "#{indent}    machine = __flexr_token_filter_machine(@state, context)"
+          lines << "#{indent}    @__flexr_generated_scan_context = context"
+        else
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state"
+          lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        end
         lines << "#{indent}    @__flexr_generated_scan_state = @state"
         lines << "#{indent}    @__flexr_generated_scan_dfa = machine.dfa"
         if memoized
@@ -114,10 +135,13 @@ module Flexr
         lines << "#{indent}  dfa = @__flexr_generated_scan_dfa"
         if parser_contexts
           lines << "#{indent}  if parser_context"
-          lines << "#{indent}    accepts = parser_context.accepts[@state]"
-          lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
-          lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
-          lines << "#{indent}    end"
+          # Parser-state rows come from the unfiltered DFA; the interpreter applies both masks.
+          unless token_filters
+            lines << "#{indent}    accepts = parser_context.accepts[@state]"
+            lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
+            lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
+            lines << "#{indent}    end"
+          end
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan(parser_context.expected)"
           lines << "#{indent}  end"
         end
@@ -439,6 +463,7 @@ module Flexr
         lines << "#{indent}  end"
         lines << "#{indent}  best"
         lines << "#{indent}end"
+        lines.concat(token_batch_source(indent, batch_actions)) if batch_actions
         "#{lines.join("\n")}\n"
       end
 
@@ -452,8 +477,16 @@ module Flexr
           profile.whole_tokens.each do |name, plans|
             lines << "#{indent}    #{name.inspect} => Array.new(256).tap do |plans|"
             plans.group_by { |_, plan| plan }.each do |plan, entries|
-              lines << "#{indent}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{plan.regexp.inspect}, rule_index: #{plan.rule_index}).freeze"
-              lines << "#{indent}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              regexp = plan.regexp.inspect
+              verified = plan.regexp.encoding == Encoding::UTF_8
+              if verified
+                regexp = "#{regexp}u"
+                lines << "#{indent}      if defined?(::Flexr::Runtime::VERIFIED_OFFLOAD)"
+              end
+              scope = verified ? "#{indent}  " : indent
+              lines << "#{scope}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{regexp}, rule_index: #{plan.rule_index}).freeze"
+              lines << "#{scope}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              lines << "#{indent}      end" if verified
             end
             lines << "#{indent}    end.freeze,"
           end
@@ -498,6 +531,166 @@ module Flexr
             cursor
           end
           private :__flexr_generated_profile_skip
+        RUBY
+      end
+
+      def token_batch_source(indent, actions)
+        accepts = compiled.machines.fetch(:initial).dfa.accepts.map { |entries| entries.first&.rule_index }
+        cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
+          match = "when #{ids.join(', ')}"
+          case kind
+          when :skip
+            [match, "  nil"]
+          when :literal
+            [match, "  result << [FLEXR_BATCH_TYPES[winner], FLEXR_BATCH_VALUES[winner]]"]
+          when :interior
+            [match, "  length = ending - position - 2", "  length = 0 if length < 0",
+             "  result << [FLEXR_BATCH_TYPES[winner], source.byteslice(position + 1, length)]"]
+          when :float
+            body = <<~RUBY
+              length = ending - position
+              value = nil
+              if length <= 2
+                first = source.getbyte(position) - 48
+                if first >= 0 && first <= 9
+                  if length == 1
+                    value = first.to_f
+                  else
+                    second = source.getbyte(position + 1) - 48
+                    value = (first * 10 + second).to_f if second >= 0 && second <= 9
+                  end
+                end
+              end
+              value ||= source.byteslice(position, length).to_f
+              result << [FLEXR_BATCH_TYPES[winner], value]
+            RUBY
+            [match, *body.lines(chomp: true).map { |line| "  #{line}" }]
+          else
+            value = { text: "text", integer: "text.to_i" }.fetch(kind)
+            [match, "  text = source.byteslice(position, ending - position)", "  result << [FLEXR_BATCH_TYPES[winner], #{value}]"]
+          end
+        end
+        dispatch = cases.map { |line| "    #{line}" }.join("\n")
+        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+          FLEXR_BATCH_OWNER = self
+          FLEXR_BATCH_ACCEPTS = #{accepts.inspect}.freeze
+          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] }.inspect}.freeze
+          FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] }.inspect}.freeze
+          FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
+          private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_ACCEPTS, :FLEXR_BATCH_TYPES,
+                           :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
+
+          def __flexr_generated_token_batch
+            source = @__flexr_stable_scan_source
+            return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
+              @stable_input_end >= 128 &&
+              @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+              !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
+              (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
+              source.singleton_methods.empty? && source.ascii_only? &&
+              Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
+              method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
+
+            dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
+            layout = dfa.direct
+            tables = [dfa.start, layout.fetch(:nxt), layout.fetch(:classes), dfa.ec]
+            result = []
+            progress = [0, nil, nil]
+            limit = source.bytesize
+            while progress[0] < limit
+              return unless __flexr_generated_token_chunk(source, limit, tables, result, progress)
+            end
+            position, last_start, text = progress
+
+            @position = @match_end = position
+            @match_start = @text_start = last_start
+            @matched = nil
+            if @simple_location_input
+              @text_line = @line = 1
+              @text_column = last_start + 1
+              @column = position + 1
+            else
+              @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
+              @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+            end
+            @bol = source.getbyte(position - 1) == 0x0a
+            @matched = text
+            result
+          end
+          def __flexr_generated_token_chunk(source, limit, tables, result, progress)
+            start, transitions, classes, ec = tables
+            accepts = FLEXR_BATCH_ACCEPTS
+            position = progress[0]
+            # Bound each call so the JIT reaches the matching loop during a large input.
+            stop = position + 256
+            stop = limit if stop > limit
+            while position < stop
+              current = start
+              cursor = position
+              winner = nil
+              while (byte = source.getbyte(cursor))
+                current = transitions[(current * classes) + ec[byte]]
+                break if current < 0
+
+                cursor += 1
+                if (rule = accepts[current])
+                  winner = rule
+                  ending = cursor
+                end
+              end
+              return unless winner
+
+              text = nil
+              case winner
+          #{dispatch}
+              end
+              last_start = position
+              position = ending
+            end
+            progress[0] = position
+            progress[1] = last_start
+            progress[2] = text
+            true
+          end
+          private :__flexr_generated_token_chunk
+          private :__flexr_generated_token_batch
+        RUBY
+      end
+
+      def stable_direct_source(indent)
+        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+          def __flexr_generated_scan_stable_direct(source)
+            position = byte_pos
+            return unless valid_utf8_at?(position)
+
+            start, transitions, classes, ec, winners = (@__flexr_generated_stable_layout ||= begin
+              dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
+              rules = self.class.__flexr_rules
+              matches = dfa.accepts.map { |entries| rules.fetch(entries.first.rule_index) unless entries.empty? }
+              [dfa.start, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec, matches.freeze].freeze
+            end)
+            current = start
+            cursor = position
+            while (byte = source.getbyte(cursor))
+              current = transitions[(current * classes) + ec[byte]]
+              break if current < 0
+
+              cursor += 1
+              if (rule = winners[current])
+                winner = rule
+                ending = cursor
+              end
+            end
+            return unless winner
+
+            match = (@__flexr_generated_match ||= Flexr::Runtime::Match.new)
+            match.rule = winner
+            match.start_pos = position
+            match.end_pos = ending
+            match.total_end_pos = ending
+            match
+          end
+          private :__flexr_generated_scan_stable_direct
         RUBY
       end
 

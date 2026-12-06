@@ -4,7 +4,7 @@
 # spec-digest: <normalized>
 # artifact-schema: 3
 # runtime-abi: 3
-# unicode: 15.1.0
+# unicode: 17.0.0
 # backend: table
 # compiled: true
 # eval: false
@@ -18,7 +18,7 @@ module RubySubset
     KEYWORDS = %w[class def end].freeze
     IDENT = /[A-Za-z_][A-Za-z_0-9]*/
 
-    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 3, compiler_version: "<compiler-version>", runtime_abi_version: 3, unicode_version: "15.1.0", capabilities: [:longest, :opaque_actions]}, rules: { index: [0, 1, 2, 3], patterns: [[/[ \t\r\n]+/], ["class", "def", "end"], [/[A-Za-z_][A-Za-z_0-9]*/], [/"(?:\\.|[^"\\])*"/]], pattern_conditions: [[[0, 0, false, false]], [[1, 0, false, false], [1, 1, false, false], [1, 2, false, false]], [[2, 0, false, false]], [[3, 0, false, false]]], trailing: [nil, nil, nil, nil], action: [:skip, proc{ emit :KEYWORD, text.to_sym }, proc{ emit :IDENT, "#{text}:identifier" }, proc do
+    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 3, compiler_version: "<compiler-version>", runtime_abi_version: 3, unicode_version: "17.0.0", capabilities: [:longest, :opaque_actions]}, rules: { index: [0, 1, 2, 3], patterns: [[/[ \t\r\n]+/], ["class", "def", "end"], [/[A-Za-z_][A-Za-z_0-9]*/], [/"(?:\\.|[^"\\])*"/]], pattern_conditions: [[[0, 0, false, false]], [[1, 0, false, false], [1, 1, false, false], [1, 2, false, false]], [[2, 0, false, false]], [[3, 0, false, false]]], trailing: [nil, nil, nil, nil], action: [:skip, proc{ emit :KEYWORD, text.to_sym }, proc{ emit :IDENT, "#{text}:identifier" }, proc do
       value = <<~TOKEN
         #{text[1...-1]}
       TOKEN

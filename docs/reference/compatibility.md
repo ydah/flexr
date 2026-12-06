@@ -23,7 +23,7 @@ the vendored data snapshot. Invalid UTF-8 is not silently repaired.
 
 ## Unicode snapshot
 
-The current Unicode Character Database snapshot is 15.1.0. It supplies Unicode
+The current Unicode Character Database snapshot is 17.0.0. It supplies Unicode
 properties, POSIX behavior where applicable, Unicode shorthand behavior under
 `option :unicode`, and case folding. Updating the snapshot can change generated
 output and is therefore a minor-version compatibility change. Run
@@ -46,6 +46,9 @@ Schema 3 artifacts record the capabilities they need. When the runtime cannot
 provide one, it rejects the artifact with `FLEXR-E020` and names every
 missing capability, for example `missing capabilities: captures, channels`.
 The check covers capability names that the runtime does not know.
+
+When upgrading to Unicode 17.0.0, regenerate non-standalone lexers built
+with the prior snapshot.
 
 All four backends are stable. `table`, `direct`, and `auto` use longest-match
 selection; `firstmatch` follows rule and regexp alternative order. It does not

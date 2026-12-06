@@ -62,7 +62,7 @@ module Flexr
             raise WorkLimit unless Flexr.respond_to?(:compile_pattern)
 
             trail = compiled[rule.trailing] ||= Flexr.compile_pattern(
-              rule.trailing, encoding: @config.encoding, options: { unicode: @config.options[:unicode] == true }
+              rule.trailing, encoding: @config.encoding, options: @config.options.slice(:unicode, :max_backreference_expansion)
             )
           end
           [index, trail]

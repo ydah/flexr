@@ -1,0 +1,9 @@
+{
+  "name": "flexr-editor-engine-tests",
+  "private": true,
+  "dependencies": {
+    "monaco-editor": "0.56.0",
+    "vscode-oniguruma": "1.7.0",
+    "vscode-textmate": "9.3.2"
+  }
+}

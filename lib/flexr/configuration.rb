@@ -5,7 +5,7 @@ module Flexr
     BACKENDS = %i[table direct firstmatch auto].freeze
     TOKEN_KINDS = %i[array struct yield].freeze
     ACCELERATORS = %i[auto strscan regexp none].freeze
-    BOOLEAN_OPTIONS = %i[unicode eager_columns allow_empty_match experimental standalone input_stack delegation dynamic_delimiters].freeze
+    BOOLEAN_OPTIONS = %i[unicode eager_columns allow_empty_match standalone input_stack delegation dynamic_delimiters reject].freeze
 
     module_function
 
@@ -30,6 +30,8 @@ module Flexr
     end
 
     def option!(value)
+      raise ArgumentError, "option :experimental was removed in flexr 3.0; delete it (see docs/migration-v3.md)" if [:experimental, "experimental"].include?(value)
+
       validated_symbol!(value, BOOLEAN_OPTIONS, :option)
     end
 

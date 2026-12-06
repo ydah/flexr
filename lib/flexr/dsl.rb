@@ -167,7 +167,7 @@ module Flexr
     end
 
     attr_reader :__flexr_rules, :__flexr_states, :__flexr_config, :__flexr_compiled, :__flexr_generated_actions,
-                :__flexr_generated_eof_actions
+                :__flexr_generated_eof_actions, :__flexr_token_filters
 
     alias __flexr_runtime_compiled __flexr_compiled
 

@@ -15,7 +15,7 @@ module Flexr
       Difference = Struct.new(:left, :right, :loc, :operation, keyword_init: true)
       Intersection = Struct.new(:left, :right, :loc, keyword_init: true)
       EmbeddedDFA = Struct.new(:dfa)
-      FirstEnding = Struct.new(:child)
+      FirstEnding = Struct.new(:child, :lazy_lowering)
       ByteAutomaton = Struct.new(:fragment)
       NamedCapture = Struct.new(:opening, :child, keyword_init: true)
       Anchor = Struct.new(:kind, :loc, keyword_init: true)
@@ -68,6 +68,11 @@ module Flexr
         when Star, Repeat, Absence, Lookahead, Lookbehind, NamedCapture then anchors(node.child)
         else []
         end
+      end
+
+      def self.lazy_lowering(node)
+        last = node.is_a?(Seq) ? node.children.last : node
+        last.lazy_lowering if last.is_a?(FirstEnding)
       end
 
       def self.left_anchor?(node)

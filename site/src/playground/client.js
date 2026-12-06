@@ -2,6 +2,7 @@ import workerUrl from './worker.mjs?worker&url';
 import graphWorkerUrl from './graph-worker.mjs?worker&url';
 import { PRESETS } from './presets.mjs';
 import { issueDraft } from './issue.mjs';
+import { formatTokens, runJavaScript } from './javascript-mode.mjs';
 import { decodeState, encodeState, validateState } from './share.mjs';
 
 const source = document.querySelector('#spec');
@@ -21,12 +22,15 @@ let graphTimer;
 let trace = [];
 let dot = '';
 let report;
+let javascriptManifest;
+let javascriptRun;
 
 function show(id, text) { document.querySelector(`#${id}`).textContent = text; }
 
 function stop(message = 'Stopped. Edit the source or input, then run again.') {
   worker?.terminate();
   worker = undefined;
+  javascriptRun = undefined;
   clearTimeout(timer);
   runButton.disabled = false;
   stopButton.disabled = true;
@@ -70,6 +74,54 @@ function display(result) {
   show('metrics', `${(Number(result.wasm_bytes) / 1_048_576).toFixed(2)} MiB Ruby download; download/compile ${Math.round(Number(result.download_ms))} ms; VM and flexr startup ${Math.round(Number(result.startup_ms))} ms. Cached downloads may be faster.`);
 }
 
+const runtimeBase = () => new URL(`${import.meta.env.BASE_URL}/playground-runtime/`.replaceAll('//', '/'), location.origin).href;
+
+function loadJavaScriptManifest() {
+  javascriptManifest ||= fetch(`${import.meta.env.BASE_URL}/playground-runtime/javascript.json`.replaceAll('//', '/'))
+    .then(response => {
+      if (!response.ok) throw new Error('The generated JavaScript modules could not be downloaded.');
+      return response.json();
+    });
+  return javascriptManifest;
+}
+
+// Runs the generated module on the main thread. Ruby, its worker, and flexr.json are not loaded.
+async function runJavaScriptMode(state) {
+  const current = javascriptRun = {};
+  graphWorker?.terminate();
+  clearTimeout(graphTimer);
+  runButton.disabled = true;
+  status.textContent = 'Loading the generated JavaScript module…';
+  trace = [];
+  dot = '';
+  steps.max = '0';
+  steps.disabled = true;
+  selectStep(0);
+  try {
+    const result = await runJavaScript({ manifest: await loadJavaScriptManifest(), base: runtimeBase(), source: state.source, input: state.input });
+    if (current !== javascriptRun) return;
+    show('console', 'No console output.');
+    show('graph', 'Switch to Runtime mode to inspect the DFA.');
+    show('dot', '');
+    show('decisions', 'JavaScript mode does not record match decisions. Switch to Runtime mode to inspect them.');
+    if (!result.tokens) {
+      show('tokens', 'Not run.');
+      show('diagnostics', result.error);
+      show('generated', 'No module was loaded.');
+      stop(result.error);
+      return;
+    }
+    show('tokens', formatTokens(result.tokens));
+    show('diagnostics', result.error || 'No diagnostics.');
+    show('generated', `${result.header}\n// ${result.bytes} bytes`);
+    const count = `${result.tokens.length} token${result.tokens.length === 1 ? '' : 's'}`;
+    stop(`${count} from the generated JavaScript module. Ruby was not loaded.${result.error ? ' Scanning stopped at a lexical error.' : ''}`);
+    show('metrics', `${(result.bytes / 1024).toFixed(1)} KiB JavaScript module; load ${Math.round(result.loadMs)} ms; scan ${result.scanMs.toFixed(1)} ms.`);
+  } catch (error) {
+    if (current === javascriptRun) stop(error.message);
+  }
+}
+
 function run() {
   stop();
   versionLabel.hidden = true;
@@ -78,6 +130,10 @@ function run() {
     reportButton.disabled = true;
     reportButton.setAttribute('aria-expanded', 'false');
     issuePreview.hidden = true;
+    if (state.mode === 'javascript') {
+      runJavaScriptMode(state);
+      return;
+    }
     show('tokens', 'Running…');
     show('diagnostics', 'Compiling…');
     show('generated', 'Generating…');
@@ -188,7 +244,7 @@ document.querySelector('#preset').addEventListener('change', async event => {
           if (!response.ok) throw new Error('The example presets could not be downloaded.');
           return response.json();
         });
-      preset = (await languagePresets)[name];
+      preset = (await languagePresets)[name] ?? (await loadJavaScriptManifest())[name];
     }
     const state = validateState({ ...preset, mode: mode.value });
     if (event.target.value !== name) return;
@@ -232,8 +288,10 @@ function restoreShare() {
     const state = decodeState(location.hash.slice(1));
     source.value = state.source;
     input.value = state.input;
-    mode.value = state.mode;
-    status.textContent = 'Shared source loaded. Review it before selecting Run.';
+    const available = Array.from(mode.options).some(option => option.value === state.mode);
+    mode.value = available ? state.mode : 'runtime';
+    status.textContent = available ? 'Shared source loaded. Review it before selecting Run.'
+      : 'Shared source loaded. This release offers Runtime mode. Review the source before selecting Run.';
   } catch (error) { status.textContent = error.message; }
 }
 restoreShare();

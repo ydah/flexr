@@ -427,7 +427,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class TrailingGuardParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a/, followed_by: /b+/, skip: true)
         end
       RUBY
@@ -444,7 +443,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class TrailingMatchParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a/, followed_by: /b+/, emit: :A)
           rule(/ab/, emit: :AB)
           rule(/b+/, emit: :B)
@@ -465,7 +463,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class GuardPatternParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a+/i, skip: true)
         end
       RUBY
