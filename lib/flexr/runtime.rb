@@ -47,7 +47,7 @@ require_relative "runtime/token"
 require_relative "runtime/push"
 require_relative "runtime/buffer"
 require_relative "runtime/errors"
-require_relative "runtime/scan_kernel"
+Flexr::Runtime.autoload :ScanKernel, File.expand_path("runtime/scan_kernel", __dir__)
 require_relative "runtime/firstmatch"
 require_relative "runtime/interpreter"
 require_relative "runtime/recognizer"
