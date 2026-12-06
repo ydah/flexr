@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
+require_relative "../../flexr/text_positions"
+
 module RubyLsp
   module Flexr
     class Ranges
       def initialize(source, encoding)
-        @source = source
-        @encoding = encoding
-        @line_starts = [0]
-        offset = 0
-        source.each_line do |line|
-          offset += line.bytesize
-          @line_starts << offset if line.end_with?("\n")
+        kind = case encoding
+        when Encoding::UTF_8 then "utf-8"
+        when Encoding::UTF_16LE then "utf-16"
+        else "utf-32"
         end
+        @positions = ::Flexr::TextPositions.new(source, kind)
       end
 
       def location(location)
@@ -25,14 +25,7 @@ module RubyLsp
       private
 
       def position(offset)
-        offset = [offset, @source.bytesize].min
-        line = (@line_starts.bsearch_index { |start| start > offset } || @line_starts.length) - 1
-        column = @source.byteslice(@line_starts.fetch(line)...offset).delete_suffix("\r")
-        character = case @encoding
-        when Encoding::UTF_8 then column.bytesize
-        when Encoding::UTF_16LE then column.encode(Encoding::UTF_16LE).bytesize / 2
-        else column.length
-        end
+        line, character = @positions.position(offset)
         Interface::Position.new(line: line, character: character)
       end
     end

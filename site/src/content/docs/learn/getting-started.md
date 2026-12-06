@@ -5,6 +5,8 @@ description: Build and run your first flexr lexer, then compare runtime and gene
 
 flexr is a Ruby-native lexer generator. You write rules in a Ruby class, run the specification directly during development, and generate Ruby when deployment benefits from a deterministic artifact.
 
+[Read the getting-started guide in Japanese](../getting-started-ja/)
+
 ## Install
 
 ```sh

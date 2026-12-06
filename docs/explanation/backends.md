@@ -52,3 +52,25 @@ matched text. The fast path is disabled for mutable or streaming input,
 non-retained buffers, token/step/cancellation guards, anchors, trailing context,
 and `firstmatch`. These restrictions preserve the DFA's boundary and resource
 checks.
+
+
+## Profile-selected whole-token expressions
+
+`flexr generate --profile` can select additional whole-token expressions in
+`accel :auto` mode. A starting byte needs at least two observed matches
+averaging 384 bytes or more. The compiler groups UTF-8 transitions into
+scalar ranges and requires every reachable accepting state to select the
+same rule. It can lower a single-entry cycle with one internal successor
+per state to greedy complete iterations and a longest accepting final
+partial iteration.
+
+The compiler compares the resulting ordered regexp against the
+starting-byte DFA with the semantic diff engine. It also compares real
+`StringScanner` scans on skeleton inputs and deterministic combinations of
+those inputs. Regions with unbounded DFA backup, inconclusive comparisons,
+or expressions outside the size bounds stay on the DFA. Default generation
+and explicit `accel :strscan` retain their existing eligibility rules.
+
+The generated scanner checks the UTF-8 validity of a frozen, retained input
+once. Invalid UTF-8 uses the ordinary scanner, which keeps its byte-level
+error and recovery behavior.
