@@ -51,6 +51,69 @@ test('runs actual edited Ruby, steps the trace, draws the DFA, and restores a sh
   expect(errors).toEqual([]);
 });
 
+test('runs generated JavaScript modules without loading Ruby', async ({ page }, testInfo) => {
+  const runtimeRequests = [];
+  const workers = [];
+  const errors = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname.includes('/playground-runtime/')) runtimeRequests.push(pathname);
+  });
+  page.on('worker', worker => workers.push(worker.url()));
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/flexr/playground/');
+  expect(runtimeRequests).toEqual([]);
+
+  await page.locator('#mode').selectOption('javascript');
+  await page.locator('#preset').selectOption('toml');
+  await expect(page.locator('#spec')).toHaveValue(/module TomlExample/);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('3 tokens from the generated JavaScript module. Ruby was not loaded.');
+  expect(JSON.parse(await page.locator('#tokens').textContent()).map(token => [token.type, token.start, token.end, token.value]))
+    .toEqual([['NAME', 0, 5, 'title'], ['EQUAL', 6, 7, '='], ['STRING', 8, 15, '"flexr"']]);
+  await expect(page.locator('#generated')).toContainText('// target: js');
+  await expect(page.locator('#metrics')).toContainText('KiB JavaScript module');
+
+  await page.locator('#preset').selectOption('json-example');
+  await expect(page.locator('#spec')).toHaveValue(/module JsonExample/);
+  await page.locator('#input').fill('{"前": [1, true]}');
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('9 tokens from the generated JavaScript module.');
+  const json = JSON.parse(await page.locator('#tokens').textContent());
+  expect(json[1]).toEqual({ type: 'STRING', value: '前', start: 1, end: 6, utf16: [1, 4] });
+  expect(json[4]).toEqual({ type: 'NUMBER', value: 1, start: 9, end: 10, utf16: [7, 8] });
+  expect(json[6]).toEqual({ type: 'TRUE', value: true, start: 12, end: 16, utf16: [10, 14] });
+
+  await page.locator('#preset').selectOption('graphql');
+  await expect(page.locator('#spec')).toHaveValue(/module GraphqlExample/);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('12 tokens from the generated JavaScript module.');
+  expect(JSON.parse(await page.locator('#tokens').textContent())[6]).toEqual({ type: 'NUMBER', value: '12', start: 17, end: 19, utf16: [17, 19] });
+
+  await page.locator('#preset').selectOption('sql');
+  await expect(page.locator('#spec')).toHaveValue(/module SqlExample/);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('9 tokens from the generated JavaScript module.');
+  expect(JSON.parse(await page.locator('#tokens').textContent())[0]).toEqual({ type: 'KEYWORD', value: 'SELECT', start: 0, end: 6, utf16: [0, 6] });
+  await expect(page.locator('#diagnostics')).toHaveText('No diagnostics.');
+  await page.screenshot({ path: testInfo.outputPath('playground-javascript.png') });
+
+  await page.locator('#spec').fill(`${await page.locator('#spec').inputValue()}\n# edited`);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('unedited JSON, TOML, GraphQL, or SQL example');
+
+  expect(runtimeRequests.filter(pathname => /ruby\.wasm|flexr\.json/.test(pathname))).toEqual([]);
+  expect(runtimeRequests).toEqual(expect.arrayContaining([
+    '/flexr/playground-runtime/javascript.json',
+    '/flexr/playground-runtime/javascript/toml.mjs',
+    '/flexr/playground-runtime/javascript/json.mjs',
+  ]));
+  expect(runtimeRequests.filter(pathname => pathname.endsWith('.mjs')).sort())
+    .toEqual(['graphql', 'json', 'sql', 'toml'].map(name => `/flexr/playground-runtime/javascript/${name}.mjs`));
+  expect(workers).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('shows source diagnostics and terminates runaway Ruby while the UI stays responsive', async ({ page }) => {
   await page.goto('/flexr/playground/');
   await page.locator('#spec').fill('class Lexer < Flexr::Lexer\n rule(/(a)\\1/, emit: :A)\nend');
