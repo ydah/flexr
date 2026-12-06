@@ -677,3 +677,9 @@ namespace :docs do
 end
 
 task default: :spec
+
+desc "Measure regexp acceptance on the pinned migration corpora"
+task "corpus:regexp" do
+  require_relative "tools/regexp_corpus"
+  puts JSON.pretty_generate(RegexpCorpus.run(File.join(FlexrVerification::ROOT, "tmp", "regexp-corpus")))
+end
