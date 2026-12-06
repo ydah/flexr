@@ -1,0 +1,142 @@
+# frozen_string_literal: true
+
+module Flexr
+  module Export
+    # Writes a parsed Flexr regexp in a syntax subset that Onigmo, Oniguruma, and ECMAScript (`u` flag) read
+    # the same way. Character classes are written as explicit code point sets, so flags, `.`, and shorthand
+    # classes keep Flexr's meaning in every engine. Only escapes differ between dialects.
+    class RegexpSource
+      class Unrenderable < StandardError; end
+
+      MAX_CODEPOINT = 0x10ffff
+      SURROGATES = (0xd800..0xdfff)
+      ANY = [[0, SURROGATES.begin - 1], [SURROGATES.end + 1, MAX_CODEPOINT]].freeze
+      WORD = /\A[A-Za-z0-9_]\z/
+      SYNTAX = '^$\\.*+?()[]{}|'
+      CLASS_SYNTAX = '\\]^-['
+      # Monarch expands `@name` and `$Sn` in regexp source, and `&&` is class intersection in Onigmo.
+      HEX_ESCAPED = { ecmascript: "$@&", onigmo: "&", oniguruma: "&" }.freeze
+      private_constant :WORD, :SYNTAX, :CLASS_SYNTAX, :HEX_ESCAPED
+
+      attr_reader :dialect
+
+      def initialize(dialect)
+        raise ArgumentError, "unknown regexp dialect #{dialect.inspect}" unless HEX_ESCAPED.key?(dialect)
+
+        @dialect = dialect
+      end
+
+      def render(node)
+        case node
+        when Regexp::AST::Empty then ""
+        when Regexp::AST::CodepointRange, Regexp::AST::CharClass then set(self.class.ranges(node))
+        when Regexp::AST::Seq
+          node.children.map { |child| child.is_a?(Regexp::AST::Alt) ? group(render(child)) : render(child) }.join
+        when Regexp::AST::Alt then node.children.map { |child| render(child) }.join("|")
+        when Regexp::AST::Repeat then "#{atom(node.child)}#{quantifier(node)}"
+        when Regexp::AST::NamedCapture then group(render(node.child))
+        else raise Unrenderable, node.class.name.split("::").last
+        end
+      end
+
+      def literal(text) = text.each_char.map { |character| character_source(character.ord, in_class: false) }.join
+
+      def set(ranges)
+        ranges = self.class.normalize(ranges)
+        raise Unrenderable, "empty character set" if ranges.empty?
+        return character_source(ranges.first.first, in_class: false) if ranges.one? && ranges.first.first == ranges.first.last
+
+        complement = self.class.complement(ranges)
+        if !complement.empty? && complement.length < ranges.length
+          "[^#{complement.map { |range| class_range(range) }.join}]"
+        else
+          "[#{ranges.map { |range| class_range(range) }.join}]"
+        end
+      end
+
+      def group(source) = "(?:#{source})"
+
+      def self.ranges(node)
+        case node
+        when Regexp::AST::CodepointRange then normalize([[node.lo, node.hi]])
+        when Regexp::AST::CharClass
+          raise Unrenderable, "property class" unless node.ranges.all? { |range| range.all?(Integer) }
+
+          ranges = normalize(node.ranges)
+          node.negated ? complement(ranges) : ranges
+        end
+      end
+
+      def self.normalize(ranges)
+        sorted = ranges.flat_map do |lo, hi|
+          [[lo, [hi, SURROGATES.begin - 1].min], [[lo, SURROGATES.end + 1].max, hi]].select { |first, last| first <= last }
+        end.sort
+        sorted.each_with_object([]) do |(lo, hi), merged|
+          if merged.any? && lo <= merged.last.last + 1
+            merged.last[1] = [merged.last.last, hi].max
+          else
+            merged << [lo, hi]
+          end
+        end
+      end
+
+      def self.complement(ranges)
+        result = []
+        start = 0
+        normalize(ranges).each do |lo, hi|
+          result << [start, lo - 1] if start < lo
+          start = hi + 1
+        end
+        result << [start, MAX_CODEPOINT] if start <= MAX_CODEPOINT
+        normalize(result)
+      end
+
+      def self.include?(ranges, codepoint) = ranges.any? { |lo, hi| codepoint.between?(lo, hi) }
+
+      private
+
+      def atom(node)
+        single = node.is_a?(Regexp::AST::CharClass) || node.is_a?(Regexp::AST::CodepointRange)
+        single ? render(node) : group(render(node))
+      end
+
+      def quantifier(node)
+        minimum = node.minimum
+        maximum = node.maximum
+        return "*" if minimum.zero? && maximum.nil?
+        return "+" if minimum == 1 && maximum.nil?
+        return "?" if minimum.zero? && maximum == 1
+        return "{#{minimum}}" if minimum == maximum
+
+        "{#{minimum},#{maximum}}"
+      end
+
+      def class_range((lo, hi))
+        first = character_source(lo, in_class: true)
+        return first if lo == hi
+        return first + character_source(hi, in_class: true) if hi == lo + 1
+
+        "#{first}-#{character_source(hi, in_class: true)}"
+      end
+
+      def character_source(codepoint, in_class:)
+        character = codepoint.chr(Encoding::UTF_8)
+        return character if WORD.match?(character)
+        return hex(codepoint) if HEX_ESCAPED.fetch(@dialect).include?(character)
+        return "\\#{character}" if (in_class ? CLASS_SYNTAX : SYNTAX).include?(character)
+        return character if codepoint.between?(0x20, 0x7e)
+
+        hex(codepoint)
+      end
+
+      def hex(codepoint)
+        digits = codepoint.to_s(16).upcase
+        case @dialect
+        when :oniguruma then "\\x{#{digits}}"
+        when :ecmascript then codepoint <= 0xff ? format("\\x%02X", codepoint) : "\\u{#{digits}}"
+        else "\\u{#{digits}}"
+        end
+      end
+    end
+  end
+end

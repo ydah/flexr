@@ -1,0 +1,5 @@
+query { a(x: "unterminated) b(y: 01) c(z: -) d(w: 1.) e(v: .5) }
+"""block strings are not in this lexer"""
+.. .... ? ; % ^ ~ `
+{ "line
+break" }

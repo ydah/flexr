@@ -1,0 +1,42 @@
+name: Lexer comparison
+
+on:
+  pull_request:
+    paths:
+      - "**/*.flexr.rb"
+      - "actions/lexer-diff/**"
+      - ".github/workflows/lexer-diff.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
+        with:
+          ruby-version: "4.0"
+      # Exercise the action from the checked-out pull request.
+      - uses: ./actions/lexer-diff # zizmor: ignore[self-repository]
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          specs: "examples/**/*.flexr.rb"
+      - name: Exercise a changed token when the action itself changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          FLEXR_BASE: HEAD
+          FLEXR_SPECS: "*.flexr.rb"
+        run: |
+          if git diff --quiet "$BASE" HEAD -- actions/lexer-diff .github/workflows/lexer-diff.yml; then exit 0; fi
+          cd "$(mktemp -d)"
+          git init --quiet
+          printf '%s\n' 'class WordLexer < Flexr::Lexer' '  rule("a", emit: :WORD)' 'end' > word.flexr.rb
+          git add word.flexr.rb
+          git -c user.name=Example -c user.email=example@example.org commit --quiet -m 'Original token'
+          sed -i 's/:WORD/:LETTER/' word.flexr.rb
+          ruby "$GITHUB_WORKSPACE/actions/lexer-diff/compare.rb"

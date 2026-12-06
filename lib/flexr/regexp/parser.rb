@@ -11,16 +11,29 @@ module Flexr
         "digit" => "Nd", "alpha" => "Alphabetic", "alnum" => "Alnum",
         "word" => "Word", "space" => "Space"
       }.freeze
-      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
-      LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
+      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].freeze
       MAX_BACKREFERENCE = 1000
+      MAX_REFERENCE_EXPANSION = 256
+      DEFAULT_REFERENCE_STRINGS = 16
+      MAX_REFERENCE_BYTES = 64
+      MAX_REFERENCE_WORK = 16_384
+      Group = Struct.new(:name, :node, :loc, keyword_init: true)
+      Reference = Struct.new(:target, :preceding, :ignorecase, :feature, :loc, keyword_init: true)
+      private_constant :Group, :Reference
+      LAZY_HELP = "for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as " \
+                  "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix " \
+                  "on one character, followed only by terminators of one length"
+      LazyRepeat = Struct.new(:child, :minimum, :loc, keyword_init: true)
+      private_constant :LazyRepeat
 
       attr_reader :source
 
       def initialize(source, options: 0, encoding: Encoding::UTF_8, unicode: false, preserve_captures: false,
-                     capture_offsets: nil)
+                     capture_offsets: nil, max_backreference_expansion: nil)
         @source = source
+        @reference_limit = max_backreference_expansion || DEFAULT_REFERENCE_STRINGS
         @options = options
+        @initial_options = options
         @encoding = encoding
         @unicode = unicode
         @capture_offsets = capture_offsets
@@ -28,6 +41,12 @@ module Flexr
         @index = 0
         @class_depth = 0
         @capture_count = 0
+        @groups = []
+        @references = []
+        @named_capture = false
+        @literals = {}.compare_by_identity
+        @folded = {}.compare_by_identity
+        @lazy_repeats = 0
         offset = 0
         @byte_offsets = [0]
         source.each_char do |character|
@@ -39,6 +58,8 @@ module Flexr
       def parse
         node = parse_expression
         raise_syntax("unexpected `#{current}`") unless eof?
+        node = lower_lazy_repeat(node) if @lazy_repeats.positive?
+        node = expand_references(node) unless @references.empty?
         validate_anchor_positions(node)
         node
       end
@@ -70,10 +91,14 @@ module Flexr
         return atom unless ["*", "+", "?", "{"].include?(current)
 
         if consume?("*")
+          return lazy_repeat(atom, 0, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 0, maximum: nil, loc: span(starting))
         end
         if consume?("+")
+          return lazy_repeat(atom, 1, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 1, maximum: nil, loc: span(starting))
         end
@@ -81,6 +106,8 @@ module Flexr
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting))
         end
+
+        return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
 
         parse_repetition(atom, starting)
       end
@@ -94,7 +121,8 @@ module Flexr
           min
         end
         expect("}")
-        raise_syntax("invalid repetition") if min.nil? || (!max.nil? && max < min)
+        min ||= 0
+        raise_syntax("invalid repetition") if max && max < min
         if (max || min) > 1000
           raise_diagnostic(
             diagnostic("FLEXR-E007", "repetition limit exceeds 1000",
@@ -111,6 +139,7 @@ module Flexr
         @escaped_value = false
         @escaped_byte = false
         @last_ranges = nil
+        @reference = nil
         return parse_group if consume?("(")
         return parse_class if consume?("[")
         return parse_anchor if ["^", "$"].include?(current)
@@ -141,8 +170,13 @@ module Flexr
           end
 
           parse_escape
-          return AST::CharClass.new(ranges: @last_ranges, negated: false, loc: span(starting)) if @last_ranges
-          return AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting)) if @escaped_byte
+          return @reference.tap { |reference| reference.loc = span(starting) } if @reference
+          if @last_ranges
+            node = AST::CharClass.new(ranges: @last_ranges, negated: false, loc: span(starting))
+            @folded[node] = true if ignorecase? && %w[p P].include?(@source[starting + 1])
+            return node
+          end
+          return literal(AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting))) if @escaped_byte
           return codepoint_node(read_codepoint, span(starting)) if @escaped_value
         end
 
@@ -154,13 +188,16 @@ module Flexr
       def parse_group
         starting = @index - 1
         saved_options = @options
+        groups = @groups.length
         if consume?("?")
           prefix = parse_group_prefix
           return AST::Empty.new(loc: span(starting)) if prefix == :global
         else
           @capture_count += 1
           @capture_offsets&.push(@byte_offsets.fetch(starting))
+          @groups << Group.new
         end
+        group = @groups[groups] if @groups.length > groups
         node = parse_expression
         expect(")")
         @options = saved_options if prefix
@@ -169,8 +206,12 @@ module Flexr
           %i[positive_lookahead negative_lookahead].include?(prefix)
         return AST::Lookbehind.new(child: node, negative: prefix == :negative_lookbehind, loc: span(starting)) if
           %i[positive_lookbehind negative_lookbehind].include?(prefix)
-        return AST::NamedCapture.new(opening: prefix, child: node) if prefix.is_a?(String)
 
+        node = AST::NamedCapture.new(opening: prefix, child: node) if prefix.is_a?(String)
+        if group
+          group.node = node
+          group.loc = span(starting)
+        end
         node
       end
 
@@ -226,6 +267,8 @@ module Flexr
       def named_capture_prefix(opener, closer)
         name = read_until(closer)
         @capture_count += 1
+        @groups << Group.new(name: name)
+        @named_capture = true
         @preserve_captures ? "#{opener}#{name}#{closer}" : true
       end
 
@@ -235,10 +278,17 @@ module Flexr
       end
 
       def codepoint_node(codepoint, location)
-        return AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location) if
+        return literal(AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location)) if
           @options.nobits?(::Regexp::IGNORECASE)
 
-        AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location)
+        node = literal(AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location))
+        @folded[node] = true
+        node
+      end
+
+      def literal(node)
+        @literals[node] = true
+        node
       end
 
       def fold_ranges(ranges)
@@ -283,7 +333,9 @@ module Flexr
         expect("]")
         ranges = merge_ranges(ranges)
         ranges = fold_ranges(ranges) if @options.anybits?(::Regexp::IGNORECASE)
-        AST::CharClass.new(ranges: ranges, negated: negated, loc: span(starting))
+        node = AST::CharClass.new(ranges: ranges, negated: negated, loc: span(starting))
+        @folded[node] = true if ignorecase? && !negated
+        node
       ensure
         @class_depth -= 1
       end
@@ -331,6 +383,7 @@ module Flexr
         when "punct" then [[33, 47], [58, 64], [91, 96], [123, 126]]
         when "space" then [[9, 13], [32, 32]]
         when "upper" then [[65, 90]]
+        when "word" then Unicode::Property::ASCII_WORD
         when "xdigit" then [[48, 57], [65, 70], [97, 102]]
         else
           raise_syntax("unknown POSIX character class: #{name}")
@@ -448,18 +501,19 @@ module Flexr
         when "g"
           raise unsupported("\\g",
                             'for this non-recursive call, rewrite rule(/(a|b)\g<1>/) as rule(/[ab]{2}/); keep the action; recursive calls need a parser or state stack')
-        when "c", "C"
-          raise unsupported("\\#{char}",
-                            'for control-A, rewrite rule(/\cA/) or rule(/\C-A/) as rule(/\x01/); keep the action; other control characters need their own hexadecimal code')
-        when "M"
-          raise unsupported("\\M",
-                            'for binary input, rewrite rule(/\M-a/n) as rule(/\xE1/n); keep the action; other meta characters need their own byte value')
+        when "c", "C", "M"
+          starting = @index - 2
+          @index -= 1
+          byte = read_escaped_byte
+          reject_recompiled_control(@source[starting...@index])
+          assign_byte(byte)
         when "0".."9"
           parse_numbered_escape(char)
         when "k"
-          read_until(">") if consume?("<")
-          reject_backreference("backreferences")
-        when "R", *LITERAL_ESCAPES
+          closer = { "<" => ">", "'" => "'" }[advance_raw]
+          reject_backreference("backreferences") if @class_depth.positive? || !closer
+          add_reference(read_until(closer), "backreferences")
+        when "R", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
           @last_codepoint = char.ord
         else
@@ -489,7 +543,10 @@ module Flexr
         if first != "0" && @class_depth.zero? && (!byte || byte < 0x80)
           decimal = /\G[0-9]+/.match(@source, starting)[0]
           maximum = @capture_count.clamp(9, MAX_BACKREFERENCE)
-          reject_backreference("\\#{decimal}") if decimal.to_i <= maximum
+          if decimal.to_i <= maximum
+            @index = starting + decimal.length
+            return add_reference(decimal, "\\#{decimal}")
+          end
         end
 
         if octal
@@ -501,9 +558,248 @@ module Flexr
         end
       end
 
-      def reject_backreference(feature)
+      # An ASCII-only Regexp.new source is recompiled for other subject encodings,
+      # and the recompiled regexp reads \c? as 0x7f and numeric escapes after \c differently.
+      def reject_recompiled_control(escape)
+        return if @options.anybits?(::Regexp::FIXEDENCODING) || !escape.match?(/\A\\(?:c|C-)(?:\?|\\[0-7x])/)
+
+        raise unsupported(escape,
+                          'Ruby reads it differently after matching a non-ASCII subject; for DEL, which /\c?/ means in a regexp literal, rewrite rule(Regexp.new(\'\c?\')) as rule(/\x7F/); keep the action; other escapes need the hexadecimal code of the intended byte')
+      end
+
+      def reject_backreference(feature, note = nil)
         raise unsupported(feature,
-                          'for a capture limited to a or b, rewrite rule(/(a|b)\1/) as rule(/(?:aa|bb)/) and keep the action; otherwise split the rule into states and compare matched text in actions')
+                          'for a capture limited to a or b, rewrite rule(/(a|b)\1/) as rule(/(?:aa|bb)/) and keep the action; otherwise split the rule into states and compare matched text in actions',
+                          note: note)
+      end
+
+      def add_reference(target, feature)
+        @reference = Reference.new(target: target, preceding: @capture_count, ignorecase: ignorecase?, feature: feature)
+        @references << @reference
+        nil
+      end
+
+      def reference_group(reference)
+        target = reference.target
+        unless target.match?(/\A-?[0-9]+\z/)
+          matches = @groups.select { |group| group.name == target }
+          return matches.first if matches.one?
+
+          return
+        end
+        return if @groups.any?(&:name)
+
+        number = Integer(target, 10)
+        return if number.zero?
+
+        number += reference.preceding + 1 if number.negative?
+        @groups[number - 1] if number.positive?
+      end
+
+      # A capture that matches exactly once before its references, from a
+      # bounded set of strings, becomes one branch per string. The capture
+      # matches its string exactly; each reference applies its own case flag.
+      def expand_references(root)
+        groups = {}.compare_by_identity
+        @references.each { |reference| groups[reference] = reference_group(reference) || reject_backreference(reference.feature) }
+        @capture_offsets&.clear if @references.any? { |reference| reference.target.match?(/\A-?[0-9]+\z/) }
+        captured = {}.compare_by_identity
+        groups.each_value { |group| captured[group.node] = group }
+        captures = captured.values
+        positions = node_positions(root)
+        @references.each do |reference|
+          capture = positions[groups.fetch(reference).node]
+          next if root.is_a?(AST::Seq) && capture && capture[1] < positions.fetch(reference).first &&
+                  capture[2].all? { |node| node.is_a?(AST::Seq) || node.is_a?(AST::NamedCapture) } &&
+                  capture[2].none? { |node| captured.key?(node) }
+
+          reject_backreference(reference.feature)
+        end
+
+        @reference_work = MAX_REFERENCE_WORK
+        strings = captures.map do |group|
+          bounded_capture_strings(group, @references.find { |reference| groups[reference].equal?(group) }.feature)
+        end
+        @references.each do |reference|
+          next unless reference.ignorecase && @encoding != Encoding::BINARY
+
+          units = strings.fetch(captures.index { |group| group.equal?(groups.fetch(reference)) }).flatten
+          reject_backreference(reference.feature) if units.any? { |unit| unit >= 0x80 }
+        end
+        if strings.reduce(1) { |product, list| product * list.size } > MAX_REFERENCE_EXPANSION
+          reject_backreference(@references.first.feature,
+                               "the referenced captures combine into more than #{MAX_REFERENCE_EXPANSION} alternatives")
+        end
+
+        top = lambda do |node|
+          element = positions.fetch(node)[2][1] || node
+          root.children.index { |child| child.equal?(element) }
+        end
+        first, last = (captures.map { |group| top.call(group.node) } + @references.map { |reference| top.call(reference) }).minmax
+        slice = root.children[first..last]
+        location = reference_loc(slice.first, captured).begin...reference_loc(slice.last, captured).end
+        branches = strings.first.product(*strings.drop(1)).map do |choice|
+          chosen = {}.compare_by_identity
+          captures.each_with_index { |group, index| chosen[group.node] = [group, choice[index]] }
+          children = slice.map { |child| substitute_references(child, chosen, groups) }
+          children.one? ? children.first : AST::Seq.new(children: children, loc: location)
+        end
+        alternatives = branches.one? ? branches.first : AST::Alt.new(children: branches, loc: location)
+        children = root.children[0...first] + [alternatives] + root.children[(last + 1)..]
+        children.one? ? children.first : AST::Seq.new(children: children, loc: root.loc)
+      end
+
+      def node_positions(root)
+        positions = {}.compare_by_identity
+        counter = 0
+        visit = lambda do |node, ancestors|
+          first = counter += 1
+          children = case node
+          when AST::Seq, AST::Alt then node.children
+          when AST::Star, AST::Repeat, AST::Absence, AST::Lookahead, AST::Lookbehind, AST::NamedCapture then [node.child]
+          else []
+          end
+          children.each { |child| visit.call(child, ancestors + [node]) }
+          positions[node] = [first, counter += 1, ancestors]
+        end
+        visit.call(root, [])
+        positions
+      end
+
+      def bounded_capture_strings(group, feature)
+        content = group.node.is_a?(AST::NamedCapture) ? group.node.child : group.node
+        note = catch(:reference_bound) { return capture_strings(content) || reject_backreference(feature) }
+        reject_backreference(feature, note)
+      end
+
+      # Returns nil for contents that cannot be enumerated. Each intermediate
+      # set is a subset of the final set or maps into it by appending a fixed
+      # suffix, so exceeding a bound early proves the capture exceeds it.
+      def capture_strings(node)
+        case node
+        when AST::Empty then [[]]
+        when AST::CodepointRange, AST::ByteRange then unit_strings([[node.lo, node.hi]])
+        when AST::CharClass
+          unit_strings(node.ranges) unless node.negated || node.ranges.any? { |range| range.first.is_a?(Module) }
+        when AST::Seq
+          node.children.reduce([[]]) do |prefixes, child|
+            suffixes = capture_strings(child)
+            break unless suffixes
+
+            concatenations(prefixes, suffixes)
+          end
+        when AST::Alt
+          node.children.reduce([]) do |all, child|
+            alternatives = capture_strings(child)
+            break unless alternatives
+
+            limit_reference_strings!(all | alternatives)
+          end
+        when AST::Repeat
+          repeated_strings(node) if node.maximum
+        end
+      end
+
+      def repeated_strings(node)
+        once = capture_strings(node.child)
+        return unless once
+
+        power = [[]]
+        result = node.minimum.zero? ? [[]] : []
+        node.maximum.times do |count|
+          power = concatenations(power, once)
+          result = limit_reference_strings!(result | power) if count + 1 >= node.minimum
+        end
+        result
+      end
+
+      # Checks length and work before building the product.
+      def concatenations(prefixes, suffixes)
+        bytes = longest_reference_bytes(prefixes) + longest_reference_bytes(suffixes)
+        throw :reference_bound, "a referenced capture can match a string longer than #{MAX_REFERENCE_BYTES} bytes" if
+          bytes > MAX_REFERENCE_BYTES
+
+        charge_reference_work!(prefixes.size * suffixes.size)
+        limit_reference_strings!(prefixes.product(suffixes).map { |prefix, suffix| prefix + suffix }.uniq)
+      end
+
+      def unit_strings(ranges)
+        merged = ranges.sort.each_with_object([]) do |(lo, hi), result|
+          if result.last && lo <= result.last[1] + 1
+            result.last[1] = [result.last[1], hi].max
+          else
+            result << [lo, hi]
+          end
+        end
+        count = merged.sum { |lo, hi| hi - lo + 1 }
+        limit_reference_count!(count)
+        charge_reference_work!(count)
+        merged.flat_map { |lo, hi| (lo..hi).map { |unit| [unit] } }
+      end
+
+      def limit_reference_strings!(strings)
+        limit_reference_count!(strings.size)
+        strings
+      end
+
+      def limit_reference_count!(count)
+        return if count <= @reference_limit
+
+        throw :reference_bound, "a referenced capture can match more than #{@reference_limit} strings; " \
+                                "option max_backreference_expansion: raises this count up to #{MAX_REFERENCE_EXPANSION}"
+      end
+
+      def charge_reference_work!(count)
+        @reference_work -= count
+        throw :reference_bound, "enumerating the referenced captures exceeds the work limit" if @reference_work.negative?
+      end
+
+      def longest_reference_bytes(strings)
+        return strings.map(&:size).max || 0 if @encoding == Encoding::BINARY
+
+        strings.map { |units| units.sum { |unit| unit < 0x80 ? 1 : [unit].pack("U").bytesize } }.max || 0
+      end
+
+      def substitute_references(node, chosen, groups)
+        if node.is_a?(Reference)
+          _, units = chosen.fetch(groups.fetch(node).node)
+          return reference_literal(units, node.ignorecase, node.loc)
+        end
+        if chosen.key?(node)
+          group, units = chosen.fetch(node)
+          literal = reference_literal(units, false, group.loc)
+          return node.is_a?(AST::NamedCapture) ? AST::NamedCapture.new(opening: node.opening, child: literal) : literal
+        end
+
+        case node
+        when AST::Seq, AST::Alt
+          node.dup.tap { |copy| copy.children = node.children.map { |child| substitute_references(child, chosen, groups) } }
+        when AST::Star, AST::Repeat, AST::Absence, AST::Lookahead, AST::Lookbehind, AST::NamedCapture
+          node.dup.tap { |copy| copy.child = substitute_references(node.child, chosen, groups) }
+        else
+          node
+        end
+      end
+
+      def reference_literal(units, ignorecase, location)
+        nodes = units.map do |unit|
+          if ignorecase
+            AST::CharClass.new(ranges: fold_ranges([[unit, unit]]), negated: false, loc: location)
+          elsif @encoding == Encoding::BINARY && unit >= 0x80
+            AST::ByteRange.new(lo: unit, hi: unit, loc: location)
+          else
+            AST::CodepointRange.new(lo: unit, hi: unit, loc: location)
+          end
+        end
+        return AST::Empty.new(loc: location) if nodes.empty?
+
+        nodes.one? ? nodes.first : AST::Seq.new(children: nodes, loc: location)
+      end
+
+      def reference_loc(node, captured)
+        return captured[node].loc if captured.key?(node)
+
+        node.is_a?(AST::NamedCapture) ? reference_loc(node.child, captured) : node.loc
       end
 
       def shorthand_ranges(char)
@@ -551,6 +847,171 @@ module Flexr
 
         leading = node.is_a?(AST::Seq) ? node.children.find { |part| !part.is_a?(AST::Empty) } : node
         anchors.each { |anchor| anchor.kind = :line_start if anchor.kind == :bol && !anchor.equal?(leading) }
+      end
+
+      def lazy_repeat(atom, minimum, starting)
+        raise unsupported("lazy quantifier followed by a quantifier", LAZY_HELP) if ["?", "+", "*", "{"].include?(current)
+
+        @lazy_repeats += 1
+        LazyRepeat.new(child: atom, minimum: minimum, loc: span(starting))
+      end
+
+      # Ruby ends P X*? T at the first T to start. When every T has one length, that T is also the
+      # first to end, so the tail is the shortest X* T: the language (X* T) ∩ upto(T).
+      def lower_lazy_repeat(node)
+        items = sequence_items(node)
+        index = items.index { |item| item.is_a?(LazyRepeat) }
+        repeat = items[index] if index
+        prefix = items.take(index.to_i)
+        terminator = items.drop(index.to_i + 1)
+        unless repeat && @lazy_repeats == 1 && !@named_capture && prefix.all? { |item| @literals.key?(item) } &&
+               fixed_width([repeat.child]) == 1 && fixed_width(terminator)&.positive?
+          raise unsupported("lazy quantifier outside a final one-character repeat before terminators of one length",
+                            LAZY_HELP)
+        end
+        reject_multi_character_folds(node, prefix, repeat, terminator) unless @encoding == Encoding::BINARY
+
+        character = repeat.child
+        x = excerpt([character])
+        t = excerpt(terminator)
+        heads = [excerpt(prefix), (x if repeat.minimum == 1)].compact.reject(&:empty?)
+        lowered = (heads.map { |head| "`#{head}`" } + ["((`#{x}`* · `#{t}`) ∩ upto(`#{t}`))"]).join(" · ")
+        tail = AST::Seq.new(children: [AST::Star.new(child: character, loc: repeat.loc), *terminator], loc: repeat.loc)
+        head = repeat.minimum == 1 ? [character] : []
+        AST::Seq.new(children: [*prefix, *head, AST::FirstEnding.new(tail, lowered)], loc: span(0))
+      end
+
+      # Ruby's /i also matches ß as ss, and ss inside one literal string as ß. Flexr folds one character to
+      # one character, so the lazy end matches Ruby's only when no folded node can take part in such a fold.
+      def reject_multi_character_folds(node, prefix, repeat, terminator)
+        offenders = []
+        example = nil
+        [*prefix, repeat.child, *leaves(terminator)].each do |item|
+          next unless @folded.key?(item)
+
+          _, target = Unicode::CaseFold::FULL.find { |point, _| covers?(item, point) }
+          next unless target
+
+          offenders << item
+          example ||= [target.pack("U*"), excerpt([item])]
+        end
+        [prefix, terminator].each do |nodes|
+          adjacent_leaves(nodes).last.each do |pair|
+            next unless pair.all? { |item| @literals.key?(item) && @folded.key?(item) }
+
+            source, = Unicode::CaseFold::FULL.find do |_, target|
+              covers?(pair.first, target[0]) && covers?(pair.last, target[1])
+            end
+            next unless source
+
+            offenders.concat(pair)
+            example ||= [[source].pack("U"), excerpt(pair)]
+          end
+        end
+        return if offenders.empty?
+
+        offenders = offenders.uniq(&:object_id).sort_by { |item| item.loc.begin }
+        in_prefix = prefix.any? { |item| offenders.any? { |offender| offender.equal?(item) } }
+        lost, written = example
+        rewrite = case_sensitive_rewrite(node, offenders, in_prefix, repeat)
+        help = "Ruby's /i also lets `#{written}` match `#{lost}`, but flexr folds case one character at a time; "
+        help += if rewrite
+          "if the token does not need to match `#{lost}`, rewrite rule(#{regexp_text(@source)}) as " \
+            "rule(#{regexp_text(rewrite)}); keep the action"
+        else
+          lookahead = " and write the rule without *? as in rule(/x(?:(?!end|n).)*(?:end|n)/)" if in_prefix
+          "list the cases of #{offenders.map { |item| "`#{excerpt([item])}`" }.join(', ')} under (?-i:...)" \
+            "#{lookahead}; keep the action"
+        end
+        raise unsupported("lazy quantifier where /i can fold one character to several", help)
+      end
+
+      def leaves(nodes)
+        nodes.flat_map { |node| node.is_a?(AST::Seq) || node.is_a?(AST::Alt) ? leaves(node.children) : [node] }
+      end
+
+      # Returns the first leaves, the last leaves, and each pair of adjacent leaves of fixed-width nodes.
+      def adjacent_leaves(nodes)
+        nodes.reduce([nil, [], []]) do |(first, last, pairs), node|
+          head, tail, inner = case node
+          when AST::Seq then adjacent_leaves(node.children)
+          when AST::Alt then node.children.map { |child| adjacent_leaves([child]) }.transpose.map { |part| part.flatten(1) }
+          else [[node], [node], []]
+          end
+          [first || head, tail, pairs + inner + last.product(head)]
+        end
+      end
+
+      def covers?(node, point)
+        ranges = (@case_ranges ||= {}.compare_by_identity)[node] ||= materialize_class_ranges(node.ranges, negated: node.negated)
+        ranges.any? { |lo, hi| point.between?(lo, hi) }
+      end
+
+      # Lists the one-character cases of each offending node under (?-i:...). A literal prefix cannot hold
+      # those classes, so a changed prefix gets the form P(?:(?!T)X)*T, which also ends at the first T.
+      def case_sensitive_rewrite(node, offenders, in_prefix, repeat)
+        return case_sensitive_text(offenders, 0...@source.bytesize) unless in_prefix
+        return unless node.is_a?(AST::Seq) && node.children.any? { |child| child.equal?(repeat) }
+
+        prefix = case_sensitive_text(offenders, 0...repeat.loc.begin)
+        character = case_sensitive_text(offenders, repeat.loc.begin...(repeat.loc.end - 2))
+        terminator = case_sensitive_text(offenders, repeat.loc.end...@source.bytesize)
+        return unless prefix && character && terminator
+
+        "#{prefix}#{character if repeat.minimum == 1}(?:(?!#{terminator})#{character})*#{terminator}"
+      end
+
+      # Returns nil when a class has too many cases to list.
+      def case_sensitive_text(offenders, range)
+        text = @source.byteslice(range).b
+        inside = offenders.select { |item| item.loc.begin >= range.begin && item.loc.end <= range.end }
+        inside.slice_when { |left, right| left.loc.end != right.loc.begin }.reverse_each do |group|
+          classes = group.map do |item|
+            ranges = @case_ranges.fetch(item)
+            return nil if ranges.sum { |lo, hi| hi - lo + 1 } > 8
+
+            "[#{ranges.flat_map { |lo, hi| (lo..hi).map { |point| class_character(point) } }.join}]"
+          end
+          text[(group.first.loc.begin - range.begin)...(group.last.loc.end - range.begin)] = "(?-i:#{classes.join})".b
+        end
+        text.force_encoding(Encoding::UTF_8)
+      end
+
+      def class_character(point)
+        character = [point].pack("U")
+        character.match?(/\A[[:alnum:]]\z/) ? character : format("\\u{%X}", point)
+      end
+
+      def regexp_text(source)
+        ::Regexp.new(source, @initial_options & (::Regexp::IGNORECASE | ::Regexp::MULTILINE | ::Regexp::EXTENDED)).inspect
+      rescue RegexpError
+        "/#{source}/"
+      end
+
+      def sequence_items(node)
+        return node.children.flat_map { |child| sequence_items(child) } if node.is_a?(AST::Seq)
+
+        node.is_a?(AST::Empty) ? [] : [node]
+      end
+
+      def fixed_width(nodes)
+        widths = nodes.map do |node|
+          case node
+          when AST::CodepointRange, AST::ByteRange, AST::CharClass then 1
+          when AST::Seq then fixed_width(node.children)
+          when AST::Alt
+            branches = node.children.map { |child| fixed_width([child]) }.uniq
+            branches.first if branches.length == 1
+          end
+        end
+        widths.sum unless widths.include?(nil)
+      end
+
+      def excerpt(nodes)
+        nodes.map do |node|
+          text = @source.byteslice(node.loc)
+          node.is_a?(AST::Alt) ? "(?:#{text})" : text
+        end.join
       end
 
       def reject_postfix_quantifier
@@ -644,8 +1105,8 @@ module Flexr
         raise CompileError.new(message, diagnostic: diagnostic("FLEXR-E001", message))
       end
 
-      def unsupported(feature, help)
-        diagnostic = Diagnostics.error("FLEXR-E014", "#{feature} is not supported by flexr", help: help)
+      def unsupported(feature, help, note: nil)
+        diagnostic = Diagnostics.error("FLEXR-E014", "#{feature} is not supported by flexr", help: help, note: note)
         raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
@@ -668,14 +1129,55 @@ module Flexr
       end
 
       def read_byte_escape
-        expect("\\")
-        return read_exact(2).to_i(16) if consume?("x")
+        raise_syntax("too short escaped multibyte character") unless consume?("\\")
 
-        digits = octal_digits(@index)
-        raise_syntax("invalid byte escape") unless digits
+        read_escaped_byte
+      end
 
-        @index += digits.length
-        digits.to_i(8)
+      # Ruby's regexp preprocessor reads these escapes, including \c? as 0x1f.
+      # Regexp literals arrive already rewritten as \x escapes.
+      def read_escaped_byte
+        control = false
+        meta = false
+        loop do
+          char = advance_raw
+          raise_syntax("too short escape sequence") unless char
+          code = case char
+          when "M"
+            raise_syntax("duplicate meta escape") if meta
+            meta = true
+            target = @source[@index + 1]
+            raise_syntax("too short meta escape") unless @source[@index] == "-" && target&.ascii_only?
+            @index += 2
+            next if target == "\\"
+
+            target.ord
+          when "C", "c"
+            raise_syntax("too short control escape") if char == "C" && advance_raw != "-"
+            raise_syntax("duplicate control escape") if control
+            control = true
+            target = advance_raw
+            raise_syntax("too short control escape") unless target&.ascii_only?
+            next if target == "\\"
+
+            target.ord
+          when "x"
+            digits = @source[@index, 2][/\A\h+/]
+            raise_syntax("invalid hex escape") unless digits
+            @index += digits.length
+            digits.to_i(16)
+          when "0".."7"
+            digits = octal_digits(@index - 1)
+            @index += digits.length - 1
+            digits.to_i(8)
+          else
+            { "\\" => 0x5c, **ESCAPES }.fetch(char) { raise_syntax("unexpected escape sequence") }
+          end
+          raise_syntax("invalid escape code") if code > 0xff
+          code &= 0x1f if control
+          code |= 0x80 if meta
+          return code
+        end
       end
 
       def assign_byte(byte)
@@ -696,9 +1198,8 @@ module Flexr
         end
         bytes = [byte]
         (length - 1).times { bytes << read_byte_escape }
-        raise_syntax("invalid byte escape") if bytes.any? { |part| part > 0xff }
         value = bytes.pack("C*").force_encoding(Encoding::UTF_8)
-        raise_syntax("invalid UTF-8 byte escape") unless length.positive? && value.valid_encoding?
+        raise_syntax("invalid multibyte escape") unless length.positive? && value.valid_encoding?
 
         @escaped_value = true
         @last_codepoint = value.ord

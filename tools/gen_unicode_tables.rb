@@ -127,7 +127,8 @@ unicode_data = File.join(input, "UnicodeData.txt")
 scripts = File.join(input, "Scripts.txt")
 prop_list = File.join(input, "PropList.txt")
 case_folding = File.join(input, "CaseFolding.txt")
-[unicode_data, scripts, prop_list, case_folding].each do |path|
+derived_core = File.join(input, "DerivedCoreProperties.txt")
+[unicode_data, scripts, prop_list, case_folding, derived_core].each do |path|
   abort "missing UCD file: #{path}" unless File.file?(path)
 end
 
@@ -143,8 +144,6 @@ properties = {
   "Other_Alphabetic" => property_file_ranges(prop_list, ["Other_Alphabetic"]),
   "Alnum" => merge_ranges(category_ranges(unicode_data, %w[Lu Ll Lt Lm Lo Nd Nl No]) +
                            property_file_ranges(prop_list, ["Other_Alphabetic"])),
-  "Word" => merge_ranges(category_ranges(unicode_data, %w[Lu Ll Lt Lm Lo Nd Nl No]) +
-                          property_file_ranges(prop_list, ["Other_Alphabetic"]) + [[0x5f, 0x5f]]),
   "Space" => property_file_ranges(prop_list, ["White_Space"]),
   "XDigit" => [[0x30, 0x39], [0x41, 0x46], [0x61, 0x66]],
   "Cntrl" => [[0, 0x1f], [0x7f, 0x9f]],
@@ -164,9 +163,14 @@ properties["Cn"] = complement_ranges(unicode_data_ranges(unicode_data))
   properties[name] = category_ranges(unicode_data, categories)
 end
 properties["C"] = merge_ranges(properties.fetch("C") + properties.fetch("Cn"))
+word_groups = %w[Alphabetic M Nd Pc].flat_map { |property| properties.fetch(property) }
+properties["Word"] = merge_ranges(word_groups + [[0x200c, 0x200d]])
 
 property_names(scripts).each do |script|
   properties[script] = property_file_ranges(scripts, [script])
+end
+%w[XID_Start XID_Continue].each do |property|
+  properties[property] = property_file_ranges(derived_core, [property])
 end
 properties["Any"] = [[0, 0x10ffff]]
 properties["Assigned"] = complement_ranges(properties.fetch("Cn"))
