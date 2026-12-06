@@ -28,7 +28,8 @@ module Flexr
         ].join("\n")
       end
 
-      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, packed: false, profile: nil, stable_direct: false, batch_actions: nil)
+      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, packed: false, profile: nil,
+                 token_filters: false, stable_direct: false, batch_actions: nil)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           return <<~RUBY.lines.map { |line| indent + line }.join
@@ -83,8 +84,16 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
           lines << "#{indent}  end"
         end
-        lines << "#{indent}  if @__flexr_generated_scan_state != @state"
-        lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        if token_filters
+          # Each previous-token context scans a view of the state's DFA with ineligible acceptances removed.
+          lines << "#{indent}  context = __flexr_token_context"
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state || @__flexr_generated_scan_context != context"
+          lines << "#{indent}    machine = __flexr_token_filter_machine(@state, context)"
+          lines << "#{indent}    @__flexr_generated_scan_context = context"
+        else
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state"
+          lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        end
         lines << "#{indent}    @__flexr_generated_scan_state = @state"
         lines << "#{indent}    @__flexr_generated_scan_dfa = machine.dfa"
         if memoized
@@ -126,10 +135,13 @@ module Flexr
         lines << "#{indent}  dfa = @__flexr_generated_scan_dfa"
         if parser_contexts
           lines << "#{indent}  if parser_context"
-          lines << "#{indent}    accepts = parser_context.accepts[@state]"
-          lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
-          lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
-          lines << "#{indent}    end"
+          # Parser-state rows come from the unfiltered DFA; the interpreter applies both masks.
+          unless token_filters
+            lines << "#{indent}    accepts = parser_context.accepts[@state]"
+            lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
+            lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
+            lines << "#{indent}    end"
+          end
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan(parser_context.expected)"
           lines << "#{indent}  end"
         end

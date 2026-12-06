@@ -49,14 +49,16 @@ module Flexr
       private_class_method :eligible?
 
       def self.scan_chunk(lexer_class, source, chunk, filename, type_ids)
-        layout = lexer_class.__flexr_config.options[:indentation]
+        # Layout and the previous token are unknown at a seed, so those lexers
+        # keep every mark to let the coordinator join once the context agrees.
+        contextual = lexer_class.__flexr_config.options[:indentation] || lexer_class.__flexr_token_filters
         tapes = []
         chunk.seeds.each do |seed|
-          next if !layout && tapes.any? { |tape| tape.marks.any? { |mark| mark.boundary.position == seed.position } }
+          next if !contextual && tapes.any? { |tape| tape.marks.any? { |mark| mark.boundary.position == seed.position } }
 
           scanner = RelexScanner.new(lexer_class, source, filename: filename, error_mode: :raise, track_reads: false)
           origin = scanner.start_at(seed.position, line: seed.line, column: seed.column)
-          tapes << scan_tape(scanner, origin, chunk.limit, compact: chunk.certified && !layout, type_ids: type_ids)
+          tapes << scan_tape(scanner, origin, chunk.limit, compact: chunk.certified && !contextual, type_ids: type_ids)
         end
         tapes
       end

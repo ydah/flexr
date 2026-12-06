@@ -301,6 +301,14 @@ selections. An input that cannot be represented as UTF-8 is a byte array.
 A selection includes the rule index, body byte length, and static effect.
 Names that cannot be encoded as UTF-8 also use byte arrays.
 
+If either specification uses `after_token:` or `not_after_token:`, the
+command compares each state once for each previous token kind: the start of
+input, each type that a filter on either side names, and any other type.
+Text output names the kind in the heading, such as
+`state initial after :NUMBER:`. In JSON, each entry adds `previous_token`
+with `kind` set to `start`, `token`, or `other`; a `token` kind also gives
+`token`. Specifications without these filters keep one entry per state.
+
 The command compares declarations and accepts equal rules at different source
 indices. Token values, arbitrary Ruby actions, EOF handlers, and later tokens
 are outside the comparison. A reachable opaque action may make a state
@@ -398,8 +406,9 @@ ordered rules would choose a different match, the diagnostic includes a witness
 input and the relevant rule location.
 
 The check covers the statically parsed rules and state actions. Constructs such
-as pattern algebra, lookbehind, arbitrary Ruby actions, and lexer method
-overrides produce diagnostics at their source locations.
+as pattern algebra, lookbehind, `after_token:` and `not_after_token:`,
+arbitrary Ruby actions, and lexer method overrides produce diagnostics at
+their source locations.
 
 ## Lexer capabilities
 
