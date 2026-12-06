@@ -33,8 +33,8 @@ constants through autoload. Applications that want an explicit load boundary
 can require `flexr/runtime`, `flexr/generator`, or `flexr/cli` directly.
 
 Runtime and generated `firstmatch` modes are stable and use the same rule-order
-semantics. The former `option :experimental` opt-in remains accepted but is
-unnecessary. Differences from longest-match behavior are reported as
+semantics. The former `option :experimental` opt-in was removed in v3.0.
+Differences from longest-match behavior are reported as
 `FLEXR-W010` rather than making generation fail.
 ## Type signatures
 

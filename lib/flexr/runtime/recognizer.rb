@@ -16,7 +16,7 @@ module Flexr
         next unless rule.trailing
 
         dfa = rule.trailing_dfa || Flexr.compile_pattern(
-          rule.trailing, encoding: config.encoding, options: config.options.slice(:unicode, :max_dfa_states)
+          rule.trailing, encoding: config.encoding, options: config.options.slice(:unicode, :max_dfa_states, :max_backreference_expansion)
         )
         trailing[index] = shareable(dfa)
       end

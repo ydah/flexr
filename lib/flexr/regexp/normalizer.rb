@@ -47,6 +47,8 @@ module Flexr
           repeat(node)
         when AST::Absence
           absence(node)
+        when AST::FirstEnding
+          AST::FirstEnding.new(normalize_node(node.child))
         when AST::NamedCapture
           AST::NamedCapture.new(opening: node.opening, child: normalize_node(node.child))
         when AST::Lookahead, AST::Lookbehind

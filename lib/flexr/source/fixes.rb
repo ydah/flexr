@@ -7,8 +7,7 @@ module Flexr
       TITLES = {
         "FLEXR-W013" => "Use non-capturing groups",
         "FLEXR-I003" => "Group literal rules into a keyword table",
-        "FLEXR-W001" => "Give the shadowed literal higher priority",
-        "FLEXR-E014" => "Stop at the first closing quote with an absence group"
+        "FLEXR-W001" => "Give the shadowed literal higher priority"
       }.freeze
 
       module_function
@@ -26,7 +25,7 @@ module Flexr
         spans = compiled.diagnostics.filter_map { |item| item.location if item.code == "FLEXR-W013" } - captured
         rule_calls(parsed, spans).flat_map do |node|
           node.arguments.arguments.grep(::Prism::RegularExpressionNode).flat_map do |argument|
-            capture_literal_edits(argument, parsed.config.fetch(:encoding))
+            capture_literal_edits(argument, parsed.config.fetch(:encoding), parsed.config.dig(:options, :max_backreference_expansion))
           end
         end
       end
@@ -110,28 +109,14 @@ module Flexr
         end
       end
 
-      def regexp_edits(parsed, diagnostic)
-        return [] unless parsed && diagnostic&.code == "FLEXR-E014" && parsed.config[:backend] != :firstmatch
-
-        rule_calls(parsed, [diagnostic.location]).flat_map do |node|
-          node.arguments.arguments.grep(::Prism::RegularExpressionNode).filter_map do |argument|
-            literal = argument.content_loc
-            quote = /\A(["'])\.\*\?\1\z/.match(literal.slice)&.[](1)
-            next unless quote
-
-            forbidden = argument.options.anybits?(::Regexp::MULTILINE) ? quote : "[#{quote}\\n]"
-            Edit.new("FLEXR-E014", literal.start_offset...literal.end_offset, "#{quote}(?~#{forbidden})#{quote}")
-          end
-        end
-      end
-
-      def capture_literal_edits(node, encoding)
+      def capture_literal_edits(node, encoding, backreference_limit)
         literal = node.content_loc
         source = literal.slice
         return [] unless source == node.unescaped
 
         offsets = []
-        Regexp::Parser.new(source, options: node.options, encoding: encoding, capture_offsets: offsets).parse
+        Regexp::Parser.new(source, options: node.options, encoding: encoding, capture_offsets: offsets,
+                                   max_backreference_expansion: backreference_limit).parse
         offsets.map do |offset|
           position = literal.start_offset + offset + 1
           Edit.new("FLEXR-W013", position...position, "?:")

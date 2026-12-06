@@ -30,7 +30,7 @@ RSpec.describe "generated artifact safety" do
     expect(artifacts.last).to eq(
       schema_version: Flexr::Generated::ARTIFACT_SCHEMA_VERSION,
       compiler_version: "99.0.0", runtime_abi_version: Flexr::Generated::RUNTIME_ABI_VERSION,
-      unicode_version: Flexr::Unicode::VERSION
+      unicode_version: Flexr::Unicode::VERSION, capabilities: [:longest]
     )
   end
 
@@ -120,13 +120,16 @@ RSpec.describe "generated artifact safety" do
       allow(File).to receive(:binread).and_call_original
       incremental_bytes = 0
       parallel_bytes = 0
+      tape_bytes = 0
       sources = Flexr::Generator::RUNTIME_SOURCES + Flexr::Generator::DFA_ERROR_RUNTIME_SOURCES +
-        Flexr::Generator::INCREMENTAL_RUNTIME_SOURCES + Flexr::Generator::PARALLEL_RUNTIME_SOURCES
+        Flexr::Generator::INCREMENTAL_RUNTIME_SOURCES + Flexr::Generator::PARALLEL_RUNTIME_SOURCES +
+        Flexr::Generator::TOKEN_TAPE_RUNTIME_SOURCES
       sources.each do |relative|
         runtime_path = File.expand_path("../lib/flexr/#{relative}", __dir__)
         contents = File.binread(runtime_path).gsub(/\r\n?/, "\n")
         incremental_bytes += contents.bytesize if Flexr::Generator::INCREMENTAL_RUNTIME_SOURCES.include?(relative)
         parallel_bytes += contents.bytesize if Flexr::Generator::PARALLEL_RUNTIME_SOURCES.include?(relative)
+        tape_bytes += contents.bytesize if Flexr::Generator::TOKEN_TAPE_RUNTIME_SOURCES.include?(relative)
         allow(File).to receive(:binread).with(runtime_path).and_return(contents.gsub("\n", newline))
       end
 
@@ -136,10 +139,11 @@ RSpec.describe "generated artifact safety" do
         File.binwrite(path, lexer_source.sub("rule(/a/)", "rule(/a+/)"))
         generated = Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
 
-        # Reserve 16 KiB for error reporting and 4 KiB for push support above the core budget.
-        expect(generated.bytesize - incremental_bytes - parallel_bytes).to be < 100_000 + (20 * 1024)
+        # Reserve 16 KiB for error reporting, 4 KiB for push support, and 1 KiB for rule context, artifact metadata, and lazy loading.
+        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (21 * 1024)
         expect(incremental_bytes).to be < 14 * 1024
-        expect(parallel_bytes).to be < 12 * 1024
+        expect(parallel_bytes).to be < 13 * 1024
+        expect(tape_bytes).to be < 12 * 1024
         expect(generated).not_to include("\r\n", "module Keywords", "module Firstmatch", "def push_input(", "module Indentation", "module Captures", "module DelegatedTokens", "def scan_until(")
         expect(generated).not_to include(
           "class Compiler", "class NFABuilder", "class Parser", "module Data", "class BackendCostModel", "module Analysis",
@@ -166,7 +170,6 @@ RSpec.describe "generated artifact safety" do
       require "flexr"
       class GeneratorSafetyFirstmatchLexer < Flexr::Lexer
         backend :firstmatch
-        option :experimental
         rule(/a|ab/, emit: :ALTERNATIVE)
         rule(/\\p{L}+/) { emit :WORD }
       end
