@@ -165,6 +165,15 @@ RSpec.describe "specialized direct scanner" do
     end
   end
 
+  it "reuses the interpreter across tokens that require trailing context" do
+    specification = source.sub("rule(/[a-z]+/, emit: :WORD)", 'rule(/[a-z]+/, followed_by: " ", emit: :WORD)')
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new("foo 12 bar 34")
+      expect(Flexr::Runtime::Interpreter).to receive(:new).with(scanner).once.and_call_original
+      expect(scanner.tokens).to eq([[:WORD, "foo"], [:NUMBER, 12], [:WORD, "bar"], [:NUMBER, 34]])
+    end
+  end
+
   it "omits specialization for additional matching or stream capabilities and the table backend" do
     [
       source.sub("backend :direct", "backend :table"),

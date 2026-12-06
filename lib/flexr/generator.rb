@@ -60,6 +60,7 @@ module Flexr
     end
 
     def generate
+      raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
       return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
       raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
@@ -104,7 +105,7 @@ module Flexr
       ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
     end
 
-    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar racc_grammar rbs].freeze
+    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone isolate_runtime target_ruby profile lrama_grammar racc_grammar rbs].freeze
     private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
 
     def generate_javascript
@@ -150,6 +151,10 @@ module Flexr
     end
 
     def generate_static(parsed)
+      if @options[:isolate_runtime]
+        raise ArgumentError, "--isolate-runtime requires --standalone" unless standalone?(parsed)
+        raise ArgumentError, "--rbs cannot describe an isolated runtime" if @options[:rbs]
+      end
       raise ArgumentError, "--profile requires a DFA backend; firstmatch cannot be profiled" if
         @options[:profile] && @options.fetch(:backend, parsed.config[:backend]).to_sym == :firstmatch
       # Profile plans are chosen per lexer state and cannot see the previous token.
@@ -225,6 +230,11 @@ module Flexr
       ]
       header.concat(profile.header_lines) if profile
       prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)
+      if @options[:isolate_runtime]
+        require_relative "source/isolated_runtime"
+        result = Source::IsolatedRuntime.render(result, prefix, parsed.class_name)
+        prefix = nil
+      end
       Source::Passthrough.insert_after_preamble(result, "#{header.join("\n")}\n#{prefix}")
     end
 

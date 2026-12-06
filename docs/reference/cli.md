@@ -67,6 +67,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
 | `--profile GLOB` | Paths to representative input files. Repeat to include multiple globs. | Static DFA generation |
 | `--standalone` | Flag | Generation |
+| `--isolate-runtime` | Embed the runtime in the lexer’s namespace | Static standalone generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
 | `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
@@ -117,6 +118,7 @@ Options:
       --accel MODE            auto | strscan | regexp | none
       --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
       --standalone
+      --isolate-runtime       Give a standalone lexer its own runtime namespace
       --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
       --eval
       --table-compression VALUE  none | rows | full
@@ -459,6 +461,27 @@ only `--native` in `certify_arguments`. That option always loads
 `flexr/native`, so certificate data cannot select a library or a command. A
 verifier that supports only schemas 1 and 2 rejects the certificate instead of
 skipping the native comparison.
+
+## Load a standalone lexer alongside Flexr
+
+```sh
+flexr generate words.flexr.rb --standalone --isolate-runtime -o words.rb
+```
+
+Use nested Ruby declarations for the lexer. For example, `module App` can
+enclose `class Words < Flexr::Lexer`. The generated file defines
+`App::Words` and its embedded runtime `App::WordsRuntime`. Reserve the
+runtime name for the generated file. Applications can require Flexr and the
+generated file in either order. Applications that only use the generated
+lexer can run without the gem.
+
+Each enclosing module or class must contain only the next declaration.
+Use a separate declaration for each name in the path and reopen enclosing
+classes without specifying a superclass. References to Flexr belong inside
+the lexer class. The option supports
+`--target-ruby` and requires static generation. `--rbs` generates
+signatures for gem-backed superclasses and cannot be combined with this
+option.
 
 ## Generate for Ruby 2.5 or 3.0
 
