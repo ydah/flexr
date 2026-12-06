@@ -5,7 +5,8 @@ module Flexr
     VERIFIED_OFFLOAD = true
 
     def __flexr_whole_token_match(plans, position)
-      return unless plans && defined?(::StringScanner) && !scan_steps_guarded? && !token_limit_required?
+      return unless plans && !scan_steps_guarded? && !token_limit_required?
+      return unless defined?(::StringScanner) || (defined?(StringScannerSupport) && StringScannerSupport.available?)
 
       source = @buffer.stable_source
       return unless source&.frozen?

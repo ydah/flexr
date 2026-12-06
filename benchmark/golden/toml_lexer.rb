@@ -11,7 +11,13 @@
 # standalone: false
 # capabilities: longest
 
-require "flexr"
+begin
+  require "flexr/generated_runtime"
+rescue LoadError => error
+  raise unless error.path == "flexr/generated_runtime"
+
+  require "flexr"
+end
 
 module TomlExample
   class Lexer < Flexr::Lexer
@@ -184,7 +190,7 @@ module TomlExample
           regexp = region.regexp
         end
         length = begin
-          if %i[strscan auto].include?(mode) && defined?(::StringScanner)
+          if %i[strscan auto].include?(mode) && (defined?(::StringScanner) || (defined?(::Flexr::Runtime::StringScannerSupport) && ::Flexr::Runtime::StringScannerSupport.available?))
             @__flexr_generated_accel_scanner ||= ::StringScanner.new("".b)
             @__flexr_generated_accel_scanner.string = segment
             @__flexr_generated_accel_scanner.pos = segment_position

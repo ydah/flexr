@@ -29,7 +29,7 @@ module Flexr
       end
 
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
-                 token_filters: false, stable_direct: false, batch_actions: nil)
+                 token_filters: false, stable_direct: false, batch_actions: nil, deferred_acceleration: false)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           return <<~RUBY.lines.map { |line| indent + line }.join
@@ -382,7 +382,12 @@ module Flexr
         lines << "#{indent}      regexp = region.regexp"
         lines << "#{indent}    end"
         lines << "#{indent}    length = begin"
-        lines << "#{indent}      if %i[strscan auto].include?(mode) && defined?(::StringScanner)"
+        scanner_available = "defined?(::StringScanner)"
+        if deferred_acceleration
+          support = "::Flexr::Runtime::StringScannerSupport"
+          scanner_available = "(#{scanner_available} || (defined?(#{support}) && #{support}.available?))"
+        end
+        lines << "#{indent}      if %i[strscan auto].include?(mode) && #{scanner_available}"
         lines << "#{indent}        @__flexr_generated_accel_scanner ||= ::StringScanner.new(\"\".b)"
         lines << "#{indent}        @__flexr_generated_accel_scanner.string = segment"
         lines << "#{indent}        @__flexr_generated_accel_scanner.pos = segment_position"

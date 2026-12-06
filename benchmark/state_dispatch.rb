@@ -12,14 +12,18 @@ module Flexr
         parsed = CLI.read_spec(path)
         compiled = CLI.compile(parsed, overrides: { backend: :table })
         indent = Source::Passthrough.indentation(parsed.source, parsed.first_dsl_offset)
-        scanner = Codegen::Table.new(compiled).source(indent: indent)
+        generated = Generator.new(path, options: { backend: :table }).generate
+        table = Codegen::Table.new(compiled)
+        scanners = [false, true].lazy.map do |deferred_acceleration|
+          table.source(indent: indent, deferred_acceleration: deferred_acceleration)
+        end
+        scanner = scanners.find { |source| generated.include?(source) }
+        raise "generated scanner template changed" unless scanner
+
         replacement = scanner.gsub("dfa.transition(current, byte)", "__flexr_state_transition(current, ec[byte])")
         raise "generated scanner has no table dispatch" if replacement == scanner
 
         replacement += dispatch_source(compiled, indent)
-        generated = Generator.new(path, options: { backend: :table }).generate
-        raise "generated scanner template changed" unless generated.include?(scanner)
-
         [generated, Generator.new(path, options: { backend: :direct }).generate,
          generated.sub(scanner, replacement)].map do |source|
           scope = Module.new
