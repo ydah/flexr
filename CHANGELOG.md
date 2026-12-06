@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- `flexr certify` writes and verifies schema 3 certificates. To replace a schema 1 or 2 certificate, regenerate the lexer and rerun the original certification command.
+- The optional `flexr-native` gem now requires Flexr 3.x.
+- `flexr new` creates Racc and Lrama projects with a Flexr 3.x dependency.
+- `flexr check --target 2.0` has been removed. Use Flexr 2.x to run the 1.x to 2.0 migration checks.
 - Write lexers in a `.flexr` file with named patterns, state-qualified rules, trailing context, and Ruby actions. Pass it directly to `flexr generate`.
 - Generate standalone Ruby lexers with `--isolate-runtime` to load them alongside the Flexr gem or other isolated lexers in one process.
 - Generated lexers reuse their interpreter when rules need trailing context, reducing per-token allocations.

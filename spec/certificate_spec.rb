@@ -40,7 +40,7 @@ RSpec.describe "flexr certify" do
     end
   end
 
-  it "keeps default certificates in schema 1 without generator settings" do
+  it "records empty argument and input lists for a default certificate" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
         File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule('a', emit: :WORD)\nend\n")
@@ -48,10 +48,20 @@ RSpec.describe "flexr certify" do
         err = StringIO.new
         expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json --], err: err)).to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
-        expect(report.keys).to eq(%w[schema spec artifact spec_digest artifact_digest payload_digest flexr_version
-                                     unicode_version capabilities coverage parity])
-        expect(report.fetch("schema")).to eq(1)
+        expect(report).to include("schema" => 3, "certify_arguments" => [], "generator_arguments" => [], "generator_inputs" => [])
         expect(Flexr::CLI.run(%w[certify --verify cert.json], out: StringIO.new, err: err)).to eq(0), err.string
+      end
+    end
+  end
+
+  it "asks users to regenerate certificates from earlier schemas" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "old.json")
+      [1, 2].each do |schema|
+        File.write(path, JSON.generate(schema: schema))
+        err = StringIO.new
+        expect(Flexr::CLI.run(["certify", "--verify", path], err: err)).to eq(1)
+        expect(err.string).to include("unsupported certificate format", "flexr certify")
       end
     end
   end
@@ -72,7 +82,7 @@ RSpec.describe "flexr certify" do
         first = File.binread("cert.json")
         report = JSON.parse(first)
         expect(report).to include(
-          "schema" => 2,
+          "schema" => 3, "certify_arguments" => [],
           "generator_arguments" => %w[--table-format packed --profile corpus/a.txt --profile corpus/b.txt]
         )
         expect(report.fetch("generator_inputs")).to eq(%w[corpus/a.txt corpus/b.txt].map do |path|
@@ -200,20 +210,17 @@ RSpec.describe "flexr certify" do
         expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json], err: err) })
           .to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
-        expect(report).to include("schema" => 1)
-        expect(report).not_to have_key("certify_arguments")
+        expect(report).to include("certify_arguments" => [])
         expect(report.fetch("parity").fetch("modes")).to eq(%w[runtime generated standalone])
 
         forged = {
           ["-r", "evil"] => "unsupported certify argument: -r",
           ["--native", "--native"] => "certify arguments are not in canonical form",
-          [] => "certify arguments are not in canonical form",
           "--native" => "certify arguments must be strings",
           ["--native"] => "native verification never called Flexr::Native::Table"
         }
         forged.each do |arguments, message|
-          File.write("forged.json", JSON.generate(report.merge("schema" => 3, "certify_arguments" => arguments,
-                                                               "generator_arguments" => [], "generator_inputs" => [])))
+          File.write("forged.json", JSON.generate(report.merge("certify_arguments" => arguments)))
           err = StringIO.new
           expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify --verify forged.json], err: err) }).not_to eq(0)
           expect(err.string).to include(message)

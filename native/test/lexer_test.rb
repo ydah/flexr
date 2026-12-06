@@ -34,8 +34,7 @@ class NativeLexerTest < Minitest::Test
     gemspec = Gem::Specification.load(File.join(ROOT, "native/flexr-native.gemspec"))
     dependency = gemspec.runtime_dependencies.find { |entry| entry.name == "flexr" }
 
-    refute dependency.match?("flexr", "2.2.99")
-    assert dependency.match?("flexr", "2.3.0")
+    refute dependency.match?("flexr", "2.3.0")
     assert dependency.match?("flexr", "3.0.0")
     refute dependency.match?("flexr", "4.0.0")
   end
@@ -61,15 +60,12 @@ class NativeLexerTest < Minitest::Test
   def assert_generated_json_parity(backend, representation)
     schema = Flexr::Generated::ARTIFACT_SCHEMA_VERSION
     abi = Flexr::Generated::RUNTIME_ABI_VERSION
-    if (expected_schema = ENV.fetch("FLEXR_NATIVE_TEST_SCHEMA", nil))
-      assert_equal Integer(expected_schema, 10), schema
-    end
 
     options = {backend: backend, table_format: :packed, table_compression: :full}
     artifact = Flexr::Generator.new(JSON_LEXER, options: options).generate
     assert_includes artifact, "# artifact-schema: #{schema}\n"
     assert_includes artifact, "# runtime-abi: #{abi}\n"
-    assert_match(/\b#{representation}: \{\s*encoding: :base64, bits: 16\b/, artifact) if schema == 3
+    assert_match(/\b#{representation}: \{\s*encoding: :base64, bits: 16\b/, artifact)
     lexer = load_json_lexer(artifact)
     assert lexer.compile!.machines.fetch(:initial).dfa.public_send(representation)
 

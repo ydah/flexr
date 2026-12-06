@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-raise LoadError, "flexr 2.0 requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
+raise LoadError, "flexr requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
 
 require_relative "runtime/kernel"
 

@@ -28,7 +28,7 @@ RSpec.describe "flexr certify --native", skip: (native_available ? false : "flex
         err = StringIO.new
         expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o plain.json], err: err)).to eq(0), err.string
         plain = JSON.parse(File.binread("plain.json"))
-        expect(plain).to include("schema" => 1)
+        expect(plain).to include("schema" => 3, "certify_arguments" => [])
         expect(plain.fetch("parity")).not_to have_key("native")
 
         args = %w[certify mini.flexr.rb --artifact mini.rb --native -o cert.json]
@@ -38,8 +38,7 @@ RSpec.describe "flexr certify --native", skip: (native_available ? false : "flex
         expect(report.keys.first(6)).to eq(%w[schema spec artifact certify_arguments generator_arguments generator_inputs])
         expect(report).to include("schema" => 3, "certify_arguments" => ["--native"], "generator_arguments" => [],
                                   "generator_inputs" => [])
-        expect(report.except(*%w[schema certify_arguments generator_arguments generator_inputs parity]))
-          .to eq(plain.except("schema", "parity"))
+        expect(report.except("certify_arguments", "parity")).to eq(plain.except("certify_arguments", "parity"))
         parity = report.fetch("parity")
         expect(parity).to include("modes" => %w[runtime generated standalone native], "mismatches" => [])
         native = parity.fetch("native")

@@ -110,7 +110,7 @@ module Flexr
           end
           private :execute
         end
-        Generated.install!(klass, rules: [], backend: backend, encoding: parsed.config.fetch(:encoding),
+        Generated.install!(klass, rules: { index: [] }, backend: backend, encoding: parsed.config.fetch(:encoding),
                            options: options.merge(accel: :none), states: parsed.states.keys - [:initial],
                            inclusive_states: parsed.states.transform_values { |state| state.fetch(:inclusive) })
         klass.__flexr_rules.concat(rules)

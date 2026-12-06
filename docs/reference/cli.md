@@ -112,7 +112,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
 | `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
-| `--target VERSION` | `2.0` or `3.0` | Static check migration requirements; see the [v2](../migration-v2.md) and [v3](../migration-v3.md) guides |
+| `--target VERSION` | `3.0` | Check the [v3 migration requirements](../migration-v3.md) |
 | `--target js` | ECMAScript module | Generation |
 | `--targets ruby,js` | Verification targets | Skeleton verification |
 | `--portable` | Flag | Static check of the [portable subset](#check-portability) |
@@ -172,7 +172,7 @@ Options:
       --verify                verify skeleton across all modes (executes SPEC actions)
       --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
       --target js             generate an ECMAScript module (generation only)
-      --target 2.0|3.0        report migration requirements (static check only)
+      --target 3.0            report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --dry-run               print the fixed spec without writing (fix only)
       --accept-changes        apply changed or unverified fixes (fix only)
@@ -409,17 +409,22 @@ The `generate` option parser reads the arguments after `--`. Certify accepts
 `-o`, and the other options. Grammar and corpus files must be inside the
 project, and the certificate output must not be one of them.
 
-A certificate with generator options has `schema: 2` and two more fields:
+Every certificate uses schema 3. To replace a certificate from schema 1 or 2,
+regenerate the lexer with the original inputs and options, then rerun the
+original `flexr certify` command.
+
+The certificate records the arguments used to reproduce it. Lists without
+entries are empty arrays.
 
 | Field | Content |
 |---|---|
+| `certify_arguments` | Verification selectors, such as `--native` |
 | `generator_arguments` | The accepted options in a fixed order, with project-relative paths |
 | `generator_inputs` | The path and SHA-256 digest of each grammar and profile corpus file |
 
 A profile glob is recorded as one `--profile` argument for each matched file,
 so a file added later is not part of verification. Certify rejects a corpus
-file whose path contains glob characters (`*?[]{}\`). A certificate created
-without generator options keeps `schema: 1` and the same content as before.
+file whose path contains glob characters (`*?[]{}\`).
 
 Verification reads the recorded arguments with the same parser and accepts
 them only in the fixed order. Before it regenerates the artifact, it reports
@@ -476,13 +481,11 @@ Certify regenerates the artifact without the optional native action encoder.
 An artifact generated with `-rflexr/native/generator` does not match, and
 certify reports a mismatch.
 
-A certificate created with `--native` has `schema: 3`. It contains the
-`generator_arguments` and `generator_inputs` fields, even when they are empty.
-These fields are new:
+A certificate created with `--native` records `["--native"]` in
+`certify_arguments` and includes native scanner counts in `parity`.
 
 | Field | Content |
 |---|---|
-| `certify_arguments` | `["--native"]` |
 | `parity.native.scanned` | Compared inputs with at least one native scanner call |
 | `parity.native.fallback` | Compared inputs that ran only through the Ruby scanner |
 | `parity.native.calls` | Total native scanner calls |
@@ -490,9 +493,7 @@ These fields are new:
 Replay the certificate with `flexr certify SPEC --artifact ARTIFACT` followed
 by `certify_arguments`, `--`, and `generator_arguments`. Verification accepts
 only `--native` in `certify_arguments`. That option always loads
-`flexr/native`, so certificate data cannot select a library or a command. A
-verifier that supports only schemas 1 and 2 rejects the certificate instead of
-skipping the native comparison.
+`flexr/native`, so certificate data cannot select a library or a command.
 
 ## Load a standalone lexer alongside Flexr
 
