@@ -21,3 +21,31 @@ flexr lexer.flexr.rb -o lexer.rb
 Do not enable `backend :firstmatch` merely to hide a migration difference. It
 is experimental, requires `option :experimental`, and generation performs a
 differential check against the table matcher.
+
+## Backreferences in copied regexps
+
+A string rule that must close with its opening quote uses a backreference.
+Flexr expands a backreference when the referenced group can match only a few
+strings, 16 by default. Save this specification as `quotes.flexr.rb`:
+
+```ruby
+require "flexr"
+
+class Quotes < Flexr::Lexer
+  rule(/[ \t\n]+/, skip: true)
+  rule(/(?<quote>["'])[^"'\n]*\k<quote>/, emit: :STRING)
+end
+```
+
+```sh
+flexr check quotes.flexr.rb
+ruby -e 'require "./quotes.flexr"; p Quotes.new(%q{"it" '"'"'x'"'"'}).tokens'
+```
+
+```text
+[[:STRING, "\"it\""], [:STRING, "'x'"]]
+```
+
+The check prints nothing. A string that opens with `"` and ends with `'` is
+unmatched input. See [Backreferences](../reference/regexp.md#backreferences)
+for the expansion limit and the forms that remain unsupported.
