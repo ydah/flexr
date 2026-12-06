@@ -78,7 +78,9 @@ module Flexr
         @starts ? @starts.fetch(context) : @start
       end
 
-      def start_at(*) = @start
+      def start_at(input, position, bol)
+        starts ? LeftContext.start_at(self, input, position, bol) : start
+      end
 
       def transition(state, byte)
         class_id = @ec[byte]

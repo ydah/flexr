@@ -2,10 +2,6 @@
 
 module Flexr
   module Runtime
-    class Buffer
-      attr_accessor :capture_source_exposed
-    end
-
     class TaggedCaptures
       def self.for_dfa(dfa, rules)
         plans = {}

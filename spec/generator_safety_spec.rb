@@ -139,8 +139,8 @@ RSpec.describe "generated artifact safety" do
         File.binwrite(path, lexer_source.sub("rule(/a/)", "rule(/a+/)"))
         generated = Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
 
-        # Reserve 16 KiB for error reporting, 4 KiB for push support, and 512 bytes for rule context options and artifact metadata.
-        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (20 * 1024) + 512
+        # Reserve 16 KiB for error reporting, 4 KiB for push support, and 1 KiB for rule context, artifact metadata, and lazy loading.
+        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (21 * 1024)
         expect(incremental_bytes).to be < 14 * 1024
         expect(parallel_bytes).to be < 13 * 1024
         expect(tape_bytes).to be < 12 * 1024

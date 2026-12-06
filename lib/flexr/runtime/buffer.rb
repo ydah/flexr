@@ -6,6 +6,7 @@ module Flexr
       DEFAULT_CHUNK_SIZE = 64 * 1024
 
       attr_reader :base_offset, :chunk_size, :max_buffer_size, :push_source
+      attr_accessor :capture_source_exposed
 
       def initialize(input, chunk_size: DEFAULT_CHUNK_SIZE, max_buffer_size: 64 * 1024 * 1024,
                      retain_input: true, freeze_input: false, filename: nil)
