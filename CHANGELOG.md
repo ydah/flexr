@@ -49,9 +49,9 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Changed
 
-- Longest-match scanners reuse failed scans to avoid quadratic rescanning on overlapping rules such as `/a/` and `/a*b/` over a run of `a`. Regenerate existing lexers to pick up the scanner optimization.
-- Runtime table and direct lexers build uncached DFA transitions on demand, and UTF-8 property rules use prebuilt automata. The DFA state limit can now be reported during scanning, even if lexer construction succeeded.
-- Longest-match scanners track supported named captures and `followed_by:` boundaries during scanning. Named captures that exceed the tagged DFA limits continue to use regexp replay and produce an informational diagnostic.
+- Overlapping rules such as `/a/` and `/a*b/` now scan long runs of `a` in linear time. Regenerate existing lexers to get this improvement.
+- Runtime `table` and `direct` lexers start scanning sooner on uncached specifications with Unicode property rules. A lexer can now reach the DFA state limit during scanning, even if construction succeeded.
+- `flexr check --warn all` reports `FLEXR-I005` when a named capture exceeds scanner limits. The capture remains available to the rule action.
 - `flexr fix` checks rule selection before saving an edit. It shows a shortest counterexample if selection changes and asks for approval when a fix changes behavior or cannot be verified.
 
 ### Fixed
@@ -64,102 +64,105 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `Lexer.new` and `push_input` now take a frozen snapshot of mutable Strings. If the lexer needs to see later changes to the caller's String, pass `freeze_input: false`.
 - Deploy newly generated non-standalone lexers with the flexr 2.3 runtime when using the new scanner features. Standalone files embed the runtime.
 
-## [2.2.0](https://github.com/ydah/flexr/compare/v2.1.0...v2.2.0)
+## [2.2.0](https://github.com/ydah/flexr/compare/v2.1.0...v2.2.0) - 2026-11-22
 
 ### Added
 
-- Read named regexp groups from `captures` in a rule action. Delegate a
-  capture to another lexer with `delegate(ChildLexer, capture: :name)` while
-  preserving the child tokens' locations in the parent source.
-- Match a compiled DFA at a byte offset with `Lexer.recognizer` without
-  running rule actions. Use `checkpoint`, `restore`, and `seek` to resume
-  a lexer between token reads.
-- Pass `expect:` to `next_token` or `racc_next_token` to let the parser
-  restrict eligible token rules for the current read.
-- Emit indent and dedent tokens for indentation-sensitive languages, pause
-  the current source with `push_input` to scan an included file, and read
-  runtime delimiters with `scan_until` or `scan_until_line`.
+- Read named regexp groups from `captures` in a rule action. Delegate a capture to another lexer with `delegate(ChildLexer, capture: :name)` while preserving the child tokens' locations in the parent source.
+- Match a compiled DFA at a byte offset with `Lexer.recognizer` without running rule actions. Use `checkpoint`, `restore`, and `seek` to resume a lexer between token reads.
+- Pass `expect:` to `next_token` or `racc_next_token` to let the parser restrict eligible token rules for the current read.
+- Emit indent and dedent tokens for indentation-sensitive languages, pause the current source with `push_input` to scan an included file, and read runtime delimiters with `scan_until` or `scan_until_line`.
 - Reuse named lexer rule sets with `use`, including in lexical states.
-- Preview and apply supported diagnostic fixes with `flexr fix`. Ruby LSP
-  offers the same fixes and adds state navigation, token symbol completion,
-  and a rule and state outline for `.flexr.rb` files.
-- Generate shortest inputs for DFA transitions with `flexr skeleton` and
-  optionally verify scanner parity across runtime, generated, and standalone
-  modes. Start a Racc or Lrama project with `flexr new --parser`.
-- Import supported oedipus_lex `.rex` declarations with
-  `flexr import --from oedipus_lex`, preserving first-match rule order.
-- Try indentation, heredoc, and embedded JavaScript in the Playground when
-  its runtime supports them. Copy a GitHub issue draft with the exact
-  specification, input, runtime version, and diagnostics from a run.
+- Preview and apply supported diagnostic fixes with `flexr fix`. Ruby LSP offers the same fixes and adds state navigation, token symbol completion, and a rule and state outline for `.flexr.rb` files.
+- Generate shortest inputs for DFA transitions with `flexr skeleton` and optionally verify scanner parity across runtime, generated, and standalone modes. Start a Racc or Lrama project with `flexr new --parser`.
+- Import supported oedipus_lex `.rex` declarations with `flexr import --from oedipus_lex`, preserving first-match rule order.
+- Try indentation, heredoc, and embedded JavaScript in the Playground when its runtime supports them. Copy a GitHub issue draft with the exact specification, input, runtime version, and diagnostics from a run.
 
 ### Upgrade notes
 
-- Generated lexers using named regexp captures or lexer delegation require
-  flexr 2.2 or later at runtime. Standalone files include their runtime.
+- Generated lexers using named regexp captures or lexer delegation require flexr 2.2 or later at runtime. Standalone files include their runtime.
 
-## [2.1.0](https://github.com/ydah/flexr/compare/v2.0.0...v2.1.0)
+## [2.1.0](https://github.com/ydah/flexr/compare/v2.0.0...v2.1.0) - 2026-11-22
 
 ### Added
 
-- Use `(?~X)` in DFA rules to match text containing no substring matched
-  by `X`. For example, `%r{/\*(?~\*/)\*/}` matches a C-style comment.
-- Reuse named patterns across rules and combine them with alternatives,
-  concatenation, intersection, difference, and complement. Use `upto` to
-  consume through the first match of a terminator.
-- Use `keywords` to turn exact identifier spellings into keyword tokens after
-  the identifier rule matches. A longer identifier such as `ifx` still emits
-  the identifier token.
-- Retain comments and whitespace in named token channels for source tools.
-  Collect them in input order with `tokens(channels: :all)` or read
-  `leading_trivia` on structured tokens. Default iteration and parser token
-  streams still return only default-channel tokens.
-- Set `priority:` to break ties between equal-length DFA matches. Rules with
-  equal priority continue to use source order.
-- `flexr check` can flag shadowed keyword spellings and suggest replacing
-  consecutive literal rules with a keyword table. With `--warn all`, it can
-  also suggest `emit:` for simple emission blocks.
+- Use `(?~X)` in DFA rules to match text containing no substring matched by `X`. For example, `%r{/\*(?~\*/)\*/}` matches a C-style comment.
+- Reuse named patterns across rules and combine them with alternatives, concatenation, intersection, difference, and complement. Use `upto` to consume through the first match of a terminator.
+- Use `keywords` to turn exact identifier spellings into keyword tokens after the identifier rule matches. A longer identifier such as `ifx` still emits the identifier token.
+- Retain comments and whitespace in named token channels for source tools. Collect them in input order with `tokens(channels: :all)` or read `leading_trivia` on structured tokens. Default iteration and parser token streams still return only default-channel tokens.
+- Set `priority:` to break ties between equal-length DFA matches. Rules with equal priority continue to use source order.
+- `flexr check` can flag shadowed keyword spellings and suggest replacing consecutive literal rules with a keyword table. With `--warn all`, it can also suggest `emit:` for simple emission blocks.
 
 ### Changed
 
 - DFA scanning allocates fewer temporary objects. Regenerate lexer files to include the updated scanner paths.
-- Generated lexers that use token channels or nonzero rule priorities require
-  the Flexr 2.1 runtime. Standalone files include their runtime.
+- Generated lexers that use token channels or nonzero rule priorities require the Flexr 2.1 runtime. Standalone files include their runtime.
 
 ## [2.0.0](https://github.com/ydah/flexr/compare/v1.1.0...v2.0.0) - 2026-11-22
 
+### Upgrade from 1.x
+
+- Use Ruby 3.4 or newer to generate and run lexers, including standalone output.
+- Regenerate v1 lexer files for v2. Loading a schema 1 file with the v2 runtime raises `FLEXR-E020`.
+- With `token_kind :struct`, tokens and locations are immutable `Data` records. Replace field assignments such as `token.value = new_value` with `token = token.with(value: new_value)`. Field readers, read-only indexing, and the default array token format keep working.
+- Use `:raise`, `:token`, or `:panic` for `error_mode`. An unknown value raises `ArgumentError` when the lexer is created.
+- Run `flexr check SPEC --target 2.0` to identify structured-token declarations and check upgrade requirements. See the [v2 migration guide](https://github.com/ydah/flexr/blob/v2.0.0/docs/migration-v2.md).
+
 ### Added
 
-- A real Ruby WASM Playground with editable specifications, diagnostics, DFA
-  diagrams, trace steps, generated code, presets, and share links.
-- Input tracing with candidate lengths, rule priority, actions, state changes,
-  and human or JSON output for runtime and generated scanners.
-- Optional phase profiling and isolated interpreter, YJIT, and ZJIT comparisons.
-- RSpec and Minitest token assertions with explicit-update token snapshots.
-- Grammar token validation with `check --grammar` and Lrama declaration export.
-- Ruby LSP diagnostics and rule hovers for unsaved lexer specifications.
-- Public API RBS signatures and typed consumer checks.
-- TOML, GraphQL, and SQL subset examples with benchmarks and parity checks.
-- A migration guide and static `check --target 2.0` impact reporting.
-- Explicit `accel :strscan` whole-token acceleration for proven ASCII paths.
-- Opt-in Ractor sharing of generated method-action tables; unsupported closures,
-  EOF blocks, and firstmatch reference caches are rejected explicitly.
+- Edit and run lexer specifications in the browser Playground. Inspect diagnostics, DFA diagrams, trace steps, and generated code, or share an example by link.
+- Use `flexr trace SPEC --input STRING` or `--input-file PATH` to see candidate lengths, rule selection, actions, and state changes as text or JSON. Tracing input executes the specification's Ruby code. Add `--generated` to trace the generated scanner.
+- Compare a lexer's `emits` names with parser declarations using `flexr check SPEC --grammar parse.y`. Export them with `flexr tokens SPEC --format lrama`.
+- Use token assertions and snapshots in RSpec and Minitest. Ruby LSP reports diagnostics and shows rule hovers for unsaved specifications. RBS signatures are available for the public API.
+- Set `accel :strscan` to accelerate eligible whole-token ASCII matches.
+- Call `Flexr::Generated.shareable!(Lexer)` before creating lexer instances in separate Ractors. Generated lexers with captured closures, EOF blocks, or firstmatch reference patterns are ineligible.
 
 ### Changed
 
-- Require Ruby 3.4+ for runtime, generation, and standalone artifacts.
-- Make structured tokens and locations immutable `Data` records while retaining
-  attribute readers and read-only indexing. Replace field mutation with `with`.
-- Reject unknown `error_mode` values during initialization.
-- Use artifact schema 2 and runtime ABI 2; regenerate v1 lexers after upgrading.
-- Stabilize explicit firstmatch selection while retaining longest-match defaults.
-- Reduce temporary Range allocations and use direct emit declarations in the
-  JSON example without changing its tokens.
+- `backend :firstmatch` is stable and can be used without `option :experimental`. It selects the first matching rule in declaration order. The default backend still selects the longest match.
+- Diagnostics show source locations and offending patterns when available. `FLEXR-W001` can show an input that shadows a rule, and some `FLEXR-E014` errors suggest regexp rewrites. Scripts can use `--format json` and match diagnostic codes.
+- Scanning allocates fewer temporary objects when tracking token locations.
 
 ### Fixed
 
-- Preserve UTF-8 source when generating lexers with Unicode action literals and surrounding constants.
-- Show source context and installation guidance when Prism cannot load.
-- Identify the installing file for incompatible generated artifacts when available.
+- Standalone lexers using `followed_by:` can run without the compiler.
+- Generated lexers preserve UTF-8 literals in actions and surrounding Ruby source.
+- Errors identify the source file when Prism cannot load and the generated file when its artifact format is incompatible.
+
+## [1.2.0](https://github.com/ydah/flexr/compare/v1.1.0...v1.2.0) - 2026-11-22
+
+### Upgrade to 2.0
+
+- Run `flexr check SPEC --target 2.0` to identify structured-token declarations and
+  see the Ruby and generated-artifact requirements for 2.0.
+- Set `RUBYOPT=-W:deprecated` to find record mutations, unknown error modes,
+  older Ruby versions, and generated lexers that need regeneration in 2.0.
+  See the [migration guide](https://github.com/ydah/flexr/blob/v2.0.0/docs/migration-v2.md).
+- 1.2 retains Ruby 3.1 runtime support, mutable `Struct` tokens and locations,
+  and generated artifact ABI 1. The Ruby 3.3 minimum for static generation
+  stays in effect.
+
+### Added
+
+- `trace --input` and `trace --input-file` show candidate lengths, rule
+  selection, and actions in human or JSON output for runtime and generated lexers.
+- Diagnostics identify specification locations and show examples for shadowed
+  and overlapping rules. Unsupported regexp constructs include rewrite guidance.
+- Compare `emits` with parser declarations using `check --grammar PATH` and
+  export token declarations using `tokens --format lrama`.
+- Optional Ruby LSP diagnostics and rule hovers, RSpec and Minitest token
+  assertions, and RBS signatures for the stable public API.
+
+### Changed
+
+- The explicit `firstmatch` backend is stable and no longer requires
+  `option :experimental`. The default still selects the longest match.
+
+### Fixed
+
+- Generated lexers preserve UTF-8 action literals and surrounding source.
+- Missing Prism and incompatible generated-artifact errors identify the
+  relevant source file and show how to resolve the problem.
 
 ## [1.1.0](https://github.com/ydah/flexr/compare/v1.0.0...v1.1.0) - 2026-08-13
 
@@ -175,14 +178,9 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Changed
 
-- Unicode properties and POSIX classes now compile into the DFA, using the
-  same vendored Unicode 15.1.0 data for longest-match selection.
-- Compiler construction and minimization avoid repeated work. Generated
-  scanners use state-specific fast paths, and token locations track positions
-  incrementally instead of rescanning consumed input.
-- Packed tables and the `direct` backend avoid retaining duplicate transition
-  tables. The `auto` backend selects a representation using estimated table
-  size and lookup cost.
+- Longest-match rules that use Unicode properties or POSIX classes match against the bundled Unicode 15.1.0 data.
+- Looking up token positions no longer requires rescanning earlier input.
+- Packed tables and the `direct` backend use less memory for transitions.
 
 ### Fixed
 
@@ -232,7 +230,6 @@ Initial release.
   packed tables, and an experimental `firstmatch` backend.
 - CLI diagnostics, rule and DFA inspection, Graphviz output, benchmarks, and
   import tooling for flex and Rexical specifications.
-- Calculator, JSON, toy-language, Ruby-subset, Racc, and Lrama examples.
 
 Runtime requires Ruby 3.1 or newer. Generation requires Ruby 3.3 or newer with
 Prism available.
