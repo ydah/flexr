@@ -12,7 +12,6 @@ module Flexr
         "word" => "Word", "space" => "Space"
       }.freeze
       POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].freeze
-      LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
       MAX_BACKREFERENCE = 1000
 
       attr_reader :source
@@ -82,6 +81,8 @@ module Flexr
           return AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting))
         end
 
+        return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
+
         parse_repetition(atom, starting)
       end
 
@@ -94,7 +95,8 @@ module Flexr
           min
         end
         expect("}")
-        raise_syntax("invalid repetition") if min.nil? || (!max.nil? && max < min)
+        min ||= 0
+        raise_syntax("invalid repetition") if max && max < min
         if (max || min) > 1000
           raise_diagnostic(
             diagnostic("FLEXR-E007", "repetition limit exceeds 1000",
@@ -449,18 +451,18 @@ module Flexr
         when "g"
           raise unsupported("\\g",
                             'for this non-recursive call, rewrite rule(/(a|b)\g<1>/) as rule(/[ab]{2}/); keep the action; recursive calls need a parser or state stack')
-        when "c", "C"
-          raise unsupported("\\#{char}",
-                            'for control-A, rewrite rule(/\cA/) or rule(/\C-A/) as rule(/\x01/); keep the action; other control characters need their own hexadecimal code')
-        when "M"
-          raise unsupported("\\M",
-                            'for binary input, rewrite rule(/\M-a/n) as rule(/\xE1/n); keep the action; other meta characters need their own byte value')
+        when "c", "C", "M"
+          starting = @index - 2
+          @index -= 1
+          byte = read_escaped_byte
+          reject_recompiled_control(@source[starting...@index])
+          assign_byte(byte)
         when "0".."9"
           parse_numbered_escape(char)
         when "k"
           read_until(">") if consume?("<")
           reject_backreference("backreferences")
-        when "R", *LITERAL_ESCAPES
+        when "R", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
           @last_codepoint = char.ord
         else
@@ -500,6 +502,15 @@ module Flexr
           @escaped_value = true
           @last_codepoint = first.ord
         end
+      end
+
+      # An ASCII-only Regexp.new source is recompiled for other subject encodings,
+      # and the recompiled regexp reads \c? as 0x7f and numeric escapes after \c differently.
+      def reject_recompiled_control(escape)
+        return if @options.anybits?(::Regexp::FIXEDENCODING) || !escape.match?(/\A\\(?:c|C-)(?:\?|\\[0-7x])/)
+
+        raise unsupported(escape,
+                          'Ruby reads it differently after matching a non-ASCII subject; for DEL, which /\c?/ means in a regexp literal, rewrite rule(Regexp.new(\'\c?\')) as rule(/\x7F/); keep the action; other escapes need the hexadecimal code of the intended byte')
       end
 
       def reject_backreference(feature)
@@ -669,14 +680,55 @@ module Flexr
       end
 
       def read_byte_escape
-        expect("\\")
-        return read_exact(2).to_i(16) if consume?("x")
+        raise_syntax("too short escaped multibyte character") unless consume?("\\")
 
-        digits = octal_digits(@index)
-        raise_syntax("invalid byte escape") unless digits
+        read_escaped_byte
+      end
 
-        @index += digits.length
-        digits.to_i(8)
+      # Ruby's regexp preprocessor reads these escapes, including \c? as 0x1f.
+      # Regexp literals arrive already rewritten as \x escapes.
+      def read_escaped_byte
+        control = false
+        meta = false
+        loop do
+          char = advance_raw
+          raise_syntax("too short escape sequence") unless char
+          code = case char
+          when "M"
+            raise_syntax("duplicate meta escape") if meta
+            meta = true
+            target = @source[@index + 1]
+            raise_syntax("too short meta escape") unless @source[@index] == "-" && target&.ascii_only?
+            @index += 2
+            next if target == "\\"
+
+            target.ord
+          when "C", "c"
+            raise_syntax("too short control escape") if char == "C" && advance_raw != "-"
+            raise_syntax("duplicate control escape") if control
+            control = true
+            target = advance_raw
+            raise_syntax("too short control escape") unless target&.ascii_only?
+            next if target == "\\"
+
+            target.ord
+          when "x"
+            digits = @source[@index, 2][/\A\h+/]
+            raise_syntax("invalid hex escape") unless digits
+            @index += digits.length
+            digits.to_i(16)
+          when "0".."7"
+            digits = octal_digits(@index - 1)
+            @index += digits.length - 1
+            digits.to_i(8)
+          else
+            { "\\" => 0x5c, **ESCAPES }.fetch(char) { raise_syntax("unexpected escape sequence") }
+          end
+          raise_syntax("invalid escape code") if code > 0xff
+          code &= 0x1f if control
+          code |= 0x80 if meta
+          return code
+        end
       end
 
       def assign_byte(byte)
@@ -697,9 +749,8 @@ module Flexr
         end
         bytes = [byte]
         (length - 1).times { bytes << read_byte_escape }
-        raise_syntax("invalid byte escape") if bytes.any? { |part| part > 0xff }
         value = bytes.pack("C*").force_encoding(Encoding::UTF_8)
-        raise_syntax("invalid UTF-8 byte escape") unless length.positive? && value.valid_encoding?
+        raise_syntax("invalid multibyte escape") unless length.positive? && value.valid_encoding?
 
         @escaped_value = true
         @last_codepoint = value.ord

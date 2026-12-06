@@ -183,6 +183,8 @@ module Flexr
         digest = Digest::SHA256.new
         # Hash tokens separately so equal values can share objects across tokens.
         klass.new(input).tokens.each { |token| digest << Marshal.dump(token) }
+        lexer = klass.new(input)
+        digest << Marshal.dump(lexer.last_location.to_h) while lexer.next_token
         digest.hexdigest
       end
 
@@ -199,7 +201,10 @@ module Flexr
             bytes = File.binread(ARGV.fetch(1)).force_encoding(ARGV.fetch(3))
             bytes.freeze if ARGV.fetch(4) == "frozen"
             digest = Digest::SHA256.new
-            Object.const_get(ARGV.fetch(2)).new(bytes).tokens.each { |token| digest << Marshal.dump(token) }
+            klass = Object.const_get(ARGV.fetch(2))
+            klass.new(bytes).tokens.each { |token| digest << Marshal.dump(token) }
+            lexer = klass.new(bytes)
+            digest << Marshal.dump(lexer.last_location.to_h) while lexer.next_token
             puts digest.hexdigest
           RUBY
           engine = if defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?

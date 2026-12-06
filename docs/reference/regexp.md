@@ -10,13 +10,14 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
 | Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot, including `XID_Start` and `XID_Continue` |
 | `*`, `+`, `?` | Supported | Greedy forms only |
-| `{n}`, `{n,m}`, `{n,}` | Supported | Explicit bounds may not exceed 1000 |
+| `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
 | `$`, `\z`, `\Z` | Supported | See [end anchors](#end-anchors) |
 | `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them |
 | `\d`, `\w`, `\s` | Supported | Unicode-aware with `option :unicode` in UTF-8 |
 | `\h`, `\H` | Supported | Hexadecimal digits and their complement |
 | Octal escapes such as `\011` | Supported | Match bytes in binary mode and complete encoded characters in UTF-8 |
+| Control and meta escapes such as `\cA`, `\C-a`, and `\M-a` | Supported | See [control and meta escapes](#control-and-meta-escapes); `Regexp.new('\c?')` is unsupported |
 | `\R` | Supported | Recognizes CRLF as one atomic line break |
 | Positive `(?=...)` and negative `(?!...)` lookahead | Supported | See [lookahead](#lookahead) |
 | Positive `(?<=...)` and negative `(?<!...)` lookbehind | Supported | See [lookbehind](#lookbehind) |
@@ -36,8 +37,8 @@ Malformed syntax produces `FLEXR-E001`. Unsupported constructs produce
 `FLEXR-E014`; the diagnostic help normally names the supported replacement.
 Several `FLEXR-E014` diagnostics include concrete
 [rule rewrite examples](diagnostics.md#regexp-rewrite-help).
-Unknown alphabetic escapes are rejected rather than silently treated as
-literals; escaped regexp punctuation remains supported.
+Unknown alphabetic escapes produce a diagnostic. A backslash before ASCII
+punctuation matches that punctuation.
 Empty matches are rejected with `FLEXR-E005` unless `option :allow_empty_match`
 is explicitly enabled, in which case flexr advances to guarantee progress.
 
@@ -52,6 +53,7 @@ In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
 Repetition remains a symbolic AST node until NFA construction, avoiding large
 intermediate trees. In `{n,m}`, `m` must be at least `n`; explicit bounds may
 not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
+`{,m}` is equivalent to `{0,m}`. Braces outside a valid interval match literally.
 
 ## Octal byte escapes
 
@@ -65,6 +67,31 @@ In UTF-8, consecutive escaped bytes can form a multibyte character. For
 example, `\303\251` and `\303\xA9` both match `é`. In binary mode, `\377`
 matches the byte `0xff`.
 [Ruby's regexp escape syntax](https://docs.ruby-lang.org/ja/4.0/doc/spec=2fregexp.html)
+
+## Control and meta escapes
+
+Ruby rewrites these escapes in regexp literals, so `/\cA/` reaches flexr as
+`\x01` and `/\c?/` as `\x7F`. A source passed to `Regexp.new` keeps the escape,
+and flexr reads it as Ruby's regexp preprocessor does.
+
+`\cX` and `\C-X` keep the low five bits of `X`. `\M-X` sets the high bit, and
+it can be combined with one control escape, as in `\M-\C-a` for `0x81`. The
+escaped character is read before `/x` spacing and comments, and can be a simple
+escape such as `\\` or `\n`. `Regexp.new('\c\\\\')` matches `0x1c`. These escapes
+work inside character classes and as range endpoints.
+
+In binary mode, a meta escape matches one byte. In UTF-8, it must combine with
+neighboring escaped bytes into one character. For example, `\M-C\M-)` and
+`\xC3\M-)` match `é`, and `\M-a` alone is malformed. Malformed escapes produce
+`FLEXR-E001` with Ruby's reason, such as `too short control escape`.
+
+Ruby reads a regexp without a fixed encoding again after it matches a non-ASCII
+subject. Later US-ASCII subjects see a different meaning for a control escape
+of `?` or of a hexadecimal or octal escape. A fresh `Regexp.new('\c?')` matches
+`0x1f`, and the recompiled regexp matches `0x7f`. flexr reports `FLEXR-E014` for
+these escapes. Write the intended byte instead, such as `\x7F` for the meaning
+of the regexp literal `/\c?/`. A regexp with a fixed encoding, such as
+`Regexp.new('é|\c?')`, keeps the preprocessed byte `0x1f`.
 
 ## Line breaks
 
