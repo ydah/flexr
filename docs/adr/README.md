@@ -79,7 +79,7 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Compile lexer transitions over bytes](20260809_byte_level_dfa.md) | One transition model handles UTF-8 and binary input and allows deterministic recovery from malformed UTF-8. |
 | [Select the longest match at each input position by default](20260809_leftmost_longest.md) | Ranking includes trailing context in the match length, and the scanner consumes only the winning rule body. |
 | [Keep DFA rule selection authoritative during acceleration](20260809_accel_not_scanner.md) | Fast paths may skip transitions when they preserve the DFA's selected rule, byte span, and scanning limits. |
-| [Run lexers with Ruby and its standard library](20260809_what_pure_ruby_means.md) | Prism reads specifications at build time, and standalone output embeds the runtime for deployment. |
+| [Run lexers with Ruby and its standard library](20260809_what_pure_ruby_means.md) | Prism reads specifications at build time, and standalone output embeds the Ruby runtime for deployment. |
 | [Use an internal Ruby DSL for lexer specifications](20260809_spec_is_plain_ruby.md) | Ordinary Ruby class bodies let specifications use constants, helper methods, and existing Ruby tooling. |
 | [Generate from static source unless the caller requests evaluation](20260809_static_analysis_by_default.md) | Generation avoids executing source by default and offers `--eval` for trusted specifications with dynamic declarations. |
 | [Use vendored Unicode data as the compatibility contract](20260810_vendored_unicode_contract.md) | A shared snapshot keeps Unicode properties and case folding consistent across host Ruby versions. |
@@ -120,3 +120,4 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Require the parser gem only when generating for legacy Ruby](20261205_make_legacy_ruby_parser_optional.md) | Ruby 2.5 and 3.0 artifacts are checked on the generator host. |
 | [Expose token kinds and byte ranges through a token tape](20261205_expose_columnar_token_tape.md) | A tape retains source snapshots and preserves existing token values. |
 | [Select verified regexp scanning from a generation profile](20261205_select_verified_regexp_offload_from_profiles.md) | The DFA determines eligible regions and fallback behavior. |
+| [Keep native DFA scanning opt-in](20261205_optional_native_dfa_scanning.md) | A separate CRuby extension can use the same DFA without adding a dependency to the standard Flexr gem. |
