@@ -5,7 +5,7 @@ The executable is `flexr`, with usage:
 ```text
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
-flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
 flexr certify --verify FILE
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
@@ -89,7 +89,7 @@ The complete help output is kept as a checked snapshot:
 <!-- flexr-help:start -->
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
-       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
        flexr certify --verify FILE
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
@@ -257,8 +257,9 @@ transition coverage, and the runtime, generated, and standalone skeleton
 comparison. The optional baseline is pinned to the resolved Git commit. A
 change or inconclusive state is recorded with its comparison result.
 
-Certification requires a reproducible static Ruby artifact with the
-specification's default generator settings, or its standalone equivalent.
+Certification requires a reproducible static Ruby artifact. Without
+generator options, it uses the specification's settings, or their standalone
+equivalent when the artifact header says `standalone: true`.
 Verification checks the recorded digests, regenerates the artifact, and
 repeats the comparisons. Both commands execute the specification's Ruby
 actions on skeleton inputs. Review input code and verify any external
@@ -273,6 +274,55 @@ openssl dgst -sha256 -sign release-private.pem -out lexer.cert.sig lexer.cert.js
 openssl dgst -sha256 -verify release-public.pem -signature lexer.cert.sig lexer.cert.json
 flexr certify --verify lexer.cert.json
 ```
+
+### Certify an artifact generated with options
+
+Pass the `generate` options that produced the artifact after `--`:
+
+```sh
+flexr generate lexer.flexr.rb --lrama-grammar parser.y --profile 'corpus/*.json' -o lexer.rb
+flexr certify lexer.flexr.rb --artifact lexer.rb -o lexer.cert.json -- --lrama-grammar parser.y --profile 'corpus/*.json'
+flexr certify --verify lexer.cert.json
+```
+
+The `generate` option parser reads the arguments after `--`. Certify accepts
+`--backend`, `--token-kind`, `--accel`, `--table-compression`,
+`--table-format`, `--max-dfa-states`, `--warn`, `--standalone`,
+`--target-ruby`, `--lrama-grammar`, and `--profile`. It rejects `--eval`,
+`-o`, and the other options. Grammar and corpus files must be inside the
+project, and the certificate output must not be one of them.
+
+A certificate with generator options has `schema: 2` and two more fields:
+
+| Field | Content |
+|---|---|
+| `generator_arguments` | The accepted options in a fixed order, with project-relative paths |
+| `generator_inputs` | The path and SHA-256 digest of each grammar and profile corpus file |
+
+A profile glob is recorded as one `--profile` argument for each matched file,
+so a file added later is not part of verification. Certify rejects a corpus
+file whose path contains glob characters (`*?[]{}\`). A certificate created
+without generator options keeps `schema: 1` and the same content as before.
+
+Verification reads the recorded arguments with the same parser and accepts
+them only in the fixed order. Before it regenerates the artifact, it reports
+a missing input, an input whose digest differs, or a path outside the project.
+Grammar and corpus files are read as data, and verification never evaluates
+the specification with `--eval`.
+
+The `parity` field shows the modes that were compared:
+
+- With `--lrama-grammar`, each skeleton input runs once for each distinct set
+  of terminals in the grammar. The generated and standalone lexers receive
+  the first parser state with that set through `next_token(parser_state:)`.
+  The runtime lexer receives the set through `next_token(expect:)`.
+  `parity.parser_states` lists the parser states used, and `parity.compared`
+  counts each input and state pair. This requires the lrama gem, as
+  generation does.
+- With `--profile`, the generated and standalone lexers use the recorded
+  profile strategies. The comparison uses skeleton inputs, not the corpus.
+- With `--target-ruby`, `parity.modes` is `runtime` and `standalone`. Both run
+  on the Ruby that runs `flexr`, not on Ruby 2.5 or 3.0.
 
 ## Generate for Ruby 2.5 or 3.0
 
