@@ -11,8 +11,7 @@ module Flexr
         "digit" => "Nd", "alpha" => "Alphabetic", "alnum" => "Alnum",
         "word" => "Word", "space" => "Space"
       }.freeze
-      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
-      LITERAL_ESCAPES = (%w[. [ ] { } ( ) * + ? | ^ $ \\ / - #] + [" "]).freeze
+      POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].freeze
       MAX_BACKREFERENCE = 1000
       MAX_REFERENCE_EXPANSION = 256
       DEFAULT_REFERENCE_STRINGS = 16
@@ -93,6 +92,8 @@ module Flexr
           return AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting))
         end
 
+        return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
+
         parse_repetition(atom, starting)
       end
 
@@ -105,7 +106,8 @@ module Flexr
           min
         end
         expect("}")
-        raise_syntax("invalid repetition") if min.nil? || (!max.nil? && max < min)
+        min ||= 0
+        raise_syntax("invalid repetition") if max && max < min
         if (max || min) > 1000
           raise_diagnostic(
             diagnostic("FLEXR-E007", "repetition limit exceeds 1000",
@@ -352,6 +354,7 @@ module Flexr
         when "punct" then [[33, 47], [58, 64], [91, 96], [123, 126]]
         when "space" then [[9, 13], [32, 32]]
         when "upper" then [[65, 90]]
+        when "word" then Unicode::Property::ASCII_WORD
         when "xdigit" then [[48, 57], [65, 70], [97, 102]]
         else
           raise_syntax("unknown POSIX character class: #{name}")
@@ -481,7 +484,7 @@ module Flexr
           closer = { "<" => ">", "'" => "'" }[advance_raw]
           reject_backreference("backreferences") if @class_depth.positive? || !closer
           add_reference(read_until(closer), "backreferences")
-        when "R", *LITERAL_ESCAPES
+        when "R", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
           @last_codepoint = char.ord
         else

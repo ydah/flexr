@@ -3,7 +3,7 @@ const MAX_HASH = 220_000;
 
 export function validateState(value) {
   if (!value || typeof value !== 'object' || typeof value.source !== 'string' || typeof value.input !== 'string' ||
-      !['runtime', 'generated'].includes(value.mode) || value.source.length > MAX_TEXT || value.input.length > MAX_TEXT) {
+      !['runtime', 'generated', 'javascript'].includes(value.mode) || value.source.length > MAX_TEXT || value.input.length > MAX_TEXT) {
     throw new Error(`Invalid playground state. Source and input are limited to ${MAX_TEXT} characters each.`);
   }
   return { source: value.source, input: value.input, mode: value.mode };

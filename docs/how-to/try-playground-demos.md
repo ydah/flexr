@@ -11,3 +11,9 @@ the tokens, diagnostics, and match decisions.
   The same input rule can still recognize longer identifiers such as `iffy`.
 
 The absence and subtraction demos require flexr 2.1 or later.
+
+When the Playground is built from a version with the
+[JavaScript target](generate-a-javascript-lexer.md), select
+**JavaScript mode (no Ruby)** and the JSON, TOML, GraphQL, or SQL example to
+scan input with the generated JavaScript module. This mode does not download
+Ruby and runs only the unedited examples.

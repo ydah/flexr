@@ -23,6 +23,36 @@ RSpec.describe "flexr diff" do
     [status, JSON.parse(output, symbolize_names: true).fetch(:states)]
   end
 
+  it "compares a working file against its Git revision without evaluating either source" do
+    Dir.mktmpdir("flexr-diff-git-") do |repo|
+      path = File.join(repo, "space in name.flexr.rb")
+      left = "raise 'never evaluate'\nclass GitLexer < Flexr::Lexer\n  rule('a', emit: :A)\nend\n"
+      File.write(path, left)
+      expect(system("git", "-C", repo, "init", "-q")).to be(true)
+      expect(system("git", "-C", repo, "add", "--", File.basename(path))).to be(true)
+      expect(system("git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "lexer")).to be(true)
+      File.write(path, left.sub(":A", ":B"))
+      out = StringIO.new
+      err = StringIO.new
+      expect(Flexr::CLI.run(["diff", "--base", "HEAD", path, "--format", "markdown"], out: out, err: err)).to eq(1)
+      expect(err.string).to be_empty
+      expect(out.string).to include("initial", '"a" at byte 0', ":A", ":B", "line 3")
+      expect(Flexr::CLI.run(["diff", "--base", "missing-ref", path], out: out, err: err)).to eq(2)
+      expect(err.string).to include("missing-ref")
+
+      File.write(File.join(repo, "new.flexr.rb"), left)
+      summary = File.join(repo, "summary")
+      outputs = File.join(repo, "outputs")
+      env = {"FLEXR_BASE" => "HEAD", "FLEXR_SPECS" => "**/*.flexr.rb", "GITHUB_STEP_SUMMARY" => summary,
+             "GITHUB_OUTPUT" => outputs}
+      action = File.expand_path("../actions/lexer-diff/compare.rb", __dir__)
+      expect(system(env, RbConfig.ruby, action, chdir: repo)).to be(true)
+      expect(File.read(summary)).to include("Specification added.", '"a" at byte 0', ":B")
+      expect(File.read(outputs)).to eq("changed=true\n")
+    end
+  end
+
   it "reports the shortest source and both selected body lengths for each changed state" do
     left = <<~SPEC
       rule(/[0-9]+/, emit: :NUMBER)

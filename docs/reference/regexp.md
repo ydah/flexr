@@ -8,9 +8,9 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Literals, concatenation, alternation | Supported | |
 | Unnamed groups and `(?:...)` | Supported | Captures are treated as non-capturing and warn |
 | Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
-| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot |
+| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot, including `XID_Start` and `XID_Continue` |
 | `*`, `+`, `?` | Supported | Greedy forms only |
-| `{n}`, `{n,m}`, `{n,}` | Supported | Explicit bounds may not exceed 1000 |
+| `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
 | `$`, `\z`, `\Z` | Supported | See [end anchors](#end-anchors) |
 | `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them |
@@ -37,16 +37,23 @@ Malformed syntax produces `FLEXR-E001`. Unsupported constructs produce
 `FLEXR-E014`; the diagnostic help normally names the supported replacement.
 Several `FLEXR-E014` diagnostics include concrete
 [rule rewrite examples](diagnostics.md#regexp-rewrite-help).
-Unknown alphabetic escapes are rejected rather than silently treated as
-literals; escaped regexp punctuation remains supported.
+Unknown alphabetic escapes produce a diagnostic. A backslash before ASCII
+punctuation matches that punctuation.
 Empty matches are rejected with `FLEXR-E005` unless `option :allow_empty_match`
 is explicitly enabled, in which case flexr advances to guarantee progress.
+
+## Word character classes
+
+In UTF-8, `\p{Word}` and `[[:word:]]` match Alphabetic, Mark, Decimal_Number,
+Connector_Punctuation, and Join_Control characters from the vendored UCD.
+In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
 
 ## Bounded repetition
 
 Repetition remains a symbolic AST node until NFA construction, avoiding large
 intermediate trees. In `{n,m}`, `m` must be at least `n`; explicit bounds may
 not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
+`{,m}` is equivalent to `{0,m}`. Braces outside a valid interval match literally.
 
 ## Octal byte escapes
 
@@ -136,14 +143,14 @@ See [Ruby's line break syntax](https://docs.ruby-lang.org/en/4.0/Regexp.html#cla
 ## Grapheme clusters
 
 `\X` matches one extended grapheme cluster starting at its current position.
-The boundary rules use the vendored Unicode 15.1 data across all backends.
+The boundary rules use the vendored Unicode 17.0 data across all backends.
 For example, `/\X/` consumes a base letter and its combining accents together,
 and `/.\X/` can consume the base letter first and match the remaining accent
 as a cluster starting at the next position. A later part of the pattern
 cannot take characters back from the cluster.
 
 In binary input, `\X` consumes CRLF together and every other byte individually.
-[Unicode Standard Annex #29, revision 43](https://www.unicode.org/reports/tr29/tr29-43.html#Grapheme_Cluster_Boundary_Rules)
+[Unicode Standard Annex #29, revision 47](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules)
 
 ## Start anchors
 
@@ -236,10 +243,10 @@ assertions consume no input and can inspect characters outside the token.
 The start and end of each input source count as non-word sides.
 
 In a UTF-8 lexer, word characters for these assertions come from the
-vendored Unicode 15.1 snapshot. They include alphabetic characters, marks,
+vendored Unicode 17.0 snapshot. They include alphabetic characters, marks,
 decimal digits, connector punctuation, the two join controls, and Latin-1
-numbers. Ruby versions with newer Unicode data can classify newly assigned
-scalars differently. In a binary lexer, word characters are ASCII letters,
+numbers. Ruby versions with a different Unicode snapshot can classify
+newly assigned scalars differently. In a binary lexer, word characters are ASCII letters,
 digits, and underscore. Neither assertion changes the character class
 used by `\w`. Inside a character class, `[\b]` matches backspace.
 

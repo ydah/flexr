@@ -162,6 +162,9 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E027` | An error callback returned an unknown action | Return `:skip`, `:raise`, `:token`, or `:halt` |
 | `FLEXR-E028` | A keyword spelling or declaration is invalid, or the default-channel base rule cannot consume the full spelling | Correct the spelling or widen a default-channel rule declared with the base `emit:` type |
 | `FLEXR-E029` | A pattern operation has an empty language | Review the operands or the terminator |
+| `FLEXR-E036` | `flexr export` cannot represent a rule in the target, or the target would select a different match | Rewrite the rule at the location, using the witness input when one is given |
+| `FLEXR-E037` | The generator cannot load the optional parser gem for a legacy Ruby target | Add `gem "parser", "~> 3.3"` to the generator's Gemfile and run `bundle install` |
+| `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
 
 ### Pattern operations
 
@@ -292,6 +295,7 @@ of the intended byte. See
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
 | `FLEXR-W025` | The parser-state ambiguity check is incomplete | Inspect the reason in the diagnostic |
+| `FLEXR-W026` | An option is removed in v3.0 | Delete the option from the `option` call |
 
 `--warn all` includes `FLEXR-W023` for longest-match backends. Its note
 shows the shortest prefix that visits a nonaccepting cycle after an
@@ -321,6 +325,10 @@ regexp replay.
 `flexr check --target 2.0` includes `FLEXR-I002` with Ruby and artifact
 requirements. See the [v2 migration guide](../migration-v2.md) for the static
 check's limits and opt-in runtime deprecation warnings.
+
+`flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
+runtime ABI requirements, and `FLEXR-W026` at each removed option. See the
+[v3 migration guide](../migration-v3.md).
 
 `check --warn all` also reports `FLEXR-I001` when multiple rules match the same
 input at the same length. This can happen even when both rules are reachable.

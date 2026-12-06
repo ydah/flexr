@@ -4,11 +4,12 @@
 # spec-digest: <normalized>
 # artifact-schema: 2
 # runtime-abi: 2
-# unicode: 15.1.0
+# unicode: 17.0.0
 # backend: table
 # compiled: true
 # eval: false
 # standalone: false
+# capabilities: longest,opaque_actions
 
 require "flexr"
 
@@ -17,7 +18,7 @@ module RubySubset
     KEYWORDS = %w[class def end].freeze
     IDENT = /[A-Za-z_][A-Za-z_0-9]*/
 
-    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 2, compiler_version: "<compiler-version>", runtime_abi_version: 2, unicode_version: "15.1.0"}, rules: [{ index: 0, patterns: [/[ \t\r\n]+/], pattern_conditions: [[0, 0, false, false]], trailing: nil, action: :skip, states: [:initial], bol_only: false, end_anchor: nil }, { index: 1, patterns: ["class", "def", "end"], pattern_conditions: [[1, 0, false, false], [1, 1, false, false], [1, 2, false, false]], trailing: nil, action: proc{ emit :KEYWORD, text.to_sym }, states: [:initial], bol_only: false, end_anchor: nil }, { index: 2, patterns: [/[A-Za-z_][A-Za-z_0-9]*/], pattern_conditions: [[2, 0, false, false]], trailing: nil, action: proc{ emit :IDENT, "#{text}:identifier" }, states: [:initial], bol_only: false, end_anchor: nil }, { index: 3, patterns: [/"(?:\\.|[^"\\])*"/], pattern_conditions: [[3, 0, false, false]], trailing: nil, action: proc do
+    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 2, compiler_version: "<compiler-version>", runtime_abi_version: 2, unicode_version: "17.0.0"}, rules: [{ index: 0, patterns: [/[ \t\r\n]+/], pattern_conditions: [[0, 0, false, false]], trailing: nil, action: :skip, states: [:initial], bol_only: false, end_anchor: nil }, { index: 1, patterns: ["class", "def", "end"], pattern_conditions: [[1, 0, false, false], [1, 1, false, false], [1, 2, false, false]], trailing: nil, action: proc{ emit :KEYWORD, text.to_sym }, states: [:initial], bol_only: false, end_anchor: nil }, { index: 2, patterns: [/[A-Za-z_][A-Za-z_0-9]*/], pattern_conditions: [[2, 0, false, false]], trailing: nil, action: proc{ emit :IDENT, "#{text}:identifier" }, states: [:initial], bol_only: false, end_anchor: nil }, { index: 3, patterns: [/"(?:\\.|[^"\\])*"/], pattern_conditions: [[3, 0, false, false]], trailing: nil, action: proc do
       value = <<~TOKEN
         #{text[1...-1]}
       TOKEN
