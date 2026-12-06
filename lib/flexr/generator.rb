@@ -9,7 +9,11 @@ require_relative "source"
 
 module Flexr
   class Generator
-    attr_reader :diagnostics, :portability
+    attr_reader :portability
+
+    def diagnostics
+      @rule_file ? @diagnostics.map { |item| @rule_file.original_diagnostic(item) } : @diagnostics
+    end
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
     INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
@@ -60,6 +64,8 @@ module Flexr
     end
 
     def generate
+      @rule_file = nil
+      raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
       validate_recognizer_options! if @options[:recognizer]
       return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
@@ -76,7 +82,7 @@ module Flexr
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
       # passthrough writer are relative to this normalized source.
-      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      source = ruby_source
       result = if @eval_mode
         generate_from_runtime(source)
       else
@@ -88,9 +94,17 @@ module Flexr
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
       write_signature(parsed) if @options[:rbs]
       result
+    rescue CompileError => e
+      raise unless @rule_file
+
+      raise @rule_file.original_error(e)
     end
 
     private
+
+    def ruby_source
+      Source.ruby_source(@path) { |file| @rule_file = file }.gsub(/\r\n?/, "\n")
+    end
 
     def ensure_distinct_signature!(grammar)
       return unless (signature = @options[:rbs])
@@ -105,7 +119,7 @@ module Flexr
       ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
     end
 
-    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar racc_grammar rbs].freeze
+    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone isolate_runtime target_ruby profile lrama_grammar racc_grammar rbs].freeze
     private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
 
     def generate_javascript
@@ -116,7 +130,7 @@ module Flexr
 
       require_relative "javascript"
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      source = ruby_source
       parsed = Source::PrismReader.new(source, path: @path).read
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
@@ -138,7 +152,7 @@ module Flexr
     def validate_recognizer_options!
       raise ArgumentError, "--recognizer requires static generation; remove --eval" if @eval_mode
 
-      %i[target target_ruby profile lrama_grammar racc_grammar rbs token_kind accel table_format table_compression].each do |name|
+      %i[target target_ruby isolate_runtime profile lrama_grammar racc_grammar rbs token_kind accel table_format table_compression].each do |name|
         raise ArgumentError, "--recognizer cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
       end
     end
@@ -159,6 +173,10 @@ module Flexr
     end
 
     def generate_static(parsed)
+      if @options[:isolate_runtime]
+        raise ArgumentError, "--isolate-runtime requires --standalone" unless standalone?(parsed)
+        raise ArgumentError, "--rbs cannot describe an isolated runtime" if @options[:rbs]
+      end
       raise ArgumentError, "--profile requires a DFA backend; firstmatch cannot be profiled" if
         @options[:profile] && @options.fetch(:backend, parsed.config[:backend]).to_sym == :firstmatch
       # Profile plans are chosen per lexer state and cannot see the previous token.
@@ -238,6 +256,11 @@ module Flexr
       ]
       header.concat(profile.header_lines) if profile
       prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)
+      if @options[:isolate_runtime]
+        require_relative "source/isolated_runtime"
+        result = Source::IsolatedRuntime.render(result, prefix, parsed.class_name)
+        prefix = nil
+      end
       Source::Passthrough.insert_after_preamble(result, "#{header.join("\n")}\n#{prefix}")
     end
 

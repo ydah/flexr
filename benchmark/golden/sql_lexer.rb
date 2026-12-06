@@ -37,7 +37,7 @@ module SqlExample
         end
       end
       dfa = @__flexr_generated_scan_dfa
-      return Flexr::Runtime::Interpreter.new(self).scan unless @__flexr_generated_scan_fast
+      return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless @__flexr_generated_scan_fast
       position = byte_pos
       return nil unless valid_utf8_at?(position)
       return __flexr_generated_scan_simple(dfa, position) if @__flexr_generated_scan_simple

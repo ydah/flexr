@@ -216,7 +216,7 @@ module Flexr
           end
           mode = input.frozen? ? "frozen" : "mutable"
           stdout, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems", engine,
-                                                "-rdigest", "-e", program, standalone, bytes, generated_class.name,
+                                                "-rdigest", "-e", program, standalone, bytes, @standalone_class_name || generated_class.name,
                                                 input.encoding.name, mode)
           raise "standalone token parity failed for #{source_path}: #{stderr}" unless status.success? && stdout.strip == expected
         end
@@ -243,6 +243,8 @@ module Flexr
       end
 
       def load_runtime(source_path)
+        return load_rule_file(Source.ruby_source(source_path), source_path) if File.extname(source_path) == ".flexr"
+
         before = lexer_classes
         load source_path
         @runtime_class = lexer_classes.difference(before).last
@@ -251,6 +253,8 @@ module Flexr
 
       def load_generated(source_path)
         generated = Flexr::Generator.new(source_path).generate
+        return load_rule_file(generated, source_path) if File.extname(source_path) == ".flexr"
+
         remove_constant(@runtime_class.name) if @runtime_class
         before = lexer_classes
         Tempfile.create(["flexr-benchmark-", ".rb"]) do |file|
@@ -259,6 +263,15 @@ module Flexr
           load file.path
         end
         (lexer_classes - before).last || raise(ArgumentError, "generated lexer class not found")
+      end
+
+      def load_rule_file(source, path)
+        before = lexer_classes
+        namespace = Module.new
+        namespace.module_eval(source, path, 1)
+        klass = (lexer_classes - before).last || raise(ArgumentError, "no lexer class found in #{path}")
+        @standalone_class_name = klass.name.delete_prefix("#{namespace}::")
+        klass
       end
 
       def lexer_classes

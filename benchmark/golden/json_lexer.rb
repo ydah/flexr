@@ -87,7 +87,7 @@ module JsonExample
         end
       end
       dfa = @__flexr_generated_scan_dfa
-      return Flexr::Runtime::Interpreter.new(self).scan unless @__flexr_generated_scan_layout
+      return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless @__flexr_generated_scan_layout
       position = byte_pos
       return nil unless valid_utf8_at?(position)
       return __flexr_generated_scan_simple(dfa, position) if @__flexr_generated_scan_simple

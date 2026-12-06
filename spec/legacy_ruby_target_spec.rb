@@ -123,6 +123,17 @@ RSpec.describe "legacy Ruby targets" do
     expect(File).not_to exist(output)
   end
 
+  it "removes indentation with a deleted method while preserving surrounding code and heredoc whitespace" do
+    require "prism"
+    require "flexr/source/legacy_ruby"
+    literal = "  VALUE = <<TEXT\n \t \n    def incremental\nTEXT\n"
+    body = "  def self.incremental\n    :ignored\n  end\n"
+    inline = "  def self.shareable!; end # keep this comment\n"
+    input = "class Example\n#{body}#{inline}#{literal}end\n"
+
+    expect(Flexr::Source::LegacyRuby.new("2.5").lower(input)).to eq("class Example\n\n   # keep this comment\n#{literal}end\n")
+  end
+
   it "replays named captures with the legacy MatchData API" do
     spec = <<~RUBY
       class LegacyTargetLexer < Flexr::Lexer

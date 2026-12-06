@@ -145,7 +145,7 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan(parser_context.expected)"
           lines << "#{indent}  end"
         end
-        lines << "#{indent}  return Flexr::Runtime::Interpreter.new(self).scan unless #{scan_cache}"
+        lines << "#{indent}  return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless #{scan_cache}"
         lines << "#{indent}  position = byte_pos"
         lines << "#{indent}  return nil unless valid_utf8_at?(position)"
         if whole_tokens && !profile_whole_tokens

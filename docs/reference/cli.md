@@ -3,7 +3,7 @@
 The executable is `flexr`, with usage:
 
 ```text
-flexr [COMMAND] SPEC.rb [options]
+flexr [COMMAND] SPEC [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr diff --base REF SPEC.rb [--format markdown]
 flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
@@ -13,9 +13,39 @@ flexr export SPEC.rb --to rouge|textmate|monarch [options]
 flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 ```
 
-Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
-`.flexr.rb` file, except for `import`, which accepts flex `.l` and Rexical
-`.rex` input. Use `--from oedipus_lex` for the other `.rex` dialect.
+Without a command, `flexr SPEC` generates Ruby. Pass a `.flexr.rb` Ruby
+DSL file or a `.flexr` rule file. To migrate a flex `.l` or Rexical `.rex`
+file, use `import`. Use `--from oedipus_lex` for the Oedipus Lex dialect.
+
+### Lex-style rule files
+
+In a `.flexr` file, put named patterns and exclusive state declarations
+before the first `%%`, a pattern and a one-line Ruby action on each rule
+line, and the lexer class and its helper methods after the second `%%`.
+For example, save this as `labels.flexr` and run
+`flexr generate labels.flexr -o labels.rb`.
+
+```text
+WORD   [a-zA-Z_][a-zA-Z0-9_]*
+%%
+[ \t\n]+       skip
+{WORD}/":"     emit :LABEL
+{WORD}         emit :NAME
+":"            emit :COLON
+%%
+class LabelLexer < Flexr::Lexer
+end
+```
+
+On `a: b`, the generated lexer emits `LABEL`, `COLON`, and `NAME`.
+The slash tests the following pattern and leaves its input for the next
+rule. Double quotes match literal text. Use `{NAME}` to refer to an
+earlier pattern. Declare an exclusive state with `%x NAME`, switch to it
+in an action with `begin_state :NAME`, and prefix its rules with `<NAME>`.
+Use `<NAME><<EOF>>` for its end-of-input action. Flexr applies its usual
+longest-match policy and breaks ties in rule order. The Ruby footer can
+configure the backend and token type as in a Ruby DSL file. Automatic
+source edits with `flexr fix` are available for the Ruby DSL.
 
 ## Commands
 
@@ -67,6 +97,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
 | `--profile GLOB` | Paths to representative input files. Repeat to include multiple globs. | Static DFA generation |
 | `--standalone` | Flag | Generation |
+| `--isolate-runtime` | Embed the runtime in the lexer’s namespace | Static standalone generation |
 | `--recognizer` | Generate a standalone byte recognizer | Static generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
 | `--eval` | Flag | Generation and check |
@@ -101,7 +132,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 The complete help output is kept as a checked snapshot:
 
 <!-- flexr-help:start -->
-Usage: flexr [COMMAND] SPEC.rb [options]
+Usage: flexr [COMMAND] SPEC [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr diff --base REF SPEC.rb [--format markdown]
        flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
@@ -118,6 +149,7 @@ Options:
       --accel MODE            auto | strscan | regexp | none
       --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
       --standalone
+      --isolate-runtime       Give a standalone lexer its own runtime namespace
       --recognizer            Generate a standalone byte recognizer
       --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
       --eval
@@ -461,6 +493,27 @@ only `--native` in `certify_arguments`. That option always loads
 `flexr/native`, so certificate data cannot select a library or a command. A
 verifier that supports only schemas 1 and 2 rejects the certificate instead of
 skipping the native comparison.
+
+## Load a standalone lexer alongside Flexr
+
+```sh
+flexr generate words.flexr.rb --standalone --isolate-runtime -o words.rb
+```
+
+Use nested Ruby declarations for the lexer. For example, `module App` can
+enclose `class Words < Flexr::Lexer`. The generated file defines
+`App::Words` and its embedded runtime `App::WordsRuntime`. Reserve the
+runtime name for the generated file. Applications can require Flexr and the
+generated file in either order. Applications that only use the generated
+lexer can run without the gem.
+
+Each enclosing module or class must contain only the next declaration.
+Use a separate declaration for each name in the path and reopen enclosing
+classes without specifying a superclass. References to Flexr belong inside
+the lexer class. The option supports
+`--target-ruby` and requires static generation. `--rbs` generates
+signatures for gem-backed superclasses and cannot be combined with this
+option.
 
 ## Generate for Ruby 2.5 or 3.0
 

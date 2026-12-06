@@ -106,9 +106,17 @@ module Flexr
       end
 
       def collect_edits(node)
-        return replace(node.location, "") if node.type == :def_node && REMOVED_METHODS.include?(node.name)
+        return remove_method(node.location) if node.type == :def_node && REMOVED_METHODS.include?(node.name)
 
         node.compact_child_nodes.flat_map { |child| collect_edits(child) } + Array(edits_for(node))
+      end
+
+      def remove_method(location)
+        lines = location.slice_lines.chomp
+        return replace(location, "") unless lines.strip == location.slice
+
+        line_start = location.start_offset - location.start_column
+        [[line_start, line_start + lines.bytesize, ""]]
       end
 
       def unicode_property?(pattern)

@@ -10,7 +10,7 @@ module Flexr
       :span, :action_steps, :after_token, :not_after_token, :rejects, keyword_init: true
     )
       SpecSource = Struct.new(
-        :source, :path, :class_name, :declarations, :rules, :config, :dsl_spans, :first_dsl_offset, :constants,
+        :source, :path, :class_name, :declarations, :rules, :config, :rule_file, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
       :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span, keyword_init: true
     )

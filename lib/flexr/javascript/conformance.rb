@@ -135,10 +135,7 @@ module Flexr
       end
 
       def class_name
-        @class_name ||= begin
-          source = File.binread(@spec).force_encoding(Encoding::UTF_8)
-          Source::PrismReader.new(source, path: @spec).read.class_name
-        end
+        @class_name ||= Source::PrismReader.new(Source.ruby_source(@spec), path: @spec).read.class_name
       end
 
       def mismatch(ruby, js)
