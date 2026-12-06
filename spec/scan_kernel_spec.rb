@@ -383,6 +383,30 @@ RSpec.describe "single scan kernel" do
   end
 
   describe "runtime specialization" do
+    it "runs scanner hooks prepended to the interpreter after compilation" do
+      script = <<~RUBY
+        require "flexr"
+        lexer = Class.new(Flexr::Lexer) { rule(/[a-z]+/, emit: :WORD) }
+        input = "word".freeze
+        expected = [[:WORD, input]]
+        abort "wrong initial tokens" unless lexer.new(input).tokens == expected
+        observed = []
+        hook = Module.new do
+          define_method(:scan_fixed_source) do |machine, position, source|
+            observed << position
+            super(machine, position, source)
+          end
+          private :scan_fixed_source
+        end
+        Flexr::Runtime::Interpreter.prepend(hook)
+        abort "wrong hooked tokens" unless lexer.new(input).tokens == expected
+        abort "scanner hook was bypassed" if observed.empty?
+      RUBY
+      lib = File.expand_path("../lib", __dir__)
+      _, stderr, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+      expect(status).to be_success, stderr
+    end
+
     def interpreter_of(scanner)
       scanner.next_token
       scanner.instance_variable_get(:@interpreter)

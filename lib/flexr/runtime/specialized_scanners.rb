@@ -8,8 +8,12 @@ module Flexr
     # class's machines only. Each lexer class has its own scanner methods,
     # and compile! swaps lazy tables for eager ones, so the class is built
     # again for each compiled specification. Generated lexers, Interpreter
-    # subclasses, and lexers outside the main Ractor use the general methods.
+    # subclasses, prepended scanner hooks, and lexers outside the main Ractor
+    # use the general methods.
     module SpecializedScanners
+      SCANNER_METHODS = %i[scan_fixed_source scan_with_conditions consider_acceptances trailing_length].freeze
+      private_constant :SCANNER_METHODS
+
       module_function
 
       def layouts(compiled)
@@ -33,6 +37,7 @@ module Flexr
       module Construction
         def new(lexer, ...)
           return super unless equal?(Interpreter) && Ractor.main? && !lexer.class.frozen? && !lexer.class.__flexr_generated?
+          return super unless SCANNER_METHODS.all? { |name| instance_method(name).owner.equal?(Interpreter) }
 
           lexer.class.__flexr_interpreter.new(lexer, ...)
         end
