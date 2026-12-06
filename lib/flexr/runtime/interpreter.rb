@@ -50,120 +50,9 @@ module Flexr
 
       private
 
-      def scan_fixed_source(machine, position, source)
-        dfa = machine.dfa
-        accepts = dfa.accepts
-        transitions = dfa.transitions
-        ec = dfa.ec
-        direct = dfa.direct
-        direct_nxt = direct&.fetch(:nxt)
-        direct_classes = direct&.fetch(:classes)
-        lazy = dfa.respond_to?(:backup_memo_states)
-        memo_states = backup_memo_states_for(machine, lazy)
-
-        state = dfa.start
-        cursor = position
-        winner = nil
-
-        while (byte = source.getbyte(cursor))
-          target = if direct_nxt
-            class_id = ec[byte]
-            value = direct_nxt[(state * direct_classes) + class_id]
-            value >= 0 ? value : nil
-          else
-            transitions[state][ec[byte]]
-          end
-          unless target
-            if lazy && target.nil?
-              target = dfa.transition(state, byte)
-              memo_states = backup_memo_states_for(machine, lazy)
-            end
-            break unless target
-          end
-          state = target
-
-          cursor += 1
-          acceptance = accepts[state].first
-          unless acceptance
-            next unless memo_states&.[](state)
-
-            result = @lexer.__flexr_backup_suffix(dfa, memo_states, state, cursor, position)
-            break if result == false
-            next unless result
-
-            state, cursor = result
-            acceptance = accepts[state].first
-          end
-
-          winner = acceptance
-          winner_end = cursor
-        end
-        return unless winner
-
-        best = (@fast_match ||= Match.new)
-        best.rule = @rules.fetch(winner.rule_index)
-        best.start_pos = position
-        best.end_pos = winner_end
-        best.total_end_pos = winner_end
-        best
-      end
-
-      def scan_with_conditions(machine, position, expected, simple: false)
-        buffer = @lexer.buffer
-        dfa = machine.dfa
-        lazy = dfa.respond_to?(:backup_memo_states)
-        push = buffer.push_source
-        state = @lexer.__flexr_dfa_start(dfa, position)
-        memo_states = backup_memo_states_for(machine, lazy)
-        best = nil
-        cursor = position
-        tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-        tags = tracker if tracker&.tracking?
-        best = consider_acceptances(machine, state, cursor, position, buffer, best, expected, tags) if @config.options[:allow_empty_match]
-        acceleration_regions = acceleration_regions_for(machine) if
-          !simple && !expected && !lazy && acceleration_enabled?
-
-        while buffer.ensure_available?(cursor + 1)
-          if acceleration_regions && !memo_states&.[](state) && (region = acceleration_regions[state]) &&
-              !@disabled_auto_acceleration&.key?(region)
-            acceptance = dfa.accepts[state].first
-            token_rule = acceptance&.rule_index
-            accelerated_end = accelerate(
-              region, buffer, cursor, token_rule: token_rule, token_start: position
-            )
-            if accelerated_end && accelerated_end > cursor
-              tags&.advance_region(buffer, cursor, accelerated_end)
-              cursor = accelerated_end
-              best = consider_acceptances(machine, state, cursor, position, buffer, best, nil, tags)
-              next
-            end
-          end
-
-          byte = buffer.getbyte(cursor)
-          @lexer.consume_step!
-          state = transition(dfa, state, byte)
-          break unless state
-          memo_states = backup_memo_states_for(machine, lazy) if lazy
-
-          tags&.advance(byte, cursor)
-          cursor += 1
-          acceptance = dfa.accepts[state].first
-          ensure_token_size!(cursor, position, rule: acceptance&.rule_index)
-          if !acceptance && memo_states&.[](state)
-            result = @lexer.__flexr_backup_suffix(dfa, memo_states, state, cursor, position)
-            break if result == false
-
-            state, cursor = result if result
-          end
-          best = consider_acceptances(machine, state, cursor, position, buffer, best, expected, tags,
-                                      check_boundary: !simple)
-          next unless push && cursor == buffer.bytesize
-          break if dfa.transitions.fetch(state).none?
-
-          limit_push_refill(push, machine, cursor, best.end_pos) if simple && best
-        end
-        tracker ? tracker.finish(best, buffer) : best
-      end
+      # Defines scan_fixed_source, scan_with_conditions, consider_acceptances, and trailing_length.
+      # Standalone lexers embed the generated methods instead of the kernel.
+      ScanKernel.define(self, :interpreter) if defined?(ScanKernel)
 
       def limit_push_refill(push, machine, cursor, accepted)
         bound = machine.push_backup_bytes
@@ -201,27 +90,6 @@ module Flexr
         @fast_path
       end
 
-      def trailing_length(rule, buffer, position)
-        return 0 unless rule.trailing
-
-        dfa = rule.trailing_dfa || trailing_dfa(rule.trailing)
-        state = @lexer.__flexr_dfa_start(dfa, position)
-        cursor = position
-        longest = 0 if trailing_accept?(dfa, state, buffer, cursor, position, rule)
-        while buffer.ensure_available?(cursor + 1)
-          state = dfa.transition(state, buffer.getbyte(cursor))
-          break unless state
-
-          cursor += 1
-          @lexer.consume_step!
-          size = cursor - position
-          @lexer.ensure_lookahead_size!(size, rule: rule)
-          longest = size if trailing_accept?(dfa, state, buffer, cursor, position, rule)
-          break if buffer.push_source && cursor == buffer.bytesize && dfa.transitions.fetch(state).none?
-        end
-        longest
-      end
-
       def trailing_accept?(dfa, state, buffer, ending, starting, rule)
         acceptance = dfa.accepts[state].first
         return false unless acceptance
@@ -236,36 +104,6 @@ module Flexr
         @trailing_dfas[pattern] ||= Flexr.compile_pattern(
           pattern, encoding: @config.encoding, options: { unicode: @config.options[:unicode] == true }
         )
-      end
-
-      def consider_acceptances(machine, state, cursor, position, buffer, best, expected = nil, tags = nil, check_boundary: true)
-        machine.dfa.accepts[state].each do |acceptance|
-          candidate = @rules.fetch(acceptance.rule_index)
-          next if acceptance.bol_only && !@lexer.beginning_of_line?
-          next if check_boundary && !@lexer.utf8_boundary?(cursor)
-          next if expected && !expected_rule?(candidate, expected, buffer, position, cursor)
-          next unless acceptance.valid_end_at?(buffer, cursor, @lexer, candidate)
-
-          trailing_size = trailing_length(candidate, buffer, cursor)
-          next if candidate.trailing && trailing_size.nil?
-
-          total_end = cursor + (trailing_size || 0)
-          next if best && total_end < best.total_end_pos
-          if best && total_end == best.total_end_pos
-            next if candidate.loses_priority_tie?(best.rule)
-            next if candidate.capture_patterns && candidate.equal?(best.rule) && cursor == best.end_pos
-          end
-
-          ensure_token_size!(cursor, position, rule: candidate)
-          best = @match ||= Match.new
-          best.rule = candidate
-          best.start_pos = position
-          best.end_pos = cursor
-          best.total_end_pos = total_end
-          best.capture = candidate.capture_patterns&.[](acceptance.pattern_index)
-          tags&.remember(acceptance, cursor)
-        end
-        best
       end
 
       def expected_rule?(rule, expected, buffer, start_pos, end_pos = nil)

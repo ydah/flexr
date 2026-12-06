@@ -5,6 +5,12 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Changed
+
+- Runtime, generated, and standalone lexers now use scan loops generated from one source. This covers push input, incremental relexing, recognizers, shortest-match states, trailing context, named captures, and `firstmatch` rule selection. This change does not alter generated scan code, so existing generated lexers do not need regeneration.
+- Each runtime lexer class generates its own scanner methods for the table layout of its compiled specification the first time it scans. Each generated class appears as `Flexr::Runtime::Interpreter(<lexer>: <layout>)`.
+- Runtime lexers call a block action with no parameters as a method of the lexer, the same way generated lexers do. Each runtime lexer class includes a module with these methods, which appears in `ancestors`. Blocks that take parameters, or that use `return`, `break`, `yield`, `super`, `def`, `__method__`, or `binding`, still run with `instance_exec`. Hooks that wrap `execute` still see every action. A lexer class runs every action with `instance_exec` when the class, an ancestor class, or a module it includes or prepends overrides `instance_exec`, or when it includes a module from outside flexr. A lexer instance does the same when it gains a singleton `instance_exec` or a singleton module. Overrides of `instance_exec` therefore still see every action call.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added

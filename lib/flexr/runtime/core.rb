@@ -424,8 +424,12 @@ module Flexr
       when Array
         emit(rule.action[1], text)
       else
-        instance_exec(&rule.action)
+        __flexr_action(rule)
       end
+    end
+
+    def __flexr_action(rule)
+      instance_exec(&rule.action)
     end
 
     def finalize_more
