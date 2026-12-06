@@ -35,6 +35,7 @@ pages explain how to use those specifications.
 - [Track token locations](how-to/track-token-locations.md)
 - [Integrate with Racc](how-to/integrate-with-racc.md)
 - [Integrate with Lrama](how-to/integrate-with-lrama.md)
+- [Review lexer changes](how-to/review-lexer-changes.md)
 - [Migrate from flex](how-to/migrate-from-flex.md)
 - [Migrate from Rexical](how-to/migrate-from-rexical.md)
 - [Migrate from oedipus_lex](how-to/migrate-from-oedipus-lex.md)
