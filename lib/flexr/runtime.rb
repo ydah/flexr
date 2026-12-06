@@ -56,6 +56,8 @@ module Flexr
     autoload :ParallelPlan, File.expand_path("runtime/parallel_plan", __dir__)
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
+    autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
+    autoload :RelexSequence, File.expand_path("runtime/relex_sequence", __dir__)
 
     private_constant :ErrorContinuation
   end
