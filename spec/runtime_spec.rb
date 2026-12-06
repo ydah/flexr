@@ -55,7 +55,7 @@ RSpec.describe "Flexr runtime" do
     end
 
     expect(lexer_class.new("a#{newly_assigned}").tokens)
-      .to eq([[:OTHER, "a"], [:OTHER, newly_assigned]])
+      .to eq([[:A, "a"], [:OTHER, newly_assigned]])
   end
 
   it "uses the vendored UCD in the firstmatch backend" do
@@ -67,7 +67,7 @@ RSpec.describe "Flexr runtime" do
       rule(/./) { emit :OTHER }
     end
 
-    expect(lexer_class.new(newly_assigned).tokens).to eq([[:OTHER, newly_assigned]])
+    expect(lexer_class.new(newly_assigned).tokens).to eq([[:LETTER, newly_assigned]])
   end
 
   it "reports UTF-8 columns in characters" do

@@ -76,10 +76,13 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 
 | ADR | Summary |
 | --- | --- |
+| [Run portable Playground examples as prebuilt JavaScript modules](20261205_run_portable_playground_examples_in_javascript.md) | A published Playground pairs generated modules with matching tagged example sources. |
+| [Generate a self-contained ECMAScript lexer from portable specs](20261205_generate_ecmascript_lexer_modules.md) | Keep the byte tables and token value semantics in one importable module. |
+| [Require equivalent token streams for portable specifications](20261205_define_portable_specification_subset.md) | Require portable rule effects and exact token values across targets. |
 | [Compile lexer transitions over bytes](20260809_byte_level_dfa.md) | One transition model handles UTF-8 and binary input and allows deterministic recovery from malformed UTF-8. |
 | [Select the longest match at each input position by default](20260809_leftmost_longest.md) | Ranking includes trailing context in the match length, and the scanner consumes only the winning rule body. |
 | [Keep DFA rule selection authoritative during acceleration](20260809_accel_not_scanner.md) | Fast paths may skip transitions when they preserve the DFA's selected rule, byte span, and scanning limits. |
-| [Run lexers with Ruby and its standard library](20260809_what_pure_ruby_means.md) | Prism reads specifications at build time, and standalone output embeds the runtime for deployment. |
+| [Run lexers with Ruby and its standard library](20260809_what_pure_ruby_means.md) | Prism reads specifications at build time, and standalone output embeds the Ruby runtime for deployment. |
 | [Use an internal Ruby DSL for lexer specifications](20260809_spec_is_plain_ruby.md) | Ordinary Ruby class bodies let specifications use constants, helper methods, and existing Ruby tooling. |
 | [Generate from static source unless the caller requests evaluation](20260809_static_analysis_by_default.md) | Generation avoids executing source by default and offers `--eval` for trusted specifications with dynamic declarations. |
 | [Use vendored Unicode data as the compatibility contract](20260810_vendored_unicode_contract.md) | A shared snapshot keeps Unicode properties and case folding consistent across host Ruby versions. |
@@ -111,9 +114,16 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Compare selected rule effects and body lengths when diffing lexer specifications](20261124_compare_selected_lexer_rules.md) | Each lexical state reports its shortest difference or whether equivalence could be proved. |
 | [Rank shortest matches by rule body length in opted-in lexical states](20261124_select_shortest_eligible_body_by_state.md) | Trailing context determines eligibility. Body length, priority, and declaration order select the rule. |
 | [Use generated terminal sets for numeric LR state requests](20261124_compile_parser_state_terminal_sets.md) | Lrama states with the same terminals share a set, and the generated lexer selects it by state number. |
+| [Read Racc parser states with the Ruby parse loop](20261205_compute_racc_parser_state_terminal_sets.md) | Racc terminal sets follow the same default-reduction rule. Parsers that include the integration read `@racc_state` from the Ruby loop. |
 | [Construct uncached runtime DFA transitions as input reaches them](20261123_on_demand_runtime_dfa.md) | Uncached table and direct scanners reuse transitions discovered during scanning. Inspection and caching use complete tables. |
 | [Take a frozen snapshot of each mutable String input by default](20261123_snapshot_string_inputs.md) | A stable input lets scanners reuse work by byte position. Callers can opt out when they need live edits. |
 | [Run ordinary longest-match scanning in linear time](20261123_linear_longest_match.md) | Cache failed DFA continuations at byte offsets so later tokens avoid rescanning the same suffix. |
 | [Reuse tokens only when an edit leaves their inputs and lexer state equivalent](20261124_reuse_lexing_across_input_edits.md) | An edit invalidates earlier tokens that inspected its bytes or the old EOF. Reuse the suffix after the lexer state and left context agree. |
 | [Verify speculative lexer joins against the uninterrupted input](20261124_verify_parallel_lexer_joins.md) | Workers see the same source. The coordinator adopts tokens after boundary agreement or repairs the gap from the last confirmed boundary. |
+| [Require the parser gem only when generating for legacy Ruby](20261205_make_legacy_ruby_parser_optional.md) | Ruby 2.5 and 3.0 artifacts are checked on the generator host. |
+| [Expose token kinds and byte ranges through a token tape](20261205_expose_columnar_token_tape.md) | A tape retains source snapshots and preserves existing token values. |
+| [Select verified regexp scanning from a generation profile](20261205_select_verified_regexp_offload_from_profiles.md) | The DFA determines eligible regions and fallback behavior. |
+| [Keep native DFA scanning opt-in](20261205_optional_native_dfa_scanning.md) | A separate CRuby extension can use the same DFA without adding a dependency to the standard Flexr gem. |
+| [Export only what the target engine's model can be shown to tokenize the same way](20261205_verify_exports_against_target_semantics.md) | Exporters prove ordered rule selection, then check line-by-line tokenization and, for Monarch, ECMAScript regexps. |
+| [Expand backreferences to bounded captures into alternatives](20261205_expand_finite_backreferences.md) | Each capture can match 16 strings of up to 64 bytes by default, with an adjustable count. Its references use local case flags, and the combined expansion stays at most 256 alternatives. |
 | [Lower a final lazy repeat before terminators of one length to the first terminator](20261205_lower_lazy_quantifiers_before_fixed_length_terminators.md) | `P X*? T` compiles to the shortest `X* T`, which ends where Ruby ends. Other lazy forms report `FLEXR-E014`. |

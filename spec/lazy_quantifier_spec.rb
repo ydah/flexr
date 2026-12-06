@@ -175,7 +175,7 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
 
   it "rejects other shapes with a rewrite that keeps Ruby's lazy end" do
     [/x.*?(?:end|n)/, /".*?"\d+/, /^".*?"/, /".*?"$/, /[ab]x.*?y/, /(?:a|b).*?c/, /a.*?b.*?c/, /\X*?a/,
-     /".*?(?:"|)/, /x.+?/, /(?<open>")x*?"/, "a*?*", /(?:".*?")+/].each do |pattern|
+     /".*?(?:"|)/, /x.+?/, /(?<open>")x*?"/, "a*?*", /(?:".*?")+/, /(a)(?:\1)+?b/].each do |pattern|
       source = pattern.is_a?(Regexp) ? pattern.source : pattern
       expect { Flexr::Regexp::Parser.new(source).parse }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")

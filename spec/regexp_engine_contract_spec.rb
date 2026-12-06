@@ -55,7 +55,7 @@ RSpec.describe "regexp engine contracts" do
   end
 
   it "rejects unknown and unsupported escapes instead of treating them as literals" do
-    %w[\\q \\g<name> \\cA \\M-a].each do |source|
+    %w[\\q \\g<name> \\c?].each do |source|
       expect { Flexr::Regexp::Parser.new(source).parse }
         .to raise_error(Flexr::UnsupportedRegexpError) do |error|
           expect(error.diagnostic.code).to eq("FLEXR-E014")
@@ -205,8 +205,14 @@ RSpec.describe "regexp engine contracts" do
     expect(lexer.new('"a""b"').tokens).to eq([[:STRING, '"a"'], [:STRING, '"b"']])
   end
 
-  it "shows a finite-choice rewrite for both backreference notations" do
+  it "expands finite captures and shows a finite-choice rewrite for both backreference notations" do
     [/(a|b)\1/, /(a|b)\k<1>/].each do |pattern|
+      dfa = Flexr.compile_pattern(pattern)
+      ["", "a", "b", "aa", "bb", "ab", "ba", "aaa", "aabb"].each do |input|
+        expect(dfa.accept?(input)).to eq(/\A(?:aa|bb)\z/.match?(input))
+      end
+    end
+    [/(a|b)+\1/, /(a|b)+\k<1>/].each do |pattern|
       expect { Flexr.parse_pattern(pattern) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")
         expect(error.diagnostic.help).to include('rule(/(a|b)\1/)', 'rule(/(?:aa|bb)/)',
@@ -225,14 +231,15 @@ RSpec.describe "regexp engine contracts" do
     expect(lexer.new("aabbab").tokens).to eq([[:PAIR, "aa"], [:PAIR, "bb"], [:OTHER, "a"], [:OTHER, "b"]])
   end
 
-  it "treats both named group notations as transparent for the DFA without allowing backreferences" do
+  it "treats both named group notations as transparent for the DFA without allowing unbounded backreferences" do
     [/(?<word>ab)/, /(?'word'ab)/].each do |pattern|
       dfa = Flexr.compile_pattern(pattern)
       expect(dfa.accept?("ab")).to be true
       expect(dfa.accept?("abb")).to be false
     end
 
-    expect { Flexr.parse_pattern(/(?<word>a)\k<word>/) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
+    expect(Flexr.compile_pattern(/(?<word>a)\k<word>/).accept?("aa")).to be true
+    expect { Flexr.parse_pattern(/(?<word>a+)\k<word>/) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
       expect(error.diagnostic.code).to eq("FLEXR-E014")
       expect(error.diagnostic.message).to include("backreferences")
       expect(error.diagnostic.help).to include("split the rule", "compare matched text")
@@ -376,11 +383,13 @@ RSpec.describe "regexp engine contracts" do
 
   it "distinguishes numbered references from octal escapes using preceding captures" do
     captures = "(a)" * 10
-    reference = Regexp.new("#{captures}\\10")
-    expect { Flexr.compile_pattern(reference) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
-      expect(error.diagnostic.code).to eq("FLEXR-E014")
-      expect(error.diagnostic.help).to include("capture limited")
-    end
+    reference = Flexr.compile_pattern(Regexp.new("#{captures}\\10"))
+    expect([reference.accept?("a" * 11), reference.accept?("#{'a' * 10}\b")]).to eq([true, false])
+    expect { Flexr.compile_pattern(Regexp.new("#{'(a+)' * 10}\\10")) }
+      .to raise_error(Flexr::UnsupportedRegexpError) do |error|
+        expect(error.diagnostic.code).to eq("FLEXR-E014")
+        expect(error.diagnostic.help).to include("capture limited")
+      end
     expect(Flexr.compile_pattern(Regexp.new("\\10#{captures}")).accept?("\b#{'a' * 10}")).to be(true)
     expect(Flexr.compile_pattern(Regexp.new("#{captures}\\010")).accept?("#{'a' * 10}\b")).to be(true)
 
@@ -433,11 +442,10 @@ RSpec.describe "regexp engine contracts" do
   end
 
   it "uses the vendored Unicode version in the DFA rather than the host regexp" do
-    unassigned_in_snapshot = [0x18db8].pack("U")
     dfa = Flexr.compile_pattern(/\p{Cn}/)
 
-    expect(Flexr::Unicode::Property.ranges("Cn").any? { |lo, hi| 0x18db8.between?(lo, hi) }).to be(true)
-    expect(dfa.accept?(unassigned_in_snapshot)).to be(true)
+    expect(dfa.accept?("\u{0378}")).to be(true)
+    expect(dfa.accept?("\u{18DB8}")).to be(false)
   end
 
   it "constructs a shortest exact first-match counterexample from two DFAs" do

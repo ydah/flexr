@@ -57,7 +57,7 @@ module RegexpParserParity
   def self.compare(input, options)
     expected = reference(input, options)
     actual = begin
-      Scanner.scan(input, options)
+      Scanner.scan(input, options, property_aliases: property_aliases)
     rescue Unsupported => e
       e
     end
@@ -73,6 +73,21 @@ module RegexpParserParity
     return [:exact] if index.nil?
 
     [:token_mismatch, "first differing token", { index: index, upstream: expected[index], flexr: actual[index] }]
+  end
+
+  def self.property_aliases
+    @property_aliases ||= begin
+      gem_path = Gem.loaded_specs.fetch("regexp_parser").full_gem_path
+      directory = File.join(gem_path, "lib/regexp_parser/scanner/properties")
+      %w[long short].each_with_object({}) do |kind, aliases|
+        File.foreach(File.join(directory, "#{kind}.csv"), chomp: true) do |line|
+          next if line.start_with?("#")
+
+          name, token = line.split(",", 2)
+          aliases[name] = token.to_sym
+        end
+      end.freeze
+    end
   end
 
   def self.reference(input, options)

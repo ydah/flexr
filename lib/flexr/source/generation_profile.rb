@@ -165,20 +165,27 @@ module Flexr
           next if dfa.context_dependent_end? || rules.any?(&:trailing) || rules.any?(&:capture_patterns)
           next if rules.any? { |rule| rule.pattern_conditions.any? { |condition| !condition || condition.bol_only || condition.end_anchor } }
 
-          select_whole_tokens(name, dfa, rules)
+          select_whole_tokens(name, dfa, rules, encoding)
           select_loops(name, machine, encoding)
         end
       end
 
-      def select_whole_tokens(name, dfa, rules)
+      def select_whole_tokens(name, dfa, rules, encoding)
         plans = Automaton::Accel.whole_token_plans(dfa, rules)
-        return unless plans
-
+        can_verify = encoding == Encoding::UTF_8 && rules.none? { |rule| rule.patterns.any?(Pattern) }
+        verified = nil
         selected = @first_bytes[name].sort.filter_map do |byte, stats|
-          plan = plans[byte]
-          next unless plan && stats.matches >= MIN_SAMPLES && stats.bytes >= stats.matches * MIN_RUN_BYTES
+          next unless stats.matches >= MIN_SAMPLES && stats.bytes >= stats.matches * MIN_RUN_BYTES
 
-          [byte, plan]
+          plan = plans&.[](byte)
+          if !plan && can_verify
+            verified ||= begin
+              require_relative "verified_offload"
+              VerifiedOffload.new(dfa)
+            end
+            plan = verified.plan(byte)
+          end
+          [byte, plan] if plan
         end.to_h
         @whole_tokens[name] = selected unless selected.empty?
       end

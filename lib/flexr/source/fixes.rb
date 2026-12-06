@@ -25,7 +25,7 @@ module Flexr
         spans = compiled.diagnostics.filter_map { |item| item.location if item.code == "FLEXR-W013" } - captured
         rule_calls(parsed, spans).flat_map do |node|
           node.arguments.arguments.grep(::Prism::RegularExpressionNode).flat_map do |argument|
-            capture_literal_edits(argument, parsed.config.fetch(:encoding))
+            capture_literal_edits(argument, parsed.config.fetch(:encoding), parsed.config.dig(:options, :max_backreference_expansion))
           end
         end
       end
@@ -109,13 +109,14 @@ module Flexr
         end
       end
 
-      def capture_literal_edits(node, encoding)
+      def capture_literal_edits(node, encoding, backreference_limit)
         literal = node.content_loc
         source = literal.slice
         return [] unless source == node.unescaped
 
         offsets = []
-        Regexp::Parser.new(source, options: node.options, encoding: encoding, capture_offsets: offsets).parse
+        Regexp::Parser.new(source, options: node.options, encoding: encoding, capture_offsets: offsets,
+                                   max_backreference_expansion: backreference_limit).parse
         offsets.map do |offset|
           position = literal.start_offset + offset + 1
           Edit.new("FLEXR-W013", position...position, "?:")

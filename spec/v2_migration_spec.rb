@@ -26,7 +26,7 @@ RSpec.describe "v2 migration checks" do
   end
 
   it "limits target selection to static check and rejects unknown targets" do
-    [["stats", "fixture.rb", "--target", "2.0"], ["check", "fixture.rb", "--target", "3.0"],
+    [["stats", "fixture.rb", "--target", "2.0"], ["check", "fixture.rb", "--target", "4.0"],
      ["check", "fixture.rb", "--target", "2.0", "--eval"]].each do |arguments|
       expect(Flexr::CLI.run(arguments, out: StringIO.new, err: StringIO.new)).to eq(2)
     end

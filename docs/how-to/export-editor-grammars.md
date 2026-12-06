@@ -1,0 +1,169 @@
+# Export editor grammars
+
+Export a Flexr specification as a TextMate grammar for editors such as VS Code,
+or as a Monarch tokenizer for the Monaco editor. The exporter checks that the
+editor engine selects the same rules and match lengths as Flexr. If selection differs, it stops
+with a witness input.
+
+## Export a TextMate grammar
+
+Copy [`examples/graphql/lexer.flexr.rb`](../../examples/graphql/lexer.flexr.rb)
+to `graphql.flexr.rb`. Map token kinds to TextMate scopes in `scopes.json`:
+
+```json
+{
+  "tokens": {
+    "NAME": "variable.other.graphql",
+    "STRING": "string.quoted.double.graphql",
+    "NUMBER": "constant.numeric.graphql",
+    "DOLLAR": "punctuation.definition.variable.graphql",
+    "AT": "punctuation.definition.directive.graphql"
+  }
+}
+```
+
+```sh
+flexr export graphql.flexr.rb --to textmate --token-map scopes.json -o graphql.tmLanguage.json
+```
+
+The command exits with status 0. The grammar's `scopeName` is
+`source.graphql_example.lexer`, derived from the class path
+`GraphqlExample::Lexer`. Unmapped kinds and skipped text get no token scope.
+
+## Tokenize with the VS Code engine
+
+VS Code tokenizes TextMate grammars with `vscode-textmate` and
+`vscode-oniguruma`. Install them in the same directory:
+
+```sh
+npm install vscode-textmate@9.3.2 vscode-oniguruma@1.7.0
+```
+
+Save this script as `tokenize.cjs`:
+
+```js
+const fs = require("fs");
+const oniguruma = require("vscode-oniguruma");
+const textmate = require("vscode-textmate");
+
+const [grammarPath, inputPath] = process.argv.slice(2);
+const grammarJson = JSON.parse(fs.readFileSync(grammarPath, "utf8"));
+
+(async () => {
+  const wasm = fs.readFileSync(require.resolve("vscode-oniguruma/release/onig.wasm"));
+  await oniguruma.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
+  const registry = new textmate.Registry({
+    onigLib: Promise.resolve({
+      createOnigScanner: (patterns) => new oniguruma.OnigScanner(patterns),
+      createOnigString: (text) => new oniguruma.OnigString(text),
+    }),
+    loadGrammar: async () => grammarJson,
+  });
+  const grammar = await registry.loadGrammar(grammarJson.scopeName);
+  let stack = textmate.INITIAL;
+  fs.readFileSync(inputPath, "utf8").split("\n").forEach((line, row) => {
+    const result = grammar.tokenizeLine(line, stack);
+    stack = result.ruleStack;
+    for (const token of result.tokens) {
+      if (token.scopes.length > 1) {
+        console.log(`${row}:${token.startIndex} ${line.slice(token.startIndex, token.endIndex)} ${token.scopes.at(-1)}`);
+      }
+    }
+  });
+})();
+```
+
+Create `query.graphql`:
+
+```graphql
+query ($id: ID!) {
+  user(id: $id, name: "Ada") @cached { name }
+}
+```
+
+```sh
+node tokenize.cjs graphql.tmLanguage.json query.graphql
+```
+
+```text
+0:0 query variable.other.graphql
+0:7 $ punctuation.definition.variable.graphql
+0:8 id variable.other.graphql
+0:12 ID variable.other.graphql
+1:2 user variable.other.graphql
+1:7 id variable.other.graphql
+1:11 $ punctuation.definition.variable.graphql
+1:12 id variable.other.graphql
+1:16 name variable.other.graphql
+1:22 "Ada" string.quoted.double.graphql
+1:29 @ punctuation.definition.directive.graphql
+1:30 cached variable.other.graphql
+1:39 name variable.other.graphql
+```
+
+Flexr selects the same text ranges for these mapped kinds. To use the grammar in
+VS Code, add it to an extension's `contributes.grammars` with its
+`scopeName`.
+
+## Export a Monarch tokenizer
+
+Monarch token names are free-form strings. Map them in
+`monarch-tokens.json`:
+
+```json
+{
+  "tokens": {
+    "NAME": "identifier",
+    "STRING": "string",
+    "NUMBER": "number",
+    "DOLLAR": "variable",
+    "AT": "annotation"
+  }
+}
+```
+
+```sh
+flexr export graphql.flexr.rb --to monarch --token-map monarch-tokens.json -o graphql.monarch.json
+```
+
+The JSON sets `"unicode": true`, `"includeLF": true`, and `"start": "root"`.
+Before writing it, the exporter runs every exported regexp in Node.js and in
+Onigmo on inputs generated from the rules. Node.js must be on `PATH`, or set
+`FLEXR_NODE` to its executable. In the page that hosts Monaco, register a
+language and pass the parsed JSON object as its tokenizer:
+
+```js
+monaco.languages.register({ id: "graphql" });
+monaco.languages.setMonarchTokensProvider("graphql", tokenizer);
+```
+
+Here `tokenizer` is the parsed contents of `graphql.monarch.json`. Monaco then
+assigns `identifier`, `string`, `number`, `variable`, and `annotation` to the
+same text ranges as the TextMate scopes above.
+
+## When the export stops
+
+Editors try a state's patterns in order and take the first one that matches.
+Flexr takes the longest match. The exporter reports an input where the two
+choices differ. The TOML example lists `true|false` before its name rule. Copy
+[`examples/toml/lexer.flexr.rb`](../../examples/toml/lexer.flexr.rb) to
+`toml.flexr.rb` and export it:
+
+```sh
+flexr export toml.flexr.rb --to textmate --token-map scopes.json -o toml.tmLanguage.json
+```
+
+```text
+error[FLEXR-E036]: TextMate rule selection differs in state :initial for "true-" at byte 0
+  --> toml.flexr.rb:14:5
+   |
+14 |     rule(/[A-Za-z_][A-Za-z_0-9-]*/, emit: :NAME)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+Flexr reads `true-` as one `NAME`, but an editor would stop after `true`. The
+command exits with status 1 and writes no file. The exporter also stops for
+rules that need context an editor does not track, such as keyword tables and
+lookahead, and for most rules that can match across a line feed. See
+[Export an editor grammar](../reference/cli.md#export-an-editor-grammar)
+for the complete rules.

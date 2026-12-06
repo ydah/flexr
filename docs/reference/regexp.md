@@ -8,19 +8,20 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Literals, concatenation, alternation | Supported | |
 | Unnamed groups and `(?:...)` | Supported | Captures are treated as non-capturing and warn |
 | Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
-| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot |
+| Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot, including `XID_Start` and `XID_Continue` |
 | `*`, `+`, `?` | Supported | Greedy forms only |
-| `{n}`, `{n,m}`, `{n,}` | Supported | Explicit bounds may not exceed 1000 |
+| `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
 | `$`, `\z`, `\Z` | Supported | See [end anchors](#end-anchors) |
 | `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them |
 | `\d`, `\w`, `\s` | Supported | Unicode-aware with `option :unicode` in UTF-8 |
 | `\h`, `\H` | Supported | Hexadecimal digits and their complement |
 | Octal escapes such as `\011` | Supported | Match bytes in binary mode and complete encoded characters in UTF-8 |
+| Control and meta escapes such as `\cA`, `\C-a`, and `\M-a` | Supported | See [control and meta escapes](#control-and-meta-escapes); `Regexp.new('\c?')` is unsupported |
 | `\R` | Supported | Recognizes CRLF as one atomic line break |
 | Positive `(?=...)` and negative `(?!...)` lookahead | Supported | See [lookahead](#lookahead) |
 | Positive `(?<=...)` and negative `(?<!...)` lookbehind | Supported | See [lookbehind](#lookbehind) |
-| Backreferences | Unsupported | Enumerate finite repeated strings, or use states and action checks |
+| Backreferences `\1`, `\k<1>`, `\k<-1>`, `\k<name>` | Partial | Captures that match once from at most 16 strings of up to 64 bytes each by default. See [backreferences](#backreferences) |
 | `\b`, `\B` | Supported | See [word boundaries](#word-boundaries) |
 | `\G` | Unsupported | At the start of a rule, omit it: rules already match at the current lexer position |
 | `\K` | Unsupported | Use the prefix/suffix state example in `FLEXR-E014` where applicable to preserve token text and location |
@@ -37,10 +38,16 @@ Malformed syntax produces `FLEXR-E001`. Unsupported constructs produce
 `FLEXR-E014`; the diagnostic help normally names the supported replacement.
 Several `FLEXR-E014` diagnostics include concrete
 [rule rewrite examples](diagnostics.md#regexp-rewrite-help).
-Unknown alphabetic escapes are rejected rather than silently treated as
-literals; escaped regexp punctuation remains supported.
+Unknown alphabetic escapes produce a diagnostic. A backslash before ASCII
+punctuation matches that punctuation.
 Empty matches are rejected with `FLEXR-E005` unless `option :allow_empty_match`
 is explicitly enabled, in which case flexr advances to guarantee progress.
+
+## Word character classes
+
+In UTF-8, `\p{Word}` and `[[:word:]]` match Alphabetic, Mark, Decimal_Number,
+Connector_Punctuation, and Join_Control characters from the vendored UCD.
+In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
 
 ## Lazy quantifiers
 
@@ -124,6 +131,7 @@ for the proof and verification.
 Repetition remains a symbolic AST node until NFA construction, avoiding large
 intermediate trees. In `{n,m}`, `m` must be at least `n`; explicit bounds may
 not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
+`{,m}` is equivalent to `{0,m}`. Braces outside a valid interval match literally.
 
 ## Octal byte escapes
 
@@ -131,12 +139,76 @@ not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
 octal digits. Begin with `\0` for an unambiguous escape outside a character
 class when the value fits in that form. Ruby interprets decimal forms such as
 `\1` and `\10` as backreferences when they refer to captures, and flexr
-reports `FLEXR-E014` for those references.
+reads them as [backreferences](#backreferences) too.
 
 In UTF-8, consecutive escaped bytes can form a multibyte character. For
 example, `\303\251` and `\303\xA9` both match `é`. In binary mode, `\377`
 matches the byte `0xff`.
 [Ruby's regexp escape syntax](https://docs.ruby-lang.org/ja/4.0/doc/spec=2fregexp.html)
+
+## Control and meta escapes
+
+Ruby rewrites these escapes in regexp literals, so `/\cA/` reaches flexr as
+`\x01` and `/\c?/` as `\x7F`. A source passed to `Regexp.new` keeps the escape,
+and flexr reads it as Ruby's regexp preprocessor does.
+
+`\cX` and `\C-X` keep the low five bits of `X`. `\M-X` sets the high bit, and
+it can be combined with one control escape, as in `\M-\C-a` for `0x81`. The
+escaped character is read before `/x` spacing and comments, and can be a simple
+escape such as `\\` or `\n`. `Regexp.new('\c\\\\')` matches `0x1c`. These escapes
+work inside character classes and as range endpoints.
+
+In binary mode, a meta escape matches one byte. In UTF-8, it must combine with
+neighboring escaped bytes into one character. For example, `\M-C\M-)` and
+`\xC3\M-)` match `é`, and `\M-a` alone is malformed. Malformed escapes produce
+`FLEXR-E001` with Ruby's reason, such as `too short control escape`.
+
+Ruby reads a regexp without a fixed encoding again after it matches a non-ASCII
+subject. Later US-ASCII subjects see a different meaning for a control escape
+of `?` or of a hexadecimal or octal escape. A fresh `Regexp.new('\c?')` matches
+`0x1f`, and the recompiled regexp matches `0x7f`. flexr reports `FLEXR-E014` for
+these escapes. Write the intended byte instead, such as `\x7F` for the meaning
+of the regexp literal `/\c?/`. A regexp with a fixed encoding, such as
+`Regexp.new('é|\c?')`, keeps the preprocessed byte `0x1f`.
+
+## Backreferences
+
+flexr rewrites a backreference as an alternation over the captured strings.
+`/(a|b)\1/` becomes `/(?:aa|bb)/`, and `/(a|ab)\1/` accepts `aa` and `abab`.
+The rewrite applies when each referenced capture meets these conditions:
+
+- It matches exactly once before every reference to it. It cannot be inside a
+  repetition, an alternative, or a lookaround, and it must close before the
+  reference.
+- It matches one of at most 16 distinct strings, and each string is at most
+  64 bytes. Strings that differ only in case count separately, so
+  `(?i:(abcd))` has 16 strings. Set
+  [`option max_backreference_expansion:`](dsl.md#optionvalues-max_backreference_expansion-nil)
+  to an Integer from 1 to 256 to change the count. The byte limit is fixed.
+- Its contents can use literals, character classes without properties or
+  negation, alternatives, and bounded repetition. Anchors, lookaround,
+  unbounded repetition, other references, and references to captures inside
+  other referenced captures are rejected.
+- Together, all referenced captures produce at most 256 alternatives, the
+  product of their string counts. The option does not raise this limit.
+
+The references themselves can appear anywhere after their capture, including
+inside repetition and lookaround. `\k<name>` must name exactly one group, and
+numbered references cannot be used once the pattern has named groups.
+
+Case-insensitive matching applies separately to the capture and to each
+reference, as in Ruby. `/(?i:(a))\1/` accepts `aa` and `AA`, while
+`/(a)(?i:\1)/` accepts `aa` and `aA`. Both sites can use different flags, as in
+`/(?i:(a))(?-i:\1)/`. In UTF-8, a case-insensitive reference requires an ASCII
+capture. Named groups keep their name and matched text in `captures`, so
+`/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/` reports the opening quote as `q`.
+
+A backreference that misses one of these limits reports `FLEXR-E014`. The
+diagnostic note names the limit that was reached, and the help shows a
+hand-written rewrite. Enumeration stops when it reaches a limit or a fixed work
+budget, before it builds the rejected set of strings. When a rule has numbered
+references, `flexr fix` leaves its unnamed groups in place because removing one
+would renumber them.
 
 ## Line breaks
 
@@ -149,14 +221,14 @@ See [Ruby's line break syntax](https://docs.ruby-lang.org/en/4.0/Regexp.html#cla
 ## Grapheme clusters
 
 `\X` matches one extended grapheme cluster starting at its current position.
-The boundary rules use the vendored Unicode 15.1 data across all backends.
+The boundary rules use the vendored Unicode 17.0 data across all backends.
 For example, `/\X/` consumes a base letter and its combining accents together,
 and `/.\X/` can consume the base letter first and match the remaining accent
 as a cluster starting at the next position. A later part of the pattern
 cannot take characters back from the cluster.
 
 In binary input, `\X` consumes CRLF together and every other byte individually.
-[Unicode Standard Annex #29, revision 43](https://www.unicode.org/reports/tr29/tr29-43.html#Grapheme_Cluster_Boundary_Rules)
+[Unicode Standard Annex #29, revision 47](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules)
 
 ## Start anchors
 
@@ -249,10 +321,10 @@ assertions consume no input and can inspect characters outside the token.
 The start and end of each input source count as non-word sides.
 
 In a UTF-8 lexer, word characters for these assertions come from the
-vendored Unicode 15.1 snapshot. They include alphabetic characters, marks,
+vendored Unicode 17.0 snapshot. They include alphabetic characters, marks,
 decimal digits, connector punctuation, the two join controls, and Latin-1
-numbers. Ruby versions with newer Unicode data can classify newly assigned
-scalars differently. In a binary lexer, word characters are ASCII letters,
+numbers. Ruby versions with a different Unicode snapshot can classify
+newly assigned scalars differently. In a binary lexer, word characters are ASCII letters,
 digits, and underscore. Neither assertion changes the character class
 used by `\w`. Inside a character class, `[\b]` matches backspace.
 
@@ -324,6 +396,7 @@ describe the original body. Groups in pattern algebra and trailing context
 affect matching and produce no entries in `captures`.
 
 Unnamed groups are treated as grouping syntax and produce `FLEXR-W013`.
-Backreferences and calls to capture groups still report `FLEXR-E014`.
+A [supported backreference](#backreferences) to a named group keeps the group
+in `captures`. Calls to capture groups still report `FLEXR-E014`.
 See [tagged DFA programs](../implementations/20261124_tagged_capture_programs.md)
 for the extraction strategy.

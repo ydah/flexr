@@ -73,9 +73,26 @@ module Flexr
     def backend: (:table | :direct | :auto | :firstmatch | String) -> void
     def token_kind: (:array | :struct | :yield | String) -> void
     def encoding: (Encoding | String) -> void
-    def option: (*(Symbol | String)) -> void
+    def option: (*(Symbol | String), ?max_backreference_expansion: Integer?) -> void
     def accel: (:auto | :strscan | :regexp | :none | String) -> void
     def recognizer: (?state: Symbol) -> Recognizer
+  end
+
+  class TokenTape
+    attr_reader token_types: Array[untyped]
+
+    def size: () -> Integer
+    def type: (Integer) -> untyped
+    def type_id: (Integer) -> Integer
+    def byte_begin: (Integer) -> Integer
+    def byte_end: (Integer) -> Integer
+    def text: (Integer) -> String
+    def value: (Integer) -> untyped
+    def location: (Integer) -> Runtime::Location
+    def channel: (Integer) -> Symbol
+    def each: () -> Enumerator[[Integer, Integer, Integer], self]
+            | () { (Integer, Integer, Integer) -> untyped } -> self
+    def to_tokens: () -> Array[token]
   end
 
   class Lexer
@@ -83,6 +100,8 @@ module Flexr
     extend Rules::Use
 
     def self.incremental: (String, ?filename: String?, ?error_mode: Symbol, ?pure_actions: bool) -> Runtime::Incremental
+    def self.tape: (String | _Input, ?channels: (:default | :all), ?filename: String?) -> TokenTape
+    def self.token_types: () -> Array[Symbol]
     def self.parallel_tokens: (String, ?workers: Integer, ?min_bytes: Integer, ?filename: String?) -> Array[token]
     def self.push: (?filename: String?, ?error_mode: Symbol, ?max_token_size: Integer, ?max_lookahead_size: Integer?, ?max_buffer_size: Integer, ?max_state_stack: Integer, ?max_steps: Integer?, ?cancellation: cancellation?, ?retain_input: bool, ?freeze_input: bool, ?chunk_size: Integer) -> Runtime::Push
     def initialize: (String | _Input, ?filename: String?, ?error_mode: Symbol, ?max_token_size: Integer, ?max_lookahead_size: Integer?, ?max_buffer_size: Integer, ?max_state_stack: Integer, ?max_steps: Integer?, ?cancellation: cancellation?, ?retain_input: bool, ?freeze_input: bool, ?chunk_size: Integer) -> void
@@ -251,6 +270,13 @@ module Flexr
     def initialize: (String, ?output: String?, ?eval_mode: bool, ?options: Hash[Symbol, untyped]) -> void
     def generate: () -> String
     attr_reader diagnostics: Array[Diagnostic]
+  end
+
+  module RaccIntegration
+    EOF: [false, "$end"]
+    def do_parse: () -> untyped
+    def racc_parser_state: () -> Integer
+    def next_token_from: (Lexer) -> [untyped, untyped]
   end
 
   class RakeTask
