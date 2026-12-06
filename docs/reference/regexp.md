@@ -71,14 +71,14 @@ See [Ruby's line break syntax](https://docs.ruby-lang.org/en/4.0/Regexp.html#cla
 ## Grapheme clusters
 
 `\X` matches one extended grapheme cluster starting at its current position.
-The boundary rules use the vendored Unicode 15.1 data across all backends.
+The boundary rules use the vendored Unicode 17.0 data across all backends.
 For example, `/\X/` consumes a base letter and its combining accents together,
 and `/.\X/` can consume the base letter first and match the remaining accent
 as a cluster starting at the next position. A later part of the pattern
 cannot take characters back from the cluster.
 
 In binary input, `\X` consumes CRLF together and every other byte individually.
-[Unicode Standard Annex #29, revision 43](https://www.unicode.org/reports/tr29/tr29-43.html#Grapheme_Cluster_Boundary_Rules)
+[Unicode Standard Annex #29, revision 47](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules)
 
 ## Start anchors
 
@@ -171,10 +171,10 @@ assertions consume no input and can inspect characters outside the token.
 The start and end of each input source count as non-word sides.
 
 In a UTF-8 lexer, word characters for these assertions come from the
-vendored Unicode 15.1 snapshot. They include alphabetic characters, marks,
+vendored Unicode 17.0 snapshot. They include alphabetic characters, marks,
 decimal digits, connector punctuation, the two join controls, and Latin-1
-numbers. Ruby versions with newer Unicode data can classify newly assigned
-scalars differently. In a binary lexer, word characters are ASCII letters,
+numbers. Ruby versions with a different Unicode snapshot can classify
+newly assigned scalars differently. In a binary lexer, word characters are ASCII letters,
 digits, and underscore. Neither assertion changes the character class
 used by `\w`. Inside a character class, `[\b]` matches backspace.
 
