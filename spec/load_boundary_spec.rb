@@ -108,7 +108,7 @@ RSpec.describe "load boundaries" do
         rule("x", emit: :REST)
       RUBY
       <<~RUBY
-        option :reject
+        option Class.new(BasicObject) { def to_sym = :reject }.new
         def choose
           reject! unless byte_pos == 1
           emit :FIRST
@@ -128,6 +128,37 @@ RSpec.describe "load boundaries" do
       _out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
       expect(status).to be_success, err
     end
+  end
+
+  it "uses the original runtime methods to decide whether to batch tokens" do
+    source = <<~RUBY
+      require "flexr"
+      class HookLexer < Flexr::Lexer
+        backend :direct
+        rule("x", emit: :X)
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      require ARGV.fetch(0)
+      module Flexr::Runtime
+        def text = "runtime hook"
+      end
+      require "flexr/runtime/buffer"
+
+      expected = [:X, "runtime hook"]
+      abort "skipped the runtime hook" unless HookLexer.new(("x" * 128).freeze).tokens.first == expected
+    RUBY
+    run_generated(source, <<~RUBY)
+      require "flexr/runtime/buffer"
+      class Flexr::Runtime::Buffer
+        def byteslice(range, length = nil) = "buffer hook"
+      end
+      require ARGV.fetch(0)
+
+      expected = [:X, "buffer hook"]
+      abort "skipped the buffer hook" unless HookLexer.new(("x" * 128).freeze).tokens.first == expected
+    RUBY
   end
 
   it "loads StringScanner only when a declarative lexer uses acceleration" do

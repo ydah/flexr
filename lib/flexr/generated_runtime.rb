@@ -110,7 +110,7 @@ module Flexr
     end
 
     def self.option(*values, **options)
-      require_relative "runtime" unless values.all? { |value| value.is_a?(Symbol) && value != :reject }
+      require_relative "runtime" if !values.all?(Symbol) || values.include?(:reject)
       super
     end
 

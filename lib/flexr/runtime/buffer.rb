@@ -231,5 +231,8 @@ module Flexr
         @source.freeze if frozen_source
       end
     end
+
+    BUFFER_BYTESLICE = Buffer.instance_method(:byteslice).source_location.map(&:freeze).freeze
+    private_constant :BUFFER_BYTESLICE
   end
 end
