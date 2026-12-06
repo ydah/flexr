@@ -87,3 +87,68 @@ Both scans cover the same 120,000 tokens. Lexers that use only `emit:` and
 can still build tokens during the scan. See
 [Token tapes](../reference/tokens-and-locations.md#token-tapes) for the row
 accessors.
+
+## Generate from a representative corpus
+
+`flexr generate --profile` measures how a corpus drives the DFA. For starting
+bytes of long tokens, it can replace the DFA loop with a Ruby regexp scan
+after proving that the scan ends at the same byte and selects the same rule.
+Save this markup lexer as `markup.flexr.rb`:
+
+```ruby
+require "flexr"
+
+class Markup < Flexr::Lexer
+  rule(%r{</?[a-z]+>}, emit: :TAG)
+  rule(/&[a-z]+;/, emit: :ENTITY)
+  rule(/[^<&]+/, emit: :TEXT)
+end
+```
+
+Create a small corpus with long runs of UTF-8 text, then generate the lexer
+with and without the profile:
+
+```sh
+mkdir -p corpus
+ruby -e '3.times { |i| File.write("corpus/page#{i}.html", "<p>" + "Ünïcödé text runs " * 40 + "</p>\n<p>" + "naïve café résumé " * 40 + "</p>\n") }'
+flexr generate markup.flexr.rb --profile 'corpus/*.html' -o markup_profiled.rb
+flexr generate markup.flexr.rb -o markup_plain.rb
+grep '^# profile-strategies' markup_profiled.rb
+```
+
+```text
+# profile-strategies: {"loops":{},"whole_tokens":{"initial":[110,195]}}
+```
+
+`whole_tokens` lists the starting bytes that use a verified regexp scan:
+110 is `n`, and 195 is the first byte of `Ü` in UTF-8. To compare both lexers
+on a larger input, save this script as `compare.rb`:
+
+```ruby
+require "benchmark"
+
+input = (File.read("corpus/page0.html") * 2000).freeze
+results = %w[markup_plain.rb markup_profiled.rb].map do |path|
+  Object.send(:remove_const, :Markup) if defined?(Markup)
+  load "./#{path}"
+  time = Array.new(5) { Benchmark.realtime { 10.times { Markup.new(input).tokens } } }.min
+  [path, Markup.new(input).tokens, time]
+end
+puts "same tokens: #{results[0][1] == results[1][1]}"
+results.each { |path, _, time| puts format("%-20s %.3fs", path, time) }
+```
+
+```sh
+ruby compare.rb
+```
+
+```text
+same tokens: true
+markup_plain.rb      2.914s
+markup_profiled.rb   0.602s
+```
+
+Times vary by machine. An empty `whole_tokens` object means the profile found
+no region that qualifies for whole-token regexp scanning. See
+[Profile-selected whole-token expressions](../explanation/backends.md#profile-selected-whole-token-expressions)
+for the conditions.

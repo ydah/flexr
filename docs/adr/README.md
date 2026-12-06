@@ -119,3 +119,4 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Verify speculative lexer joins against the uninterrupted input](20261124_verify_parallel_lexer_joins.md) | Workers see the same source. The coordinator adopts tokens after boundary agreement or repairs the gap from the last confirmed boundary. |
 | [Require the parser gem only when generating for legacy Ruby](20261205_make_legacy_ruby_parser_optional.md) | Ruby 2.5 and 3.0 artifacts are checked on the generator host. |
 | [Expose token kinds and byte ranges through a token tape](20261205_expose_columnar_token_tape.md) | A tape retains source snapshots and preserves existing token values. |
+| [Select verified regexp scanning from a generation profile](20261205_select_verified_regexp_offload_from_profiles.md) | The DFA determines eligible regions and fallback behavior. |
