@@ -41,66 +41,8 @@ module Flexr
         end
       end
 
-      def scan_tagged_trailing(machine, position, expected)
-        dfa = machine.dfa
-        buffer = @lexer.buffer
-        state = @lexer.__flexr_dfa_start(dfa, position)
-        tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-        tags = tracker if tracker&.tracking?
-        regions = acceleration_regions_for(machine) if !expected && acceleration_enabled?
-        frontier = {}
-        next_frontier = {}
-        cursor = position
-        best = nil
-        snapshot = nil
-
-        loop do
-          if state && (cursor != position || @config.options[:allow_empty_match])
-            each_body_acceptance(dfa.accepts[state], cursor, position, buffer, expected) do |acceptance, rule|
-              if rule.trailing
-                start_tagged_trailer(frontier, acceptance, rule, cursor, position, tags)
-              elsif preferred_tagged_match?(best, rule, cursor, cursor)
-                best = reusable_match(rule, position, cursor, cursor)
-                best.capture = rule.capture_patterns&.[](acceptance.pattern_index)
-                tags&.remember(acceptance, cursor)
-              end
-            end
-          end
-          frontier.each do |(_, trailer_state, _), boundary|
-            next unless preferred_tagged_match?(best, boundary.rule, boundary.body_end, cursor)
-            next unless trailing_accept?(boundary.dfa, trailer_state, buffer, cursor, boundary.body_end, boundary.rule)
-
-            best = reusable_match(boundary.rule, position, boundary.body_end, cursor)
-            best.capture = boundary.capture
-            snapshot = boundary.snapshot
-          end
-          break if cursor >= buffer.bytesize
-
-          if state && frontier.empty? && (region = regions&.[](state)) && !@disabled_auto_acceleration&.key?(region)
-            ending = accelerate(region, buffer, cursor,
-                                token_rule: dfa.accepts[state].first&.rule_index, token_start: position)
-            if ending && ending > cursor
-              tags&.advance_region(buffer, cursor, ending)
-              cursor = ending
-              next
-            end
-          end
-
-          byte = buffer.getbyte(cursor)
-          state = transition(dfa, state, byte) if state
-          tags&.advance(byte, cursor) if state
-          advance_tagged_trailers(frontier, next_frontier, byte)
-          frontier, next_frontier = next_frontier, frontier
-          break unless state || !frontier.empty?
-
-          cursor += 1
-        end
-
-        return best unless tracker
-        return tracker.finish(best, buffer) { snapshot } if best&.rule&.trailing
-
-        tracker.finish(best, buffer)
-      end
+      # Defines scan_tagged_trailing. Standalone lexers embed the generated method instead of the kernel.
+      ScanKernel.define(self, :tagged_trailing) if defined?(ScanKernel)
 
       def start_tagged_trailer(frontier, acceptance, rule, cursor, position, tags)
         dfa = rule.trailing_dfa || trailing_dfa(rule.trailing)

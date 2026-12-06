@@ -65,50 +65,9 @@ module Flexr
         handler
       end
 
-      def __flexr_backup_suffix(dfa, memo_states, state, cursor, start)
-        # Leave raw acceptances to the caller so token selection can apply its own constraints.
-        return if scan_steps_guarded?
-
-        memo = @buffer.backup_memo(dfa)
-        return unless memo
-
-        text_start = @more_start || start
-        limit = text_start + @max_token_size if @token_limit_required
-        memo.discard_before(start)
-        ending = memo.failed_end(state, cursor)
-        return false if ending && (!limit || ending <= limit)
-
-        source = @buffer.scan_source
-        accepts = dfa.accepts
-        memo.clear_attempt
-        loop do
-          memo.visit(state, cursor) if memo_states[state]
-          byte = source ? source.getbyte(cursor) : @buffer.getbyte(cursor)
-          break unless byte
-
-          state = dfa.transition(state, byte)
-          break unless state
-
-          cursor += 1
-          acceptance = accepts[state].first
-          defer_token_size_check!(cursor - text_start, rule: acceptance&.rule_index) if limit && cursor > limit
-          if acceptance
-            memo.clear_attempt
-            return [state, cursor]
-          end
-
-          next unless memo_states[state]
-
-          ending = memo.failed_end(state, cursor)
-          if ending && (!limit || ending <= limit)
-            cursor = ending
-            break
-          end
-        end
-        memo.finish(cursor)
-        false
-      end
-
+      # Defines __flexr_backup_suffix, which leaves raw acceptances to the caller so token
+      # selection can apply its own constraints. Standalone lexers embed the generated method.
+      ScanKernel.define(self, :backup) if defined?(ScanKernel)
     end
     prepend BackupScanning
 

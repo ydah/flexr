@@ -31,6 +31,12 @@ module Flexr
     INCREMENTAL_RUNTIME_SOURCES = %w[runtime/boundary.rb runtime/relex_scanner.rb runtime/incremental.rb].freeze
     TOKEN_TAPE_RUNTIME_SOURCES = %w[token_tape.rb].freeze
     PARALLEL_RUNTIME_SOURCES = %w[runtime/parallel_plan.rb runtime/parallel.rb].freeze
+    # Embedded runtime files whose scanner methods come from Runtime::ScanKernel.
+    SCANNER_SOURCES = {
+      "runtime/interpreter.rb" => :interpreter, "runtime/recognizer.rb" => :recognizer,
+      "runtime/backup_memo.rb" => :backup, "runtime/tagged_trailing.rb" => :tagged_trailing,
+      "runtime/shortest_match.rb" => :shortest, "runtime/firstmatch.rb" => :firstmatch
+    }.freeze
 
     MATCHER_RUNTIME_SOURCES = %w[
       regexp/ast.rb regexp/parser.rb regexp/unsupported.rb
@@ -551,13 +557,23 @@ module Flexr
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)
       sources << "rules.rb" if parsed.uses_rule_sets
-      return read_runtime_sources(sources) unless @legacy_ruby
+      scanners = embedded_scanners(parsed, sources)
+      return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
 
       helpers = %w[source/legacy_ruby_record.rb]
       helpers << "source/legacy_ruby_fiber.rb" if @legacy_ruby.version == "2.5"
       helpers << "source/legacy_ruby_match.rb" if compiled.rules.any? { |rule| rule.capture_patterns || rule.contextual_patterns }
       sources -= INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
-      @legacy_ruby.lower(read_runtime_sources(helpers + sources))
+      @legacy_ruby.lower("#{read_runtime_sources(helpers + sources)}\n#{scanners}")
+    end
+
+    # Standalone lexers embed the kernel's scanner methods for each embedded
+    # owner instead of the kernel. Loaded artifacts use eager tables, so the
+    # fixed-source scanner needs only the backend's table layout.
+    def embedded_scanners(parsed, sources)
+      layout = effective_backend(parsed) == :direct ? :direct : :rows
+      targets = SCANNER_SOURCES.filter_map { |path, target| target if sources.include?(path) }
+      Runtime::ScanKernel.standalone_source(targets, layouts: [layout])
     end
 
     def read_runtime_sources(sources)

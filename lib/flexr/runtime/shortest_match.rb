@@ -11,34 +11,11 @@ module Flexr
         start = @lexer.byte_pos
         return unless @lexer.valid_utf8_at?(start)
 
-        dfa = @compiled.machines.fetch(@lexer.state).dfa
-        buffer = @lexer.buffer
-        cursor = start
-        state = @lexer.__flexr_dfa_start(dfa, start)
-        utf8 = @config.encoding == Encoding::UTF_8
-        scalar = 0
-        tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-        tags = tracker if tracker&.tracking?
-
-        loop do
-          if scalar.zero? && (cursor > start || @config.options[:allow_empty_match])
-            match = shortest_acceptance(dfa.accepts[state], cursor, start, buffer, expected, tracker)
-            return match if match
-          end
-          return unless buffer.ensure_available?(cursor + 1)
-
-          byte = buffer.getbyte(cursor)
-          @lexer.consume_step!
-          state = transition(dfa, state, byte)
-          return unless state
-          scalar = UTF8_ROWS[scalar][byte] if utf8
-          return unless scalar
-
-          tags&.advance(byte, cursor)
-          cursor += 1
-          ensure_token_size!(cursor, start, rule: dfa.accepts[state].first&.rule_index)
-        end
+        scan_shortest(@compiled.machines.fetch(@lexer.state).dfa, start, expected)
       end
+
+      # Defines scan_shortest and shortest_trailing_length. Standalone lexers embed the generated methods.
+      ScanKernel.define(self, :shortest) if defined?(ScanKernel)
 
       private
 
@@ -62,30 +39,6 @@ module Flexr
           return tracker ? tracker.finish(match, buffer) : match
         end
         nil
-      end
-
-      def shortest_trailing_length(rule, buffer, start)
-        return 0 unless rule.trailing
-        return trailing_length(rule, buffer, start) if @config.encoding == Encoding::BINARY
-
-        dfa = rule.trailing_dfa || trailing_dfa(rule.trailing)
-        state = @lexer.__flexr_dfa_start(dfa, start)
-        cursor = start
-        scalar = 0
-        longest = 0 if trailing_accept?(dfa, state, buffer, cursor, start, rule)
-        while buffer.ensure_available?(cursor + 1)
-          byte = buffer.getbyte(cursor)
-          state = dfa.transition(state, byte)
-          scalar = UTF8_ROWS[scalar][byte]
-          break unless state && scalar
-
-          cursor += 1
-          @lexer.consume_step!
-          size = cursor - start
-          @lexer.ensure_lookahead_size!(size, rule: rule)
-          longest = size if scalar.zero? && trailing_accept?(dfa, state, buffer, cursor, start, rule)
-        end
-        longest
       end
 
       module RecognizerPolicy

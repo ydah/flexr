@@ -17,6 +17,15 @@ action, while flexr owns rule selection and token boundaries. It also means
 that generated files are executable code and must be treated as trusted build
 artifacts.
 
+Both modes scan with loops from the same source. The generator writes the
+scan loops into the artifact. Runtime mode defines general scanner methods from
+that source when flexr loads. The first time each runtime lexer class scans, it
+also generates methods for the table layout of its own compiled specification.
+A runtime block action with no parameters runs as a method of the lexer, which
+is how generated actions run. A block that takes parameters or leaves the block
+with `return` or `break` still runs with `instance_exec`. So does every action
+of a lexer whose class, ancestors, or instance override `instance_exec`.
+
 The generated header and payload digest make artifact provenance visible. The
 repository's mode-equivalence checks execute each example in both modes and
 compare token streams.
