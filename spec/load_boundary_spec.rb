@@ -42,7 +42,11 @@ RSpec.describe "load boundaries" do
       before = $LOADED_FEATURES.dup
       load ARGV.fetch(0)
       forbidden = %r{/flexr/(?:automaton/(?:compiler|dfa_operations)\.rb|regexp/|unicode/(?!version\.rb)|runtime/(?:contextual_regexp|error_continuation)\.rb|trace\.rb)}
+      deferred = %r{/flexr/runtime/(?:backup_memo|buffer|checkpoint|delimiters|input_stack|indentation)\.rb\z}
+      abort "generated artifact loaded scanner helpers" unless ($LOADED_FEATURES - before).grep(deferred).empty?
+      error_writer = LoadBoundaryLexer.instance_method(:on_error=)
       abort "wrong generated tokens" unless LoadBoundaryLexer.new("if").tokens == [[:IF, "if"]]
+      abort "error handler signature changed" unless error_writer.parameters == LoadBoundaryLexer.instance_method(:on_error=).parameters
       on_demand = %r{
         /flexr/(?:action_resolver|diagnostics|automaton/(?:accel|left_context|whole_token))\.rb\z |
         /flexr/runtime/(?:errors|interpreter|location|push|tagged_captures|token)\.rb\z |
@@ -50,11 +54,36 @@ RSpec.describe "load boundaries" do
       }x
       loaded = ($LOADED_FEATURES - before).grep(on_demand)
       abort "compiled scan loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
+      scanner = LoadBoundaryLexer.new("if")
+      def scanner.checkpoint
+        raise "first call reentered the override" if @called
+        @called = true
+        super
+      end
+      bookmark = scanner.checkpoint
+      abort "wrong token" unless scanner.next_token == [:IF, "if"]
+      abort "lost checkpoint" unless scanner.restore(bookmark).next_token == [:IF, "if"]
+      scanner.push_input("else")
+      abort "wrong nested input" unless scanner.next_token == [:WORD, "else"]
       abort "wrong fallback token" unless LoadBoundaryLexer.new("if").next_token(expect: [:WORD]) == [:WORD, "if"]
       abort "fallback did not load interpreter" unless $LOADED_FEATURES.any? { |path| path.end_with?("/flexr/runtime/interpreter.rb") }
       loaded = $LOADED_FEATURES.grep(forbidden)
       abort "loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
     RUBY
+  end
+
+  it "installs buffer extensions when an application already required the buffer" do
+    script = <<~RUBY
+      require "flexr/runtime/buffer"
+      buffer = Flexr::Runtime::Buffer
+      require "flexr/generated_runtime"
+      require "flexr/runtime/input_stack"
+      memo = buffer.new("".freeze).backup_memo(Object.new)
+      abort "backup memo unavailable" unless memo.is_a?(Flexr::Runtime::BackupMemo)
+    RUBY
+
+    _out, err, result = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    expect(result).to be_success, err
   end
 
   it "loads StringScanner only when a declarative lexer uses acceleration" do

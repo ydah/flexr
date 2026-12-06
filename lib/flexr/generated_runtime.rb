@@ -5,6 +5,8 @@ raise LoadError, "flexr 2.0 requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
 require_relative "runtime/kernel"
 
 module Flexr
+  errors = File.expand_path("errors", __dir__)
+  %i[Error CompileError LexError UnsupportedRegexpError StaticResolutionError FrozenSpecificationError].each { |name| autoload name, errors }
   autoload :ActionResolver, File.expand_path("action_resolver", __dir__)
   autoload :ArtifactWriter, File.expand_path("artifact_writer", __dir__)
   autoload :CLI, File.expand_path("cli", __dir__)
@@ -15,11 +17,13 @@ module Flexr
   autoload :Export, File.expand_path("export", __dir__)
   autoload :Generator, File.expand_path("generator", __dir__)
   autoload :Importer, File.expand_path("importer", __dir__)
+  autoload :Keywords, File.expand_path("keywords", __dir__)
   autoload :Options, File.expand_path("options", __dir__)
   autoload :Pattern, File.expand_path("pattern", __dir__)
   autoload :TokenTape, File.expand_path("token_tape", __dir__)
   autoload :RakeTask, File.expand_path("rake_task", __dir__)
   autoload :Recognizer, File.expand_path("runtime/interpreted", __dir__)
+  autoload :RejectAfterEffectError, File.expand_path("runtime/reject_limit_error", __dir__)
   autoload :Source, File.expand_path("source", __dir__)
   autoload :Trace, File.expand_path("trace", __dir__)
 
@@ -40,6 +44,7 @@ module Flexr
     autoload :NFATransition, File.expand_path("automaton/nfa", __dir__)
     autoload :ReferenceDFA, File.expand_path("automaton/reference_dfa", __dir__)
     autoload :TaggedDFA, File.expand_path("automaton/tagged_dfa", __dir__)
+    autoload :UTF8, File.expand_path("automaton/utf8", __dir__)
     autoload :WholeToken, File.expand_path("automaton/acceleration", __dir__)
   end
 
@@ -61,7 +66,84 @@ module Flexr
     autoload :Utf8Splitter, File.expand_path("unicode/utf8_splitter", __dir__)
   end
 
+  module DSL
+    module DeferredOptions
+      def keywords(words, among:)
+        require_relative "keywords"
+        super
+      end
+
+      def indentation(newline:, indent:, dedent:, brackets: [], tab_width: 8)
+        require_relative "runtime/checkpoint"
+        require_relative "runtime/indentation"
+        super
+      end
+    end
+    prepend DeferredOptions
+    private_constant :DeferredOptions
+  end
+
   module Runtime
+    autoload :ScanKernel, File.expand_path("runtime/scan_kernel", __dir__)
+    input_buffer = File.expand_path("runtime/input_buffer", __dir__)
+    if const_defined?(:Buffer, false)
+      require input_buffer
+    else
+      autoload :Buffer, input_buffer
+    end
+    backup_file = File.expand_path("runtime/backup_memo", __dir__)
+    autoload :BackupMemo, backup_file
+    autoload :BackupScanning, backup_file
+    autoload :DelegatedTokens, File.expand_path("runtime/delegation", __dir__)
+    autoload :Indentation, File.expand_path("runtime/indentation", __dir__)
+    checkpoint_file = File.expand_path("runtime/checkpoint", __dir__)
+    autoload :Checkpoint, checkpoint_file
+    autoload :CHECKPOINT_FIELDS, checkpoint_file
+    private_constant :CHECKPOINT_FIELDS
+    # Resolve optional operations through normal Ruby super dispatch, including consumer overrides.
+    module DeferredOperations
+      def on_error=(handler)
+        BackupScanning.instance_method(:on_error=).bind_call(self, handler)
+      end
+
+      def checkpoint
+        require_relative "runtime/checkpoint"
+        super
+      end
+
+      def restore(checkpoint)
+        require_relative "runtime/checkpoint"
+        super
+      end
+
+      def seek(position)
+        require_relative "runtime/checkpoint"
+        super
+      end
+
+      def delegate(lexer_class, capture:)
+        require_relative "runtime/delegation"
+        super
+      end
+
+      def scan_until(delimiter)
+        require_relative "runtime/delimiters"
+        super
+      end
+
+      def scan_until_line(delimiter)
+        require_relative "runtime/delimiters"
+        super
+      end
+
+      def push_input(input, filename: nil)
+        require_relative "runtime/input_stack"
+        super
+      end
+    end
+    prepend DeferredOperations
+    private_constant :DeferredOperations
+
     autoload :Boundary, File.expand_path("runtime/boundary", __dir__)
     autoload :Captures, File.expand_path("runtime/captures", __dir__)
     autoload :Channels, File.expand_path("runtime/channels", __dir__)
@@ -78,6 +160,7 @@ module Flexr
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
     autoload :Push, File.expand_path("runtime/push", __dir__)
     autoload :Record, File.expand_path("runtime/record", __dir__)
+    autoload :RejectError, File.expand_path("runtime/reject_limit_error", __dir__)
     autoload :RejectLimitError, File.expand_path("runtime/reject_limit_error", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
     autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
