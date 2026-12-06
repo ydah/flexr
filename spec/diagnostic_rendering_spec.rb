@@ -129,7 +129,7 @@ RSpec.describe "CLI diagnostic source context" do
 
   %i[table firstmatch].each do |backend|
     it "preserves the #{backend} example in JSON and generated diagnostics" do
-      File.binwrite(@path, source.sub("  rule", "  backend :firstmatch\n  option :experimental\n  rule")) if backend == :firstmatch
+      File.binwrite(@path, source.sub("  rule", "  backend :firstmatch\n  rule")) if backend == :firstmatch
       status, output, errors = run_cli("check", @path, "--format", "json")
       expect(status).to eq(0)
       expect(errors).to be_empty

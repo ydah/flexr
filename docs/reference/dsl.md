@@ -314,11 +314,11 @@ them. Other encodings raise `FLEXR-E011`. The regexp encoding can override the
 specification encoding for an individual pattern only when the resulting byte
 model is valid.
 
-## `option(*values)`
+## `option(*values, max_backreference_expansion: nil)`
 
 Adds boolean options to the specification. Stable options include
-`:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` remains
-accepted for compatibility; it is no longer required by `:firstmatch`.
+`:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` was removed
+in v3.0 and raises `ArgumentError` (see the [v3 migration guide](../migration-v3.md)).
 `:standalone` is build metadata used by standalone generation. `:input_stack`
 includes support for external callers of `push_input` in a standalone lexer.
 `:delegation` adds the [delegation helper](actions.md#delegate-a-capture-to-another-lexer)
@@ -328,6 +328,20 @@ indirect calls. `:reject` enables [`reject!`](actions.md#reject) when an action
 reaches it only through another method. Actions that call `reject!` directly
 enable it automatically. Unknown option names raise immediately so misspellings
 cannot silently change behavior.
+
+`max_backreference_expansion:` sets how many distinct strings one referenced
+capture can match when flexr [expands a backreference](regexp.md#backreferences).
+The default is 16. It accepts an Integer from 1 to 256 and raises
+`ArgumentError` for other values. Static generation requires a literal value or
+a constant that it can resolve. The same limit applies to runtime, generated, and
+standalone lexers, and to `flexr check`, `explain`, `trace`, and `fix`.
+
+```ruby
+class Lexer < Flexr::Lexer
+  option max_backreference_expansion: 32
+  rule(/(?i:(?<tag>abcde))\k<tag>/, emit: :PAIR)
+end
+```
 
 ## `accel(value)`
 

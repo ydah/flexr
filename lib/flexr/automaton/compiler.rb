@@ -194,19 +194,23 @@ module Flexr
           return dfa
         end
 
-        nfa = NFABuilder.new(&method(:compile_difference)).build(patterns)
+        nfa = NFABuilder.new(&method(:compile_operation)).build(patterns)
         ec, class_count = nfa.byte_classes.build
         subset_construction(nfa, ec, class_count, operation: operation)
       end
 
-      def compile_difference(node)
+      def compile_operation(node)
         @differences[node] ||= begin
-          operation = node.operation || "absence group"
           accept = Acceptance.new(rule_index: 0, pattern_index: 0)
-          left = determinize([[node.left, accept]], operation: operation)
-          right = determinize([[node.right, accept]], operation: operation)
-          difference = DFAOperations.difference(left, right) { |state| enforce_state_limit!(state, operation) }
-          Minimizer.minimize(difference)
+          if node.is_a?(Regexp::AST::FirstEnding)
+            result = DFAOperations.first_ending(determinize([[node.child, accept]], operation: "lazy quantifier"))
+          else
+            operation = node.operation || "absence group"
+            left = determinize([[node.left, accept]], operation: operation)
+            right = determinize([[node.right, accept]], operation: operation)
+            result = DFAOperations.difference(left, right) { |state| enforce_state_limit!(state, operation) }
+          end
+          Minimizer.minimize(result)
         end
       end
 
@@ -220,6 +224,7 @@ module Flexr
         when :literal
           regexp = pattern_regexp(pattern.operands.first)
           ast = parse_regexp(regexp)
+          reject_lazy_quantifier(ast, "pattern values")
           if Regexp::AST.anchors(ast).any? { |anchor| anchor.kind == :bol }
             diagnostic = Diagnostics.error("FLEXR-E009", "the beginning-of-line anchor is not allowed inside pattern values",
                                            help: "use an anchored regexp directly as a rule pattern")
@@ -228,7 +233,8 @@ module Flexr
           normalize_regexp(regexp, ast)
         when :regexp
           source = pattern.operands.first
-          ast = Regexp::Parser.new(source, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true).parse
+          ast = Regexp::Parser.new(source, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit).parse
+          reject_lazy_quantifier(ast, "pattern values")
           Regexp::AST.anchors(ast).each { |anchor| anchor.kind = :line_start if anchor.kind == :bol }
           normalizer = Regexp::Normalizer.new(ast, encoding: @spec.encoding, prebuilt_properties: @prebuilt_properties)
           body = normalizer.normalize
@@ -516,10 +522,18 @@ module Flexr
 
             ast = parse_regexp(regexp)
             has_absence = Regexp::AST.absence?(ast)
-            if has_absence && @spec.backend == :firstmatch
-              diagnostic = Diagnostics.error("FLEXR-E014", "absence groups in rule patterns require a longest-match backend",
+            lazy_lowering = Regexp::AST.lazy_lowering(ast)
+            if (has_absence || lazy_lowering) && @spec.backend == :firstmatch
+              feature = has_absence ? "absence groups" : "lazy quantifiers"
+              diagnostic = Diagnostics.error("FLEXR-E014", "#{feature} in rule patterns require a longest-match backend",
                                              help: "use backend :table, :direct, or :auto")
               raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
+            end
+            if lazy_lowering
+              @pattern_diagnostics << Diagnostics.info(
+                "FLEXR-I007", "lazy quantifier in #{regexp.inspect} stops at the first terminator",
+                location: rule.location, note: "lowered to #{lazy_lowering}"
+              )
             end
             contextual = Regexp::AST.contextual?(ast)
             firstmatch = @spec.backend == :firstmatch
@@ -594,7 +608,7 @@ module Flexr
         encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : @spec.encoding
         if replay != :ruby && !regexp.names.empty?
           ast = Regexp::Parser.new(regexp.source, encoding: encoding, options: regexp.options,
-                                   unicode: @spec.options[:unicode] == true, preserve_captures: true).parse
+                                   unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit, preserve_captures: true).parse
           return if replay && Regexp::AST.contextual?(ast)
         end
         stripped, _, terminal_line_end = strip_anchors(ast)
@@ -602,7 +616,7 @@ module Flexr
         ast = stripped if replay == :vendored
         terminal_line_end = false if replay == :vendored
         body = Regexp::Normalizer.new(ast, encoding: encoding, subject_encoding: @spec.encoding, prebuilt_properties: false).normalize
-        options = { encoding: encoding, unicode: @spec.options[:unicode] == true }
+        options = { encoding: encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit }
         anchors = Regexp::AST.anchors(ast)
         behind = Regexp::AST.history?(ast)
         left_context = behind || anchors.any? { |anchor| Regexp::AST.left_anchor?(anchor) }
@@ -649,7 +663,7 @@ module Flexr
         elsif @spec.backend == :firstmatch
           regexp
         else
-          options = { encoding: encoding, unicode: @spec.options[:unicode] == true, anchored: true }
+          options = { encoding: encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit, anchored: true }
           regular = Unicode::ReferenceRegexp.compiled(regexp, **options)
           if Regexp::AST.next_byte_assertion?(parse_regexp(regexp))
             [regular, Unicode::ReferenceRegexp.compiled(regexp, **options, following_lf: true)].freeze
@@ -669,7 +683,7 @@ module Flexr
 
         require_relative "tagged_compiler"
 
-        result = TaggedCompiler.compile(regexp, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true)
+        result = TaggedCompiler.compile(regexp, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)
         if result.program
           (rule.tagged_capture_programs ||= [])[index] = result.program
         elsif %i[register_limit state_limit].include?(result.reason)
@@ -703,6 +717,7 @@ module Flexr
         return unless rule.trailing.is_a?(::Regexp)
 
         ast = parse_regexp(rule.trailing)
+        reject_lazy_quantifier(ast, "trailing context")
         return unless Regexp::AST.absence?(ast) || Regexp::AST.next_byte_assertion?(ast) || Regexp::AST.contextual?(ast)
         @active_rules = [rule]
         body, bol_only, end_anchor = strip_anchors(ast)
@@ -711,6 +726,16 @@ module Flexr
         return unless empty_acceptance(rule.trailing_dfa)
 
         reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}")
+      end
+
+      def reject_lazy_quantifier(ast, context)
+        return unless Regexp::AST.lazy_lowering(ast)
+
+        diagnostic = Diagnostics.error(
+          "FLEXR-E014", "lazy quantifiers in #{context} are not supported by flexr",
+          help: %q{for quoted text, rewrite /".*?"/ as pattern('"') + (pattern(/.*"/) & upto('"')); flexr lowers lazy quantifiers only in rule patterns}
+        )
+        raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
       def empty_acceptance(dfa)
@@ -729,7 +754,11 @@ module Flexr
       def parse_regexp(regexp)
         encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : @spec.encoding
         @regexp_asts[regexp] ||= Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
-                                                  unicode: @spec.options[:unicode] == true).parse
+                                                  unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit).parse
+      end
+
+      def backreference_limit
+        @spec.options[:max_backreference_expansion]
       end
 
       def normalize_regexp(regexp, ast)
@@ -901,7 +930,7 @@ module Flexr
             length = input.bytesize
             if has_trailing || shortest
               result = Analysis.trailing_example(machine.dfa, active_rules, rule, input, trailing_dfas,
-                                                  encoding: @spec.encoding, unicode: @spec.options[:unicode] == true,
+                                                  encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit,
                                                   firstmatch: @spec.backend == :firstmatch, same_length: true,
                                                   shortest: shortest, allow_empty_match: @spec.options[:allow_empty_match])
               next unless result && result.first != index
@@ -909,7 +938,7 @@ module Flexr
               winner, length, lookahead = result
             elsif @spec.backend == :firstmatch
               result = Analysis.firstmatch_example(active_rules, rule, input, encoding: @spec.encoding,
-                                                    unicode: @spec.options[:unicode] == true, same_length: true)
+                                                    unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit, same_length: true)
               next unless result && result.first != index
 
               winner, length = result
@@ -996,7 +1025,7 @@ module Flexr
             length = lookahead = nil
             if !trailing_dfas.empty? || shortest
               result = Analysis.trailing_example(machine.dfa, active_rules, rules_by_index.fetch(index), input, trailing_dfas,
-                                                  encoding: @spec.encoding, unicode: @spec.options[:unicode] == true,
+                                                  encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit,
                                                   firstmatch: @spec.backend == :firstmatch, shortest: shortest,
                                                   allow_empty_match: @spec.options[:allow_empty_match])
               next unless result
@@ -1005,7 +1034,7 @@ module Flexr
               lookahead = nil if trailing_dfas.empty?
             elsif @spec.backend == :firstmatch
               result = Analysis.firstmatch_example(active_rules, rules_by_index.fetch(index), input,
-                                                    encoding: @spec.encoding, unicode: @spec.options[:unicode] == true)
+                                                    encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)
               next unless result
 
               winner, length = result
@@ -1049,7 +1078,7 @@ module Flexr
       def diagnostic_trailing_dfas(rules)
         rules.select(&:trailing).to_h do |rule|
           dfa = rule.trailing_dfa || Flexr.compile_pattern(rule.trailing, encoding: @spec.encoding,
-                                                          options: { unicode: @spec.options[:unicode] == true })
+                                                          options: { unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit })
           [rule.index, dfa]
         end
       rescue CompileError

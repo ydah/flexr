@@ -125,7 +125,21 @@ module FlexrVerification
     }
   end
 
-  def differential_outcomes(pattern, input, compiled, host_patterns)
+  # Full-string acceptance cannot show where a lazy repeat stops, so compare the end of the match.
+  def match_end_outcomes(pattern, input, compiled, host_patterns)
+    key = [pattern.source, pattern.options]
+    host_expected = begin
+      (host_patterns[key] ||= Regexp.new("\\A(?:#{pattern.source})", pattern.options)).match(input)&.[](0)&.bytesize
+    rescue RegexpError, ArgumentError, EncodingError
+      nil
+    end
+    recognizer = compiled[key] ||= Class.new(Flexr::Lexer) { rule(pattern, skip: true) }.recognizer
+    [host_expected, recognizer.match(input, 0)&.last]
+  end
+
+  def differential_outcomes(pattern, input, compiled, host_patterns, match_end: false)
+    return match_end_outcomes(pattern, input, compiled, host_patterns) if match_end
+
     key = [pattern.source, pattern.options]
     host_expected = begin
       (host_patterns[key] ||= Regexp.new("\\A(?:#{pattern.source})\\z", pattern.options)).match?(input)
@@ -145,7 +159,7 @@ module FlexrVerification
   end
 
   def differential_mismatch(pattern, input, expected, actual)
-    "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected} actual=#{actual}"
+    "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected.inspect} actual=#{actual.inspect}"
   end
 
   def with_fuzz_lexers(spec)
@@ -186,7 +200,7 @@ module FlexrVerification
       pattern = Regexp.new(FailureCase.decode_bytes(FailureCase.section(source, "source")), options)
       raise ArgumentError, "regexp encoding differs from the recorded encoding" unless pattern.encoding.name == source.fetch("encoding")
 
-      outcomes = differential_outcomes(pattern, input, {}, {})
+      outcomes = differential_outcomes(pattern, input, {}, {}, match_end: record["oracle"] == "match_end")
       abort "differential replay skipped: host and vendored Unicode results differ" unless outcomes
       expected, actual = outcomes
       abort differential_mismatch(pattern, input, expected, actual) unless expected == actual
@@ -461,7 +475,26 @@ task "unicode:verify" do
 
   splitter = Flexr::Unicode::Utf8Splitter
   properties = Flexr::Unicode::Data::PROPERTIES
-  abort "unexpected vendored Unicode version" unless Flexr::Unicode::VERSION == "15.1.0"
+  abort "Unicode property tables do not match the snapshot version" unless
+    Flexr::Unicode::Data::VERSION == Flexr::Unicode::VERSION
+
+  if RbConfig::CONFIG["UNICODE_VERSION"] == Flexr::Unicode::VERSION
+    samples = ["\u{16EA0}", "\u{16EBB}", "a", "_", "!", "a\u0897", "\r\n"]
+    [
+      [/\p{Lu}/, /\p{Lu}/],
+      [/\w/, /\p{Word}/],
+      [/\b\w+\b/, /\b\p{Word}+\b/],
+      [/\u{16EA0}/i, /\u{16EA0}/i],
+      [/\X/, /\X/]
+    ].each do |pattern, native|
+      flexr = Flexr.compile_pattern(pattern, options: { unicode: true })
+      anchored = Regexp.new("\\A(?:#{native.source})\\z", native.options)
+      samples.each do |input|
+        abort "Ruby Unicode mismatch for #{pattern.inspect} on #{input.inspect}" unless
+          flexr.accept?(input) == anchored.match?(input)
+      end
+    end
+  end
   properties.each do |name, ranges|
     previous = -1
     ranges.each do |lo, hi|
@@ -476,7 +509,8 @@ task "unicode:verify" do
   )
   abort "vendored Alnum table is stale" unless properties.fetch("Alnum") == expected_alnum
 
-  expected_word = FlexrVerification.merge_ranges(expected_alnum + [[0x5f, 0x5f]])
+  word_groups = %w[Alphabetic M Nd Pc].flat_map { |property| properties.fetch(property) }
+  expected_word = FlexrVerification.merge_ranges(word_groups + [[0x200c, 0x200d]])
   abort "vendored Word table is stale" unless properties.fetch("Word") == expected_word
 
   scalar_count = 0
@@ -532,10 +566,27 @@ task "bench:matrix" do
 end
 
 namespace :test do
-  desc "Compare Flexr pattern acceptance with Ruby's regexp engine"
+  desc "Compare Flexr pattern acceptance and lazy match ends with Ruby's regexp engine"
   task :differential do
+    lazy_patterns = [%r{/\*.*?\*/}m, /".*?"/, /""".*?"""/m, /<!--.*?-->/m, /'.+?'/, /x.*?(?:ab|ba)/, /q[^"\n]*?ab/i,
+                     /x.*?s/i, %r{<s>.*?</s>}mi, /x.*?(?-i:[Ssſ][Ssſ])/i]
+    # Ruby's /i matches one character of these as several. Flexr must reject them instead of ending elsewhere.
+    # Under /i, Ruby matches `[ß]` as `ss` as well as `ß`.
+    fold_sensitive = [/x.*?ss/i, /x.*?ß/i, /x.*?st/i, %r{<style>.*?</style>}mi, /x[ß]*?y/i, /x.*?ss/in] # rubocop:disable Style/RedundantRegexpCharacterClass
+    fold_sensitive.each do |pattern|
+      Class.new(Flexr::Lexer) { rule(pattern, skip: true) }.compile!
+      abort "differential: #{pattern.inspect} compiled although Ruby's /i folds one character to several"
+    rescue Flexr::UnsupportedRegexpError => e
+      abort "differential: #{pattern.inspect} reported #{e.diagnostic&.code}" unless e.diagnostic&.code == "FLEXR-E014"
+    end
     patterns = [/[a-z]+/, /a(?:b|c)?/, /[0-9]{1,3}/, /[^\n]+/, /foo/,
-                /[[:alpha:]]+/, /[[:alnum:]]+/, /\p{L}+/, /\p{Nd}+/]
+                /[[:alpha:]]+/, /[[:alnum:]]+/, /\p{L}+/, /\p{Nd}+/, *lazy_patterns]
+    # Lazy patterns compare match ends and draw half their inputs from their own characters.
+    # Case-insensitive ones also draw characters whose case folds have several characters.
+    delimiters = lazy_patterns.to_h do |pattern|
+      folds = pattern.casefold? ? %w[ß ẞ ſ ﬆ ﬅ] : []
+      [pattern, pattern.source.delete("\\").chars.flat_map { |char| [char, char.upcase] }.uniq + %W[\n é] + folds]
+    end
     cases = Integer(ENV.fetch("FLEXR_DIFFERENTIAL_CASES", "1000000"), 10)
     seed = Integer(ENV.fetch("FLEXR_SEED", "17"), 10)
     random = Random.new(seed)
@@ -546,12 +597,15 @@ namespace :test do
     version_mismatches = 0
     cases.times do |index|
       pattern = patterns[random.rand(patterns.length)]
-      input = if random.rand(3).zero?
+      input = if delimiters.key?(pattern) && random.rand(2).zero?
+        Array.new(random.rand(16)) { delimiters.fetch(pattern).sample(random: random) }.join
+      elsif random.rand(3).zero?
         random.rand(2).zero? ? unicode_inputs.sample(random: random) : FlexrVerification.random_unicode_string(random)
       else
         Array.new(random.rand(10)) { random.rand(32..126) }.pack("C*")
       end
-      outcomes = FlexrVerification.differential_outcomes(pattern, input, compiled, host_patterns)
+      match_end = delimiters.key?(pattern)
+      outcomes = FlexrVerification.differential_outcomes(pattern, input, compiled, host_patterns, match_end: match_end)
       unless outcomes
         version_mismatches += 1
         next
@@ -565,13 +619,15 @@ namespace :test do
         root: FlexrVerification::ROOT, task: "test:differential", seed: seed, case: index + 1, input: input,
         pattern: { source: FlexrVerification::FailureCase.encode_bytes(pattern.source), options: pattern.options,
                    encoding: pattern.encoding.name },
+        oracle: match_end ? "match_end" : "full_match",
         backends: { expected: "ruby_regexp", actual: "table" }, expected: expected, actual: actual
       )
     end
     abort "differential did not exercise an independent host oracle" if independent_cases.zero?
 
     puts "differential: #{independent_cases} independent cases passed " \
-         "(#{version_mismatches} host/vendored Unicode differences skipped)"
+         "(#{version_mismatches} host/vendored Unicode differences skipped; " \
+         "#{fold_sensitive.length} fold-sensitive lazy patterns rejected)"
   end
 end
 
@@ -621,6 +677,19 @@ task :fuzz do
   puts "fuzz: #{checked_cases} inputs per example passed#{shard_label}"
 end
 
+namespace :js do
+  desc "Compare generated Ruby and JavaScript lexers for the portable examples (requires Node.js)"
+  task :conformance do
+    require_relative "tools/javascript_conformance"
+
+    passed = FlexrJavaScriptConformance.run(
+      cases: Integer(ENV.fetch("FLEXR_JS_CASES", "500"), 10), seed: Integer(ENV.fetch("FLEXR_SEED", "17"), 10),
+      report_path: ENV.fetch("FLEXR_JS_REPORT", nil)
+    )
+    abort "js:conformance: mismatches found" unless passed
+  end
+end
+
 namespace :verification do
   desc "Replay one saved mismatch (FLEXR_FAILURE_CASE=path/to/case.json)"
   task :replay do
@@ -658,3 +727,9 @@ namespace :docs do
 end
 
 task default: :spec
+
+desc "Measure regexp acceptance on the pinned migration corpora"
+task "corpus:regexp" do
+  require_relative "tools/regexp_corpus"
+  puts JSON.pretty_generate(RegexpCorpus.run(File.join(FlexrVerification::ROOT, "tmp", "regexp-corpus")))
+end

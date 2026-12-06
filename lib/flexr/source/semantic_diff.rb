@@ -45,7 +45,7 @@ module Flexr
         end
 
         def initialize(compiled:, backend:, encoding:, options:, inclusive_states:, effects:, reject_states: nil)
-          rules = prepare_trailing(compiled.rules, encoding, options[:unicode] == true)
+          rules = prepare_trailing(compiled.rules, encoding, options.slice(:unicode, :max_backreference_expansion))
           super(compiled: compiled, backend: backend, rules: rules, encoding: encoding, options: options,
                 inclusive_states: inclusive_states, effects: effects, keyword_effects: remaps(rules, options, effects),
                 reject_states: reject_states&.map(&:to_sym)&.freeze)
@@ -71,12 +71,12 @@ module Flexr
 
         private
 
-        def prepare_trailing(rules, encoding, unicode)
+        def prepare_trailing(rules, encoding, pattern_options)
           trailing = {}
           rules.map do |rule|
             next rule unless rule.trailing && !rule.trailing_dfa
 
-            dfa = trailing[rule.trailing] ||= Flexr.compile_pattern(rule.trailing, encoding: encoding, options: { unicode: unicode })
+            dfa = trailing[rule.trailing] ||= Flexr.compile_pattern(rule.trailing, encoding: encoding, options: pattern_options)
             rule.dup.tap { |copy| copy.trailing_dfa = dfa }
           rescue CompileError => e
             e.diagnostic.location ||= rule.location if e.diagnostic

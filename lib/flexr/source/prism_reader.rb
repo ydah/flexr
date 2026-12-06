@@ -12,10 +12,19 @@ module Flexr
       SpecSource = Struct.new(
         :source, :path, :class_name, :rules, :config, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
-      :uses_dynamic_delimiters, :uses_reject, :reject_states, keyword_init: true
+      :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, keyword_init: true
     )
 
     class PrismReader
+      ACTION_CAPABILITIES = {
+        more: :more_less, less: :more_less, push_input: :input_stack, delegate: :delegation,
+        scan_until: :delimiters, scan_until_line: :delimiters
+      }.freeze
+      OPTION_CAPABILITIES = {
+        input_stack: :input_stack, delegation: :delegation, dynamic_delimiters: :delimiters
+      }.freeze
+      private_constant :ACTION_CAPABILITIES, :OPTION_CAPABILITIES
+
       DSL_NAMES = %i[rule use state all_states on_eof emits keywords indentation backend token_kind encoding option accel].freeze
 
       def initialize(source, path: nil)
@@ -32,6 +41,7 @@ module Flexr
         @edits = []
         @states = { initial: { inclusive: true } }
         @eof_rules = {}
+        @capability_locations = {}
         @config = { backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [] }
       end
 
@@ -92,7 +102,7 @@ module Flexr
                        uses_rule_sets: uses_rule_sets,
                        uses_input_stack: uses_input_stack, uses_delegation: uses_delegation,
                        uses_dynamic_delimiters: uses_dynamic_delimiters, uses_reject: uses_reject,
-                       reject_states: reject_states)
+                       reject_states: reject_states, capability_locations: @capability_locations)
       end
 
       private
@@ -242,6 +252,8 @@ module Flexr
             state = states.last || :initial
             @eof_rules[state] = "proc { instance_exec(&self.class.__flexr_generated_eof_actions.fetch(#{state.inspect})) }"
             record_eof_edit(node, state, action)
+            record_capability(:eof_actions, node)
+            record_action_capabilities(node.block)
           else
             record_deletion(node)
           end
@@ -250,8 +262,10 @@ module Flexr
           @config[:declared_tokens].concat(values.map(&:to_sym))
         when :keywords
           collect_keywords(node)
+          record_capability(:keywords, node) if @config.dig(:options, :keyword_tables)
         when :indentation
           collect_indentation(node)
+          record_capability(:indentation, node) if @config.dig(:options, :indentation)
         when :backend
           @config[:backend] = Configuration.backend!(static(positional(node).first))
         when :token_kind
@@ -260,7 +274,13 @@ module Flexr
           @config[:encoding] = Configuration.encoding!(static(positional(node).first))
         when :option
           @config[:options] ||= {}
-          positional(node).each { |item| @config[:options][Configuration.option!(static(item))] = true }
+          positional(node).each do |item|
+            option = Configuration.option!(static(item))
+            @config[:options][option] = true
+            record_capability(OPTION_CAPABILITIES[option], item) if OPTION_CAPABILITIES.key?(option)
+          end
+          limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
+          @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
         when :accel
           @config[:options] ||= {}
           @config[:options][:accel] = Configuration.accelerator!(static(positional(node).first))
@@ -528,6 +548,7 @@ module Flexr
         else
           record_rule_edit(node, rule_index, bind_action ? block_action : nil)
         end
+        record_action_capabilities(node.block) if bind_action
         @rules << RuleDefinition.new(
           index: rule_index, patterns: patterns,
           trailing: options[:followed_by] && static(options[:followed_by], scope: scope),
@@ -537,6 +558,19 @@ module Flexr
           span: [node.location.start_offset, node.location.end_offset], bind_action: bind_action, reads_locals: reads_locals,
           action_steps: (ActionEffects.steps(node.block) if bind_action), rejects: rejects
         )
+      end
+
+      def record_action_capabilities(block)
+        each_node_including_self(block) do |node|
+          next unless node.is_a?(Prism::CallNode) && (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+
+          capability = ACTION_CAPABILITIES[node.name]
+          record_capability(capability, node) if capability
+        end
+      end
+
+      def record_capability(name, node)
+        (@capability_locations[name] ||= []) << [node.location.start_offset, node.location.end_offset]
       end
 
       def emit_shorthand(block)

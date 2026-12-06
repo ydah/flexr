@@ -298,6 +298,17 @@ RSpec.describe "previous-token rule filters" do
 
   def kinds(lexer, input, **) = lexer.new(input, **).tokens.map(&:first)
 
+  it "applies previous-token filters to frozen direct input" do
+    source = generate_static(<<~'SPEC', backend: :direct)
+        rule("x", emit: :X)
+        rule("a", emit: :AFTER_X, after_token: :X)
+        rule("a", emit: :OTHER)
+    SPEC
+    namespace = Module.new
+    namespace.module_eval(source)
+    expect(kinds(namespace.const_get(:StaticFilters), "axa")).to eq(%i[OTHER X AFTER_X])
+  end
+
   it "rejects after_token: and not_after_token: on the same rule" do
     expect do
       Class.new(Flexr::Lexer) { rule("/", emit: :DIV, after_token: :IDENT, not_after_token: :NUMBER) }

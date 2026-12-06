@@ -20,6 +20,7 @@ export default defineConfig({
           label: 'Learn',
           items: [
             { label: 'Getting started', slug: 'learn/getting-started' },
+            { label: 'Getting started (Japanese)', slug: 'learn/getting-started-ja' },
             { label: 'Runtime mode', slug: 'learn/runtime-mode' },
             { label: 'Generation', slug: 'learn/generation' },
             { label: 'Parser integration', slug: 'learn/parser-integration' }

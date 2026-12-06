@@ -1,7 +1,14 @@
 # frozen_string_literal: true
 
+begin
+  require "strscan"
+rescue LoadError
+  # StringScanner is an optional accelerator; the regexp path remains valid.
+end
+
 module Flexr
   module Runtime
+    Match = Struct.new(:rule, :start_pos, :end_pos, :total_end_pos, :capture, keyword_init: true)
     EMPTY_CAPTURES = {}.freeze
 
     def initialize(input, filename: nil, error_mode: :raise, max_token_size: 16 * 1024 * 1024,

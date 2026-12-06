@@ -172,7 +172,9 @@ On CRuby 4.0.6 and later, table and direct lexers with declarative `emit:` and
 `skip:` rules can use Ractors. Each worker sees the entire input and scans from
 a proposed start position. The coordinator checks the state and context at the join and
 relexes from the last confirmed boundary when a proposal fails. EOF has the
-same meaning for all workers. Runtime, generated, and standalone lexers
+same meaning for all workers. Workers can return packed token type IDs and
+byte ranges for simple declarative lexers. The coordinator materializes
+those tokens after the join. Runtime, generated, and standalone lexers
 support parallel scanning.
 
 Earlier CRuby versions and other Ruby engines use ordinary serial scanning.
