@@ -1307,3 +1307,24 @@ replaced by `frob` (about 1.7 MB), it rejected 1,593 times, with at most 5
 candidates per rejection. `max_reject_candidates` defaults to 4,096. That
 admits the 1,026 candidates of a 1,024-byte run with three accepting rules
 and keeps one token near 11 ms and 33,000 objects on this host.
+
+## Regexp acceptance on pinned lexer corpora (2026-12-06)
+
+The comparison used the corpus driver from the merge of
+[#199](https://github.com/ydah/flexr/pull/199) with Ruby 4.0.10 and the
+Flexr library from each revision. An entry counts as accepted when
+`Flexr.parse_pattern` parses its pattern.
+
+| Corpus | Rules measured | Accepted at `33b2604` | Accepted after #199 |
+| --- | ---: | ---: | ---: |
+| Rouge 5.1.0 | 8,360 | 7,596 | 7,925 |
+| Rexical samples | 45 | 23 | 45 |
+| Oedipus Lex sample | 17 | 16 | 17 |
+
+Of the 764 Rouge entries rejected at `33b2604`, 329 (43.1%) now parse.
+All 7,596 previously accepted entries still parse. Unsupported lazy
+quantifiers account for 426 of the 435 remaining rejections.
+
+Run `bundle exec rake corpus:regexp` at the merge commit of #199 to reproduce
+the last column. The [corpus notes](../benchmark/corpora/README.md#regexp-acceptance)
+describe the pinned inputs and which entries the driver excludes.
