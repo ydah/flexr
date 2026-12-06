@@ -56,7 +56,8 @@ or `:panic`; unknown values raise `ArgumentError` at initialization.
 `max_lookahead_size` defaults to `max_token_size`. `max_steps: nil`
 leaves the step count unbounded; `cancellation` may be a callable accepting
 zero arguments or the lexer. Size limits are non-negative, and `chunk_size`
-must be positive.
+must be positive. Lexers that enable [`reject!`](actions.md#reject) also
+accept `max_reject_candidates: 4096`.
 
 The lexer takes a frozen snapshot of each mutable String at initialization
 or when `push_input` queues it. It reuses an already frozen String.
@@ -157,6 +158,7 @@ match and the recorded lexer state. Such blocks can use named captures and
 change the lexical state or stack. They must avoid side effects, custom
 instance state, reading beyond the match, and putting source coordinates into
 token values. The default is suitable for actions that need those capabilities.
+A lexer that enables `reject!` always uses a full scan.
 
 ## Scan a String in parallel
 

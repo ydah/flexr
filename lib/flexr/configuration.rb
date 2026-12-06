@@ -5,7 +5,7 @@ module Flexr
     BACKENDS = %i[table direct firstmatch auto].freeze
     TOKEN_KINDS = %i[array struct yield].freeze
     ACCELERATORS = %i[auto strscan regexp none].freeze
-    BOOLEAN_OPTIONS = %i[unicode eager_columns allow_empty_match standalone input_stack delegation dynamic_delimiters].freeze
+    BOOLEAN_OPTIONS = %i[unicode eager_columns allow_empty_match standalone input_stack delegation dynamic_delimiters reject].freeze
 
     module_function
 

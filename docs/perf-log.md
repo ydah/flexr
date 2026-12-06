@@ -1253,3 +1253,57 @@ the `after_token` case at 0.49× (runtime) and 0.40× (generated). These
 ratios are within the variation reported above. The table and direct
 sources for every example specification remained byte-identical to the
 previous revision.
+
+## 2026-12-05: `reject!` and its effect journal
+
+Only lexers whose actions call `reject!`, or that set `option :reject`,
+include the REJECT module. Other runtime lexers pay a one-time scan of each
+block action's instruction sequence while declaring rules. It measured
+9.2–9.9 µs per action across three runs. The standalone core grew by 7 bytes
+for the option name. `runtime/reject.rb` is embedded only when a
+specification uses `reject!`.
+
+Run `ruby -Ilib benchmark/reject_candidates.rb` to reproduce the tables. The
+throughput fixture scanned `aa aaa a ` repeated 4,000 times (36,000 bytes)
+with `rule(/a+/)`, `rule("aa", emit: :PAIR)`, and skipped spaces. Ruby 3.4.13
+(arm64-darwin25) timed process CPU over three scans per sample, with seven
+alternating samples per lexer, on a host with a load average of 7–9. The
+table gives the median throughput relative to the same lexer without REJECT
+across four runs.
+
+| Lexer | Runtime | Generated |
+| --- | ---: | ---: |
+| `option :reject`, no action rejects | 0.75–0.84× | 0.72–0.78× |
+| `reject!` only in a state the scan never enters | 0.93–0.98× | 0.88–0.93× |
+| `/a+/` rejects matches longer than two bytes | 0.37–0.38× | 0.30–0.32× |
+
+An enabled lexer runs each action of an enabled state inside `catch` and
+records calls such as `emit` in the journal. Actions in other states skip the
+`catch` and pay only for the forwarding methods. The first version wrapped
+those calls with `define_method` and measured 0.71× for generated scans, in a
+run that overlapped the test suite. Explicit forwarding methods measured
+0.75–0.78×. A rejection replays the DFA from the token start to the rejected
+match's total end to rank the candidates once per token, then runs them in
+order.
+
+### Candidate limit
+
+The worst case for one token rejects every candidate. With `rule(/a+/)`,
+`rule("aa")`, and `rule("a")` all rejecting, a run of n `a` bytes ranks
+n + 2 candidates. The table gives the range of the five-sample medians
+across four runs.
+
+| `a` bytes | Candidates | CPU per token | Allocated objects |
+| ---: | ---: | ---: | ---: |
+| 64 | 66 | 0.19–0.21 ms | 562 |
+| 256 | 258 | 0.66–0.68 ms | 2,099 |
+| 1,024 | 1,026 | 2.57–2.66 ms | 8,243 |
+| 4,096 | 4,098 | 10.44–10.79 ms | 32,819 |
+| 16,384 | 16,386 | 42.61–43.70 ms | 131,123 |
+
+The flex manual's word-count example rejects `frob` and counts it as a word.
+With every whitespace-delimited `def` in the repository's Ruby sources
+replaced by `frob` (about 1.7 MB), it rejected 1,593 times, with at most 5
+candidates per rejection. `max_reject_candidates` defaults to 4,096. That
+admits the 1,026 candidates of a 1,024-byte run with three accepting rules
+and keeps one token near 11 ms and 33,000 objects on this host.

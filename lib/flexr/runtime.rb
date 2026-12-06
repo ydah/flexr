@@ -65,6 +65,7 @@ module Flexr
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
     autoload :Push, File.expand_path("runtime/push", __dir__)
     autoload :Record, File.expand_path("runtime/record", __dir__)
+    autoload :RejectLimitError, File.expand_path("runtime/reject_limit_error", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
     autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
     autoload :RelexSequence, File.expand_path("runtime/relex_sequence", __dir__)
