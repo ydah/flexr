@@ -299,7 +299,7 @@ RSpec.describe "previous-token rule filters" do
   def kinds(lexer, input, **) = lexer.new(input, **).tokens.map(&:first)
 
   it "applies previous-token filters to frozen direct input" do
-    source = generate_static(<<~'SPEC', backend: :direct)
+    source = generate_static(<<~SPEC, backend: :direct)
         rule("x", emit: :X)
         rule("a", emit: :AFTER_X, after_token: :X)
         rule("a", emit: :OTHER)

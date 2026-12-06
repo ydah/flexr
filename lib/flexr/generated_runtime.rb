@@ -37,6 +37,7 @@ module Flexr
     autoload :DFAOperations, File.expand_path("automaton/dfa_operations", __dir__)
     autoload :KeywordTables, File.expand_path("automaton/keyword_tables", __dir__)
     autoload :LeftContext, File.expand_path("automaton/left_context", __dir__)
+    autoload :Lookahead, File.expand_path("automaton/lookahead", __dir__)
     autoload :Minimizer, File.expand_path("automaton/minimizer", __dir__)
     autoload :NFA, File.expand_path("automaton/nfa", __dir__)
     autoload :NFABuilder, File.expand_path("automaton/nfa", __dir__)
@@ -66,6 +67,10 @@ module Flexr
     autoload :Utf8Splitter, File.expand_path("unicode/utf8_splitter", __dir__)
   end
 
+  module Generated
+    autoload :TaggedCapturePrograms, File.expand_path("generated/tagged_capture_programs", __dir__)
+  end
+
   module DSL
     module DeferredOptions
       def keywords(words, among:)
@@ -83,7 +88,42 @@ module Flexr
     private_constant :DeferredOptions
   end
 
+  class Lexer
+    def self.__flexr_compile_runtime!
+      require_relative "runtime/lazy_compilation" unless __flexr_runtime_compiled
+      super
+    end
+
+    def self.rule(...)
+      require_relative "runtime"
+      super
+    end
+
+    def self.on_eof(&)
+      require_relative "runtime"
+      super
+    end
+
+    def self.use(rule_set)
+      require_relative "runtime"
+      super
+    end
+
+    def self.option(*values, **options)
+      require_relative "runtime" if !values.all?(Symbol) || values.include?(:reject)
+      super
+    end
+
+    def self.__flexr_add_generated_rule(definition)
+      require_relative "runtime" if definition.key?(:after_token) || definition.key?(:not_after_token)
+      super
+    end
+  end
+
   module Runtime
+    autoload :ActionMethods, File.expand_path("runtime/action_methods", __dir__)
+    autoload :TokenFilters, File.expand_path("runtime/token_filters", __dir__)
+    autoload :Reject, File.expand_path("runtime/reject", __dir__)
     autoload :ScanKernel, File.expand_path("runtime/scan_kernel", __dir__)
     input_buffer = File.expand_path("runtime/input_buffer", __dir__)
     if const_defined?(:Buffer, false)
@@ -102,6 +142,11 @@ module Flexr
     private_constant :CHECKPOINT_FIELDS
     # Resolve optional operations through normal Ruby super dispatch, including consumer overrides.
     module DeferredOperations
+      def reject!
+        require_relative "runtime/reject"
+        super
+      end
+
       def on_error=(handler)
         BackupScanning.instance_method(:on_error=).bind_call(self, handler)
       end
@@ -154,7 +199,9 @@ module Flexr
     autoload :Firstmatch, File.expand_path("runtime/interpreted", __dir__)
     autoload :Incremental, File.expand_path("runtime/incremental", __dir__)
     autoload :Interpreter, File.expand_path("runtime/interpreted", __dir__)
+    autoload :LazyCompilation, File.expand_path("runtime/lazy_compilation", __dir__)
     autoload :Location, File.expand_path("runtime/location", __dir__)
+    autoload :Lookbehind, File.expand_path("runtime/lookbehind", __dir__)
     autoload :Parallel, File.expand_path("runtime/parallel", __dir__)
     autoload :ParallelPlan, File.expand_path("runtime/parallel_plan", __dir__)
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
@@ -170,6 +217,7 @@ module Flexr
     autoload :TaggedCaptures, File.expand_path("runtime/tagged_captures", __dir__)
     autoload :TaggedTrailing, File.expand_path("runtime/interpreted", __dir__)
     autoload :Token, File.expand_path("runtime/token", __dir__)
+    autoload :VERIFIED_OFFLOAD, File.expand_path("runtime/whole_token", __dir__)
 
     errors = File.expand_path("runtime/errors", __dir__)
     %i[TokenTooLargeError ResourceLimitError NonProgressError BufferTooLargeError StepLimitError LookaheadTooLargeError

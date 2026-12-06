@@ -648,5 +648,12 @@ module Flexr
 
       self.class.__flexr_rules.fetch(rule, rule)
     end
+
+    if defined?(BATCH_HOOK_NAMES)
+      BATCH_HOOK_SOURCES = BATCH_HOOK_NAMES.to_h do |name|
+        [name, instance_method(name).source_location.map(&:freeze).freeze]
+      end.freeze
+      private_constant :BATCH_HOOK_SOURCES
+    end
   end
 end

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../generated/regexp_extensions" unless defined?(Flexr::Generated::RegexpTables)
+
 module Flexr
   module Automaton
     Lookahead = Data.define(:transitions, :eof, :ec) do
@@ -52,36 +54,5 @@ module Flexr
       end
     end
     Acceptance.prepend(LookaheadAcceptance)
-
-    module LookaheadArtifact
-      def load_dfa(data)
-        return super unless data[:lookaheads]
-
-        accepts = Lookahead.restore(data.fetch(:accepts), data.fetch(:lookaheads))
-        super(data.merge(accepts: accepts))
-      end
-    end
-    Generated.singleton_class.prepend(LookaheadArtifact)
-
-    class DFA
-      def lookahead?
-        context_dependent_end? && accepts.any? { |labels| labels.any? { |label| label.end_anchor.is_a?(Lookahead) } }
-      end
-
-      def acceptance_data
-        return { accepts: @accepts.map { |labels| labels.map(&:to_a) } } unless lookahead?
-
-        predicates = {}
-        rows = accepts.map do |labels|
-          labels.map do |label|
-            next label.to_a unless label.end_anchor.is_a?(Lookahead)
-
-            index = predicates[label.end_anchor] ||= predicates.length
-            [label.rule_index, label.pattern_index, label.bol_only, [index]]
-          end
-        end
-        { accepts: rows, lookaheads: predicates.keys.map(&:to_h) }
-      end
-    end
   end
 end
