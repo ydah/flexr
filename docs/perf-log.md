@@ -1310,11 +1310,12 @@ and keeps one token near 11 ms and 33,000 objects on this host.
 
 ## Regexp acceptance on pinned lexer corpora (2026-12-06)
 
-The corpus driver from `2b7fdfc` ran on Ruby 4.0.10 with the Flexr library
-from each revision. An entry counts as accepted when `Flexr.parse_pattern`
-parses its pattern.
+The comparison used the corpus driver from the merge of
+[#199](https://github.com/ydah/flexr/pull/199) with Ruby 4.0.10 and the
+Flexr library from each revision. An entry counts as accepted when
+`Flexr.parse_pattern` parses its pattern.
 
-| Corpus | Rules measured | Accepted at `33b2604` | Accepted at `2b7fdfc` |
+| Corpus | Rules measured | Accepted at `33b2604` | Accepted after #199 |
 | --- | ---: | ---: | ---: |
 | Rouge 5.1.0 | 8,360 | 7,596 | 7,925 |
 | Rexical samples | 45 | 23 | 45 |
@@ -1324,6 +1325,6 @@ Of the 764 Rouge entries rejected at `33b2604`, 329 (43.1%) now parse.
 All 7,596 previously accepted entries still parse. Unsupported lazy
 quantifiers account for 426 of the 435 remaining rejections.
 
-At `2b7fdfc`, run `bundle exec rake corpus:regexp` to reproduce the
-last column. The [corpus notes](../benchmark/corpora/README.md#regexp-acceptance)
+Run `bundle exec rake corpus:regexp` at the merge commit of #199 to reproduce
+the last column. The [corpus notes](../benchmark/corpora/README.md#regexp-acceptance)
 describe the pinned inputs and which entries the driver excludes.
