@@ -18,6 +18,8 @@ flexr check lexer.flexr.rb --warn all
 flexr lexer.flexr.rb -o lexer.rb
 ```
 
-Do not enable `backend :firstmatch` merely to hide a migration difference. It
-selects the first matching rule instead of the longest match, and generation
-reports the differences from longest-match behavior as `FLEXR-W010`.
+Do not enable `backend :firstmatch` merely to hide a migration difference.
+Choose it when the lexer must keep Rexical's rule order. It selects the first
+matching rule in declaration order and needs no `option`. `flexr check` uses
+`FLEXR-W010` to report potential differences from longest match. See
+[`firstmatch`](../explanation/backends.md#firstmatch).
