@@ -107,7 +107,7 @@ module Flexr
         case name
         when :standalone then ["--standalone"]
         when :profile then profile_paths(value).flat_map { |path| ["--profile", path] }
-        when *GRAMMARS.keys then [flag(name), project_path(value)]
+        when *GRAMMARS.keys then [flag(name), generator_argument_path(value)]
         else [flag(name), value.to_s]
         end
       end
@@ -117,12 +117,17 @@ module Flexr
       { eval_mode: "--eval", warn_level: "--warn" }.fetch(name) { "--#{name.to_s.tr('_', '-')}" }
     end
 
+    def generator_argument_path(value)
+      path = project_path(value)
+      path.start_with?("-") ? "./#{path}" : path
+    end
+
     def profile_paths(patterns)
       paths = patterns.flat_map do |pattern|
         paths = Dir.glob(pattern).select { |path| File.file?(path) }
         raise ArgumentError, "profile pattern matched no regular files: #{pattern.inspect}" if paths.empty?
 
-        paths.map { |path| project_path(path) }
+        paths.map { |path| generator_argument_path(path) }
       end
       paths.uniq.sort.each do |path|
         raise ArgumentError, "certify cannot record a profile path with glob characters: #{path}" if GLOB_CHARACTERS.match?(path)

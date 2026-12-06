@@ -96,6 +96,27 @@ RSpec.describe "flexr certify" do
     end
   end
 
+  it "replays profile and grammar paths whose names begin with a dash" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule(/[a-z]+/, emit: :WORD)\nend\n")
+        File.write("-corpus.txt", "abc")
+        File.write("-parser.y", "%token WORD\n%%\nprogram: WORD ;\n")
+        require "flexr/grammar/lrama"
+        allow(Flexr::Grammar::Lrama).to receive(:read).with("./-parser.y").and_return([%i[WORD]])
+        options = { profile: ["./-corpus.txt"], lrama_grammar: "./-parser.y" }
+        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: options).generate
+
+        err = StringIO.new
+        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json -- --profile ./-corpus.txt --lrama-grammar ./-parser.y]
+        expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
+        report = JSON.parse(File.binread("cert.json"))
+        expect(report.fetch("generator_arguments")).to eq(%w[--lrama-grammar ./-parser.y --profile ./-corpus.txt])
+        expect(Flexr::CLI.run(%w[certify --verify cert.json], out: StringIO.new, err: err)).to eq(0), err.string
+      end
+    end
+  end
+
   it "rejects forged generator settings before regenerating" do
     Dir.mktmpdir do |root|
       File.write(File.join(root, "outside.y"), "%%\n")
