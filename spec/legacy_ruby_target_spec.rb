@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bundler"
 require "json"
 require "open3"
 require "rbconfig"
@@ -57,6 +58,30 @@ RSpec.describe "legacy Ruby targets" do
       expect(child_status).to be_success, stderr
       expect(JSON.parse(stdout)).to eq(JSON.parse(JSON.generate(expected)))
     end
+  end
+
+  it "generates without parser and explains how to enable legacy targets" do
+    path = File.join(@directory, "lexer.flexr.rb")
+    File.write(path, source)
+    env = Bundler.unbundled_env.merge(
+      "GEM_HOME" => @directory, "GEM_PATH" => @directory,
+      "RUBYGEMS_GEMDEPS" => nil, "RUBYLIB" => nil, "RUBYOPT" => nil
+    )
+    isolated = {unsetenv_others: true}
+    probe = 'abort "parser is installed" unless Gem::Specification.find_all_by_name("parser").empty?'
+    _, error, status = Open3.capture3(env, RbConfig.ruby, "-e", probe, isolated)
+    expect(status).to be_success, error
+
+    root = File.expand_path("..", __dir__)
+    command = [RbConfig.ruby, "-I#{root}/lib", "#{root}/exe/flexr", "generate", path, "-o", output]
+    _, error, status = Open3.capture3(env, *command, isolated)
+    expect(status).to be_success, error
+    original = File.binread(output)
+
+    _, error, status = Open3.capture3(env, *command, "--standalone", "--target-ruby", "2.5", "--format", "json", isolated)
+    expect(status.exitstatus).to eq(1)
+    expect(JSON.parse(error)).to include(a_hash_including("code" => "FLEXR-E037", "help" => /bundle install/))
+    expect(File.binread(output)).to eq(original)
   end
 
   [
