@@ -274,6 +274,25 @@ RSpec.describe "reject!" do
       end
     end
 
+    it "loads the candidate-limit error only when it is needed" do
+      script = <<~RUBY
+        require "flexr"
+        runtime = Flexr::Runtime
+        abort "candidate-limit error was loaded eagerly" unless runtime.autoload?(:RejectLimitError)
+        lexer = Class.new(Flexr::Lexer) { rule(/a+/) { reject! } }
+        begin
+          lexer.new("aa", max_reject_candidates: 0).tokens
+          abort "no candidate-limit error"
+        rescue runtime::RejectLimitError => error
+          abort "wrong resource error" unless error.is_a?(runtime::ResourceLimitError) && error.code == "FLEXR-E013"
+        end
+        abort "autoload did not resolve" if runtime.autoload?(:RejectLimitError)
+      RUBY
+      lib = File.expand_path("../lib", __dir__)
+      _, stderr, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+      expect(status).to be_success, stderr
+    end
+
     it "raises RejectLimitError before recording a candidate beyond max_reject_candidates" do
       expect(scanner.new("aaaa", max_reject_candidates: 5).tokens).to eq([[:A, "a"]] * 4)
 

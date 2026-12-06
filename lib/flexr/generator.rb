@@ -483,7 +483,7 @@ module Flexr
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
       sources << "runtime/token_filters.rb" if token_filters?(parsed)
-      sources << "runtime/reject.rb" if reject?(parsed)
+      sources.push("runtime/reject_limit_error.rb", "runtime/reject.rb") if reject?(parsed)
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
         compiled.rules.any? { |rule| rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs }
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)

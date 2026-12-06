@@ -87,6 +87,7 @@ module Flexr
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
     autoload :Parallel, File.expand_path("runtime/parallel", __dir__)
     autoload :ParallelPlan, File.expand_path("runtime/parallel_plan", __dir__)
+    autoload :RejectLimitError, File.expand_path("runtime/reject_limit_error", __dir__)
   end
 
   class << self

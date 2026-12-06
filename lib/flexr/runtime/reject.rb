@@ -14,13 +14,6 @@ module Flexr
       end
     end
 
-    class RejectLimitError < ResourceLimitError
-      def initialize(limit:, **context)
-        super("FLEXR-E013", "reject! candidates exceed max_reject_candidates (#{limit})",
-              help: "raise max_reject_candidates or reject shorter matches", **context)
-      end
-    end
-
     # A lexer reaches this only when no action visibly calls reject! and
     # option :reject is absent, such as through a helper method.
     def reject!
