@@ -129,6 +129,10 @@ module Flexr
           raise ArgumentError, "--isolate-runtime is only valid for generation" unless command == :generate
 
           options.set(:isolate_runtime, true)
+        when "--recognizer"
+          raise ArgumentError, "--recognizer is only valid for generation" unless command == :generate
+
+          options.set(:recognizer, true)
         when "--target-ruby"
           raise ArgumentError, "--target-ruby is only valid for generation" unless command == :generate
 
@@ -1006,6 +1010,7 @@ module Flexr
               --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
               --standalone
               --isolate-runtime       Give a standalone lexer its own runtime namespace
+              --recognizer            Generate a standalone byte recognizer
               --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
               --eval
               --table-compression VALUE  none | rows | full

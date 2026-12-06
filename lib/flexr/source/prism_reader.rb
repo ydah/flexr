@@ -10,7 +10,7 @@ module Flexr
       :span, :action_steps, :after_token, :not_after_token, :rejects, keyword_init: true
     )
       SpecSource = Struct.new(
-        :source, :path, :class_name, :rules, :config, :rule_file, :dsl_spans, :first_dsl_offset, :constants,
+        :source, :path, :class_name, :declarations, :rules, :config, :rule_file, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
       :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span, keyword_init: true
     )
@@ -45,7 +45,7 @@ module Flexr
         @config = { backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [] }
       end
 
-      def read(allow_dynamic: false)
+      def read(allow_dynamic: false, recognizer: false)
         @allow_dynamic = allow_dynamic
         prism = begin
           require "prism"
@@ -63,9 +63,10 @@ module Flexr
           raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
         end
 
-        klass, class_name = find_lexer_class(prism.value)
+        klass, declarations = find_lexer_class(prism.value)
         raise CompileError, "no class inheriting from Flexr::Lexer found" unless klass
 
+        class_name = declarations.map(&:last).join("::")
         @states[:initial][:location] = [klass.location.start_offset, klass.location.end_offset]
         @lexer_scope = class_name.to_s.delete_prefix("::").split("::").reject(&:empty?)
         @lexer_offset = klass.location.start_offset
@@ -73,6 +74,10 @@ module Flexr
         collect_rule_namespaces(prism.value)
         collect_body(klass.body, [])
         require_spans = flexr_require_spans(prism.value)
+        if recognizer
+          offsets = (@spans + require_spans + @rules.map(&:span)).to_set(&:first)
+          validate_recognizer_body!(prism.value.statements, klass, offsets)
+        end
         first_dsl_offset = @spans.map(&:first).min || class_body_offset(klass)
         @config[:eof_rules] = @eof_rules
         uses_patterns = false
@@ -95,7 +100,7 @@ module Flexr
           rejects_outside_rules ||= !@rule_reject_calls.key?(node.location.start_offset)
         end
         reject_states = reject_states(rejects_outside_rules) if uses_reject || @config.dig(:options, :reject)
-        SpecSource.new(source: @source, path: @path, class_name: class_name, rules: @rules,
+        SpecSource.new(source: @source, path: @path, class_name: class_name, declarations: declarations, rules: @rules,
                        config: @config, dsl_spans: @spans.uniq(&:first),
                        first_dsl_offset: first_dsl_offset, constants: @constants, states: @states,
                        flexr_require_spans: require_spans, dsl_edits: @edits, uses_patterns: uses_patterns,
@@ -119,6 +124,35 @@ module Flexr
         end.uniq
       end
 
+      def validate_recognizer_body!(statements, lexer, offsets, scope = [])
+        statements&.body&.each do |node|
+          case node
+          when Prism::ClassNode, Prism::ModuleNode
+            unless node.constant_path.is_a?(Prism::ConstantReadNode)
+              unsupported_static!("--recognizer requires nested module and class declarations", node.constant_path,
+                                  help: "write a separate declaration for each enclosing module or class")
+            end
+            if node.is_a?(Prism::ClassNode) && node.superclass && !node.equal?(lexer)
+              unsupported_static!("--recognizer cannot reproduce an enclosing superclass", node.superclass,
+                                  help: "reopen the enclosing class without specifying a superclass")
+            end
+            validate_recognizer_body!(node.body, lexer, offsets, scope + [node.constant_path.name.to_s])
+          when Prism::ConstantWriteNode
+            StaticEval.new(@source, constants: @constants, scope: scope).call(node.value)
+          when Prism::CallNode
+            if offsets.include?(node.start_offset) || rule_set_extension?(node)
+              validate_recognizer_body!(node.block&.body, lexer, offsets, scope) if %i[state all_states].include?(node.name)
+              next
+            end
+            unsupported_static!("--recognizer cannot reproduce the Ruby call #{node.name}", node,
+                                help: "declare rules with rule and emit:")
+          else
+            unsupported_static!("--recognizer requires a declarative specification", node,
+                                help: "move executable Ruby outside the rules file")
+          end
+        end
+      end
+
       def find_lexer_class(node, namespace = [])
         candidates = lexer_class_candidates(node, namespace)
         dsl_candidates = candidates.select { |candidate, _name| lexer_has_dsl?(candidate.body) }
@@ -133,9 +167,9 @@ module Flexr
         kind = node.class.name.split("::").last
         if %w[ClassNode ModuleNode].include?(kind)
           name = source_slice(node.constant_path)
-          current_namespace = namespace + name.to_s.split("::")
+          current_namespace = namespace + [[kind == "ClassNode" ? "class" : "module", name]]
           own = if kind == "ClassNode" && lexer_superclass?(node)
-            [[node, current_namespace.join("::")]]
+            [[node, current_namespace]]
           else
             []
           end

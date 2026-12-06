@@ -8,6 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Write lexers in a `.flexr` file with named patterns, state-qualified rules, trailing context, and Ruby actions. Pass it directly to `flexr generate`.
 - Generate standalone Ruby lexers with `--isolate-runtime` to load them alongside the Flexr gem or other isolated lexers in one process.
 - Generated lexers reuse their interpreter when rules need trailing context, reducing per-token allocations.
+- Use `flexr generate --recognizer` to generate a Ruby matcher that returns the matching token kind and ending byte offset. The generated file runs without the Flexr gem.
 
 ## [3.0.0](https://github.com/ydah/flexr/compare/v2.3.0...v3.0.0) - 2026-12-06
 

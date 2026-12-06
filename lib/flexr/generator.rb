@@ -66,6 +66,7 @@ module Flexr
     def generate
       @rule_file = nil
       raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
+      validate_recognizer_options! if @options[:recognizer]
       return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
       raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
@@ -85,7 +86,7 @@ module Flexr
       result = if @eval_mode
         generate_from_runtime(source)
       else
-        parsed = Source::PrismReader.new(source, path: @path).read
+        parsed = Source::PrismReader.new(source, path: @path).read(recognizer: @options[:recognizer])
         validate_legacy_source!(parsed) if @legacy_ruby
         generate_static(parsed)
       end
@@ -148,6 +149,14 @@ module Flexr
       result
     end
 
+    def validate_recognizer_options!
+      raise ArgumentError, "--recognizer requires static generation; remove --eval" if @eval_mode
+
+      %i[target target_ruby isolate_runtime profile lrama_grammar racc_grammar rbs token_kind accel table_format table_compression].each do |name|
+        raise ArgumentError, "--recognizer cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
+      end
+    end
+
     def legacy_target
       target = @options[:target_ruby]
       return unless target
@@ -178,6 +187,10 @@ module Flexr
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
       validate_diagnostics!(compiled)
+      if @options[:recognizer]
+        require_relative "codegen/recognizer"
+        return Codegen::Recognizer.new(compiled).source(parsed, backend: effective_backend(parsed))
+      end
       contexts = parser_contexts(compiled)
       capabilities = Capabilities.derive(parsed, compiled, backend: effective_backend(parsed), parser_contexts: !contexts.nil?)
       profile = generation_profile(parsed, compiled, optimize: contexts.nil?) if @options[:profile]
