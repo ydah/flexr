@@ -168,9 +168,13 @@ module Flexr
           ' unless defined?(Flexr::Runtime::DelegatedTokens)'
         install = "#{guard}\n#{indent}#{install}"
       end
+      deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
+        %i[table direct].include?(effective_backend(parsed)) &&
+        parsed.rules.all? { |rule| rule.action_source.nil? || inline_simple_action(rule.action_source) }
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
-        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile
+        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile,
+        deferred_acceleration: deferred_acceleration
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"
@@ -182,6 +186,18 @@ module Flexr
         edits.map! { |edit| edit.first(2) == rule.span ? [*rule.span, ""] : edit }
       end
       edits.concat(parsed.flexr_require_spans.map { |span| [*span, ""] }) if standalone?(parsed)
+      if deferred_acceleration
+        loader = <<~RUBY.chomp
+          begin
+            require "flexr/generated_runtime"
+          rescue LoadError => error
+            raise unless error.path == "flexr/generated_runtime"
+
+            require "flexr"
+          end
+        RUBY
+        edits << [*parsed.declarative_require_span, loader]
+      end
       result = Source::Passthrough.rewrite(
         parsed.source, edits, insertion: parsed.first_dsl_offset, payload: install
       )
@@ -212,7 +228,16 @@ module Flexr
 
     def standalone_prefix(parsed, compiled, parser_contexts:, profile: nil)
       source = embedded_runtime(parsed, compiled, parser_contexts: parser_contexts, profile: profile)
-      "raise LoadError, \"flexr requires Ruby 3.4 or newer\" if RUBY_VERSION < \"3.4\"\nrequire \"json\"\nrequire \"monitor\"\n#{source}\n"
+      <<~RUBY
+        raise LoadError, "flexr requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
+        require "json"
+        require "monitor"
+        begin
+          require "strscan"
+        rescue LoadError
+        end
+        #{source}
+      RUBY
     end
 
     def parser_contexts(compiled)

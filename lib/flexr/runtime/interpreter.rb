@@ -321,7 +321,8 @@ module Flexr
           segment = segment.b unless segment.encoding == Encoding::BINARY
           regexp = region.regexp
         end
-        if %i[strscan auto].include?(mode) && defined?(::StringScanner)
+        if %i[strscan auto].include?(mode) &&
+            (defined?(::StringScanner) || (defined?(StringScannerSupport) && StringScannerSupport.available?))
           @acceleration_scanner ||= ::StringScanner.new("".b)
           @acceleration_scanner.string = segment
           @acceleration_scanner.pos = position

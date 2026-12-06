@@ -12,7 +12,7 @@ module Flexr
       SpecSource = Struct.new(
         :source, :path, :class_name, :rules, :config, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
-      :uses_dynamic_delimiters, keyword_init: true
+      :uses_dynamic_delimiters, :declarative_require_span, keyword_init: true
     )
 
     class PrismReader
@@ -84,7 +84,8 @@ module Flexr
                        flexr_require_spans: require_spans, dsl_edits: @edits, uses_patterns: uses_patterns,
                        uses_rule_sets: uses_rule_sets,
                        uses_input_stack: uses_input_stack, uses_delegation: uses_delegation,
-                       uses_dynamic_delimiters: uses_dynamic_delimiters)
+                       uses_dynamic_delimiters: uses_dynamic_delimiters,
+                       declarative_require_span: declarative_require_span(prism.value, klass, require_spans))
       end
 
       private
@@ -632,6 +633,26 @@ module Flexr
           block.call(child)
           each_node(child, &block)
         end
+      end
+
+      def declarative_require_span(program, lexer, require_spans)
+        loader, namespace, extra = program.statements&.body
+        return unless loader && namespace && !extra && require_spans == [[loader.start_offset, loader.end_offset]]
+
+        while namespace.is_a?(::Prism::ModuleNode)
+          return unless namespace.constant_path.is_a?(::Prism::ConstantReadNode)
+
+          children = namespace.body&.body
+          return unless children&.one?
+
+          namespace = children.first
+        end
+        return unless namespace.equal?(lexer)
+        return unless lexer.body&.body&.all? do |node|
+          node.is_a?(::Prism::CallNode) && node.receiver.nil? && %i[backend emits rule token_kind].include?(node.name)
+        end
+
+        require_spans.first
       end
 
       def flexr_require_spans(node)

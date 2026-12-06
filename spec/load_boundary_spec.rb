@@ -57,6 +57,51 @@ RSpec.describe "load boundaries" do
     RUBY
   end
 
+  it "loads StringScanner only when a declarative lexer uses acceleration" do
+    source = <<~RUBY
+      require "flexr"
+      class LoadBoundaryLexer < Flexr::Lexer
+        rule(/a+/, emit: :A)
+        rule(/b/, followed_by: /c/, emit: :B)
+        rule(/c/, skip: true)
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      require "stringio"
+      require ARGV.fetch(0)
+      abort "loaded StringScanner with the generated artifact" if defined?(StringScanner)
+      abort "wrong first token" unless LoadBoundaryLexer.new("a").next_token == [:A, "a"]
+      abort "loaded StringScanner on the DFA path" if defined?(StringScanner)
+
+      text = "a" * 1024
+      input = StringIO.new(text + "bc")
+      scans = 0
+      trace = TracePoint.new(:call, :c_call) do |event|
+        scans += 1 if event.method_id == :skip && event.self.class.name == "StringScanner"
+      end
+      tokens = trace.enable { LoadBoundaryLexer.new(input).tokens }
+      abort "wrong accelerated tokens" unless tokens == [[:A, text], [:B, "b"]]
+      abort "did not use StringScanner acceleration" unless scans.positive?
+    RUBY
+  end
+
+  it "preserves the full load before Ruby code in a generated lexer body" do
+    source = <<~RUBY
+      require "flexr"
+      class LoadBoundaryLexer < Flexr::Lexer
+        SCANNER_AVAILABLE = defined?(::StringScanner)
+        rule("a", emit: :A)
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      require ARGV.fetch(0)
+      abort "runtime changed a passthrough constant" unless LoadBoundaryLexer::SCANNER_AVAILABLE == "constant"
+      abort "wrong tokens" unless LoadBoundaryLexer.new("a").tokens == [[:A, "a"]]
+    RUBY
+  end
+
   it "loads structured tokens and the interpreter when first used in a Ractor" do
     skip "requires reliable parallel dispatch on CRuby 4.0.6 or newer" if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.0.6")
 
