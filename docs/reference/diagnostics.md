@@ -163,6 +163,7 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E028` | A keyword spelling or declaration is invalid, or the default-channel base rule cannot consume the full spelling | Correct the spelling or widen a default-channel rule declared with the base `emit:` type |
 | `FLEXR-E029` | A pattern operation has an empty language | Review the operands or the terminator |
 | `FLEXR-E037` | The generator cannot load the optional parser gem for a legacy Ruby target | Add `gem "parser", "~> 3.3"` to the generator's Gemfile and run `bundle install` |
+| `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
 
 ### Pattern operations
 
