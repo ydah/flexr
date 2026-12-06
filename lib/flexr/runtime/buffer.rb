@@ -20,7 +20,7 @@ module Flexr
         @window_start = 0
         @io = input.is_a?(String) ? nil : input
         raise ArgumentError, "input must be a String or IO" if @io && !@io.respond_to?(:read)
-        @push_source = input if input.is_a?(Push::Source)
+        @push_source = input if @io && input.is_a?(Push::Source)
 
         @source = input.is_a?(String) ? input : String.new(encoding: Encoding::BINARY)
         @eof = @io.nil?

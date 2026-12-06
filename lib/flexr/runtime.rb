@@ -5,8 +5,12 @@ raise LoadError, "flexr 2.0 requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
 require_relative "runtime/kernel"
 
 module Flexr
+  autoload :Diagnostic, File.expand_path("diagnostics", __dir__)
+  autoload :Diagnostics, File.expand_path("diagnostics", __dir__)
+  autoload :DiagnosticSet, File.expand_path("diagnostics", __dir__)
   autoload :Pattern, File.expand_path("pattern", __dir__)
   autoload :TokenTape, File.expand_path("token_tape", __dir__)
+  autoload :Recognizer, File.expand_path("runtime/interpreted", __dir__)
   autoload :Trace, File.expand_path("trace", __dir__)
 
   module Automaton
@@ -45,19 +49,28 @@ module Flexr
   end
 
   module Runtime
+    autoload :Boundary, File.expand_path("runtime/boundary", __dir__)
     autoload :Captures, File.expand_path("runtime/captures", __dir__)
     autoload :Channels, File.expand_path("runtime/channels", __dir__)
     autoload :ChannelToken, File.expand_path("runtime/channels", __dir__)
     autoload :ContextualRegexp, File.expand_path("runtime/contextual_regexp", __dir__)
     autoload :Edit, File.expand_path("runtime/incremental", __dir__)
     autoload :ErrorContinuation, File.expand_path("runtime/error_continuation", __dir__)
+    autoload :Firstmatch, File.expand_path("runtime/interpreted", __dir__)
     autoload :Incremental, File.expand_path("runtime/incremental", __dir__)
+    autoload :Interpreter, File.expand_path("runtime/interpreted", __dir__)
+    autoload :Location, File.expand_path("runtime/location", __dir__)
     autoload :Parallel, File.expand_path("runtime/parallel", __dir__)
     autoload :ParallelPlan, File.expand_path("runtime/parallel_plan", __dir__)
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
+    autoload :Push, File.expand_path("runtime/push", __dir__)
+    autoload :Record, File.expand_path("runtime/record", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
     autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
     autoload :RelexSequence, File.expand_path("runtime/relex_sequence", __dir__)
+    autoload :ShortestMatch, File.expand_path("runtime/interpreted", __dir__)
+    autoload :TaggedTrailing, File.expand_path("runtime/interpreted", __dir__)
+    autoload :Token, File.expand_path("runtime/token", __dir__)
 
     private_constant :ErrorContinuation
   end
