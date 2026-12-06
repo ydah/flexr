@@ -557,6 +557,9 @@ module Flexr
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)
       sources << "rules.rb" if parsed.uses_rule_sets
+      extensions = %w[automaton/lookahead.rb runtime/lookbehind.rb generated/tagged_capture_programs.rb]
+      index = sources.index { |path| extensions.include?(path) }
+      sources.insert(index, "generated/regexp_extensions.rb") if index
       scanners = embedded_scanners(parsed, sources)
       return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
 

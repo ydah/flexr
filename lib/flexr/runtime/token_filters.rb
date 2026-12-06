@@ -228,7 +228,7 @@ module Flexr
           @compiled = Automaton::CompiledSpec.new(**@compiled.to_h, machines: Machines.new(table, @compiled.machines, lexer))
         end
       end
-      Interpreter.prepend(Scanning) if defined?(Interpreter)
+      Interpreter.prepend(Scanning) if defined?(Interpreter) && !Runtime.autoload?(:Interpreter)
 
       # Firstmatch tries rules in order instead of reading DFA acceptances.
       module FirstmatchRules

@@ -1,19 +1,11 @@
 # frozen_string_literal: true
 
+require_relative "regexp_extensions" unless defined?(Flexr::Generated::RegexpTables)
+
 module Flexr
   module Generated
     module TaggedCapturePrograms
-      def __flexr_add_generated_rule(definition)
-        payload = definition[:tagged_capture_program_data]
-        return super unless payload
-
-        programs = payload.map { |program| load_tagged_capture_program(program) if program }.freeze
-        super(definition.merge(tagged_capture_programs: programs))
-      end
-
-      private
-
-      def load_tagged_capture_program(data)
+      def self.load(data)
         encoding = Encoding.find(data.fetch(:encoding))
         whole_capture = data[:whole_capture]
         return Automaton::TaggedDFA::WholeCapture.new(whole_capture: whole_capture.freeze, encoding: encoding) if whole_capture
@@ -35,6 +27,4 @@ module Flexr
       end
     end
   end
-
-  DSL.prepend(Generated::TaggedCapturePrograms)
 end

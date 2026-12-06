@@ -42,14 +42,17 @@ RSpec.describe "load boundaries" do
       before = $LOADED_FEATURES.dup
       load ARGV.fetch(0)
       forbidden = %r{/flexr/(?:automaton/(?:compiler|dfa_operations)\.rb|regexp/|unicode/(?!version\.rb)|runtime/(?:contextual_regexp|error_continuation)\.rb|trace\.rb)}
-      deferred = %r{/flexr/runtime/(?:backup_memo|buffer|checkpoint|delimiters|input_stack|indentation)\.rb\z}
+      deferred = %r{/flexr/runtime/(?:backup_memo|buffer|checkpoint|delimiters|input_stack|indentation|lazy_compilation|whole_token)\.rb\z}
       abort "generated artifact loaded scanner helpers" unless ($LOADED_FEATURES - before).grep(deferred).empty?
+      abort "missing profiled UTF-8 acceleration" unless defined?(Flexr::Runtime::VERIFIED_OFFLOAD)
       error_writer = LoadBoundaryLexer.instance_method(:on_error=)
+      regexp_extensions = %r{/flexr/(?:runtime/lookbehind|generated/tagged_capture_programs|automaton/lookahead)\.rb\z}
+      abort "generated artifact loaded optional regexp helpers" unless ($LOADED_FEATURES - before).grep(regexp_extensions).empty?
       abort "wrong generated tokens" unless LoadBoundaryLexer.new("if").tokens == [[:IF, "if"]]
       abort "error handler signature changed" unless error_writer.parameters == LoadBoundaryLexer.instance_method(:on_error=).parameters
       on_demand = %r{
         /flexr/(?:action_resolver|diagnostics|automaton/(?:accel|left_context|whole_token))\.rb\z |
-        /flexr/runtime/(?:errors|interpreter|location|push|tagged_captures|token)\.rb\z |
+        /flexr/runtime/(?:action_methods|errors|interpreter|location|push|reject|tagged_captures|token|token_filters)\.rb\z |
         /json\.rb\z
       }x
       loaded = ($LOADED_FEATURES - before).grep(on_demand)
@@ -72,6 +75,18 @@ RSpec.describe "load boundaries" do
     RUBY
   end
 
+  it "compiles a runtime lexer lazily after loading the generated runtime" do
+    script = <<~RUBY
+      require "flexr/generated_runtime"
+      plain = Class.new(Flexr::Lexer) { rule(/a+/, emit: :A) }
+      abort "wrong longest token" unless plain.new("aa", chunk_size: 1).next_token == [:A, "aa"]
+      abort "forced eager compilation" if plain.__flexr_compiled
+    RUBY
+
+    _out, err, result = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    expect(result).to be_success, err
+  end
+
   it "installs buffer extensions when an application already required the buffer" do
     script = <<~RUBY
       require "flexr/runtime/buffer"
@@ -84,6 +99,35 @@ RSpec.describe "load boundaries" do
 
     _out, err, result = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
     expect(result).to be_success, err
+  end
+
+  it "supports filtered rules and rejection when the generated runtime was loaded first" do
+    declarations = [
+      <<~RUBY,
+        rule("x", after_token: [nil], emit: :FIRST)
+        rule("x", emit: :REST)
+      RUBY
+      <<~RUBY
+        option :reject
+        def choose
+          reject! unless byte_pos == 1
+          emit :FIRST
+        end
+        rule("x") { choose }
+        rule("x", emit: :REST)
+      RUBY
+    ]
+    declarations.each do |declaration|
+      script = <<~RUBY
+        require "flexr/generated_runtime"
+        class DeferredLexer < Flexr::Lexer
+          #{declaration}
+        end
+        abort "wrong tokens" unless DeferredLexer.new("xx").tokens == [[:FIRST, "x"], [:REST, "x"]]
+      RUBY
+      _out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+      expect(status).to be_success, err
+    end
   end
 
   it "loads StringScanner only when a declarative lexer uses acceleration" do

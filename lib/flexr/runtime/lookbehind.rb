@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../generated/regexp_extensions" unless defined?(Flexr::Generated::RegexpTables)
+
 module Flexr
   module Runtime
     module Lookbehind
@@ -111,25 +113,5 @@ module Flexr
         end
       end
     end
-
-    module LookbehindClass
-      private
-
-      def freeze_compiled!(compiled)
-        super.tap { Lookbehind.install(self, compiled) }
-      end
-    end
-  end
-  DSL.prepend(Runtime::LookbehindClass)
-
-  module Automaton
-    module LookbehindArtifact
-      def load_dfa(data)
-        return super unless (graph = data[:left_context])
-
-        super(data.merge(left_context: LeftContext::Graph.new(**graph)))
-      end
-    end
-    Generated.singleton_class.prepend(LookbehindArtifact)
   end
 end
