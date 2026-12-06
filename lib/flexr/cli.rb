@@ -972,7 +972,7 @@ module Flexr
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
                flexr diff --base REF SPEC.rb [--format markdown]
-               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
                flexr certify --verify FILE
                flexr new NAME --parser lrama|racc
                flexr export SPEC.rb --to rouge|textmate|monarch [options]
