@@ -33,6 +33,7 @@ pages explain how to use those specifications.
 - [Use trailing context](how-to/use-trailing-context.md)
 - [Handle errors](how-to/handle-errors.md)
 - [Track token locations](how-to/track-token-locations.md)
+- [Export editor grammars](how-to/export-editor-grammars.md)
 - [Integrate with Racc](how-to/integrate-with-racc.md)
 - [Integrate with Lrama](how-to/integrate-with-lrama.md)
 - [Migrate from flex](how-to/migrate-from-flex.md)
