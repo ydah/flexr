@@ -169,7 +169,8 @@ module Flexr
           raise ArgumentError, "--grammar is only valid for check" unless command == :check
           options.grammar = required_argument!(args, argument)
         when "--lrama-grammar"
-          raise ArgumentError, "--lrama-grammar is only valid for generation or check" unless %i[generate check].include?(command)
+          raise ArgumentError, "--lrama-grammar is only valid for generate, check, explain, or stats" unless
+            %i[generate check explain stats].include?(command)
 
           options.set(:lrama_grammar, required_argument!(args, argument))
         when "--racc-grammar"
@@ -179,6 +180,10 @@ module Flexr
         when "--verify"
           raise ArgumentError, "--verify is only valid for the skeleton command" unless command == :skeleton
           command_args[:verify] = true
+        when "--capabilities"
+          raise ArgumentError, "--capabilities is only valid for explain" unless command == :explain
+
+          command_args[:capabilities] = true
         when "--residuals"
           raise ArgumentError, "--residuals is only valid for explain or trace" unless %i[explain trace].include?(command)
 
@@ -248,7 +253,8 @@ module Flexr
       when :dot
         print_dot(spec, options, out)
       when :explain
-        print_explanation(spec, options, rule_number, out, residuals: command_args[:residuals])
+        print_explanation(spec, options, rule_number, out, residuals: command_args[:residuals],
+                          capabilities: command_args[:capabilities] || options.lrama_grammar)
       when :trace
         if command_args.key?(:input) || command_args[:input_file]
           print_input_trace(spec, options, command_args, out)
@@ -543,7 +549,8 @@ module Flexr
     end
 
     def print_stats(spec, options, out)
-      compiled = compile(read_spec(spec), overrides: options.overrides)
+      parsed = read_spec(spec)
+      compiled = compile(parsed, overrides: options.overrides)
       stats = compiled.stats.transform_keys(&:to_s).transform_values do |stat|
         stat.merge(table_cells: stat[:states] * stat[:classes])
       end
@@ -553,6 +560,8 @@ module Flexr
         stat[:table_entries] = dfa.transitions.sum { |row| row.compact.length }
         stat[:acceleration_regions] = Automaton::Accel.extract(dfa).length
       end
+      stats = { states: stats } if stats.key?("capabilities")
+      stats[:capabilities] = lexer_capabilities(parsed, compiled, options).names.to_a
       stats[:diagnostics] = Array(compiled.diagnostics).map(&:to_h) if options.format == :json
       out.puts JSON.pretty_generate(stats)
       EXIT_OK
@@ -656,14 +665,14 @@ module Flexr
       EXIT_OK
     end
 
-    def print_explanation(spec, options, rule_number, out, residuals: false)
+    def print_explanation(spec, options, rule_number, out, residuals: false, capabilities: false)
       parsed = read_spec(spec)
       rules = parsed.rules
       rules = rules.select { |rule| rule.index == rule_number } if rule_number
       raise ArgumentError, "rule not found: #{rule_number}" if rules.empty? && rule_number
 
       compiled = compile(parsed, overrides: options.overrides, residuals: residuals) if
-        residuals || (!rule_number && dfa_backend?(parsed, options))
+        capabilities || residuals || (!rule_number && dfa_backend?(parsed, options))
       out.puts(rules.map { |rule| "rule #{rule.index}#{channel_label(rule)}#{priority_label(rule)}: #{rule.patterns.inspect}" })
       emitted = rules.filter_map do |rule|
         rule.action[1] if !rule.channel && rule.action.is_a?(Array) && rule.action.first == :emit
@@ -671,7 +680,40 @@ module Flexr
       out.puts keyword_table_labels(parsed.config, among: emitted)
       out.puts backup_labels(compiled) if compiled && !rule_number && dfa_backend?(parsed, options)
       print_residuals(compiled, rule_number, out) if residuals && compiled
+      print_capabilities(parsed, compiled, options, out) if capabilities
       EXIT_OK
+    end
+
+    def lexer_capabilities(parsed, compiled, options)
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
+      if options.lrama_grammar
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read(options.lrama_grammar)
+      end
+      Capabilities.derive(parsed, compiled, backend: backend, parser_contexts: !options.lrama_grammar.nil?)
+    end
+
+    def print_capabilities(parsed, compiled, options, out)
+      capabilities = lexer_capabilities(parsed, compiled, options)
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
+      out.puts "Capabilities"
+      capabilities.evidence.each do |name, locations|
+        if locations.empty?
+          detail = if %i[longest firstmatch].include?(name)
+            "backend #{backend.inspect}"
+          elsif name == :parser_contexts
+            options.lrama_grammar
+          end
+          out.puts [name, detail].compact.join("  ")
+          next
+        end
+        locations.each do |starting, ending|
+          line = parsed.source.byteslice(0, starting).count("\n") + 1
+          excerpt = parsed.source.byteslice(starting...ending).lines.first&.strip
+          out.puts "#{name}  #{parsed.path}:#{line}  #{excerpt}"
+        end
+        out.puts "  incremental reuse needs `pure_actions: true`; parallel_tokens scans serially" if name == :opaque_actions
+      end
     end
 
     def dfa_backend?(parsed, options)
@@ -886,6 +928,7 @@ module Flexr
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input
               --generated             trace generated scanner
+              --capabilities          show lexer capabilities and their source locations (explain only)
               --residuals             show remaining DFA expressions (explain or trace)
               --verify                verify skeleton across all modes (executes SPEC actions)
               --target 2.0            report migration requirements (static check only)
