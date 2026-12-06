@@ -64,6 +64,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
 | `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
+| `--rbs PATH` | Output path for an RBS signature of the lexer class | Static generation |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
 | `--table-format VALUE` | `literal`, `packed` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. For `fix`, it limits the comparison search. |
@@ -114,6 +115,7 @@ Options:
       --format FMT            human | json | lrama (tokens only)
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
       --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
+      --rbs PATH              write an RBS signature for the lexer (generate only)
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input

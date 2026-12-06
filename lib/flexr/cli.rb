@@ -177,6 +177,10 @@ module Flexr
           raise ArgumentError, "--racc-grammar is only valid for generation or check" unless %i[generate check].include?(command)
 
           options.set(:racc_grammar, required_argument!(args, argument))
+        when "--rbs"
+          raise ArgumentError, "--rbs is only valid for generation" unless command == :generate
+
+          options.set(:rbs, required_argument!(args, argument))
         when "--verify"
           raise ArgumentError, "--verify is only valid for the skeleton command" unless command == :skeleton
           command_args[:verify] = true
@@ -924,6 +928,7 @@ module Flexr
               --format FMT            human | json | lrama (tokens only)
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
               --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
+              --rbs PATH              write an RBS signature for the lexer (generate only)
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input

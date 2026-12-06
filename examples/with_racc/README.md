@@ -28,11 +28,12 @@ calculator:
 ```sh
 mkdir -p tmp/with_racc
 flexr generate examples/with_racc/lexer.flexr.rb --racc-grammar examples/with_racc/parser.y \
-  -o tmp/with_racc/lexer.rb
+  -o tmp/with_racc/lexer.rb --rbs tmp/with_racc/lexer.rbs
 racc -o tmp/with_racc/parser.rb examples/with_racc/parser.y
 ruby -Ilib examples/with_racc/calculator.rb tmp/with_racc '12 - -3 + 4-1'
 ```
 
-The calculator prints `18`.
+The calculator prints `18`. `tmp/with_racc/lexer.rbs` types the token kinds
+as `:INTEGER | :PLUS | :MINUS`.
 
 See the [Racc integration guide](../../docs/how-to/integrate-with-racc.md).
