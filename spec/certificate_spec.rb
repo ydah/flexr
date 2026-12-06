@@ -54,6 +54,33 @@ RSpec.describe "flexr certify" do
     end
   end
 
+  it "reads the standalone setting and digest from the generated metadata" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        source = <<~RUBY
+          # standalone: false
+          # spec-digest: sha256:#{'0' * 64}
+          class Mini < Flexr::Lexer
+            rule("a", emit: :A)
+          end
+          __END__
+
+          # standalone: false
+          # spec-digest: sha256:#{'f' * 64}
+        RUBY
+        source << ("\n" * 1024)
+        File.binwrite("mini.flexr.rb", source.gsub("\n", "\r\n"))
+        generated = Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { standalone: true }).generate
+        digest = generated[/^# spec-digest: sha256:([0-9a-f]{64})\n# artifact-schema: /, 1]
+        expect(digest).not_to be_nil
+        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json]
+        err = StringIO.new
+        expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
+        expect(JSON.parse(File.read("cert.json")).fetch("payload_digest")).to eq(digest)
+      end
+    end
+  end
+
   it "asks users to regenerate certificates from earlier schemas" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "old.json")

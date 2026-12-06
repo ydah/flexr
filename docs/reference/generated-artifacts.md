@@ -90,7 +90,7 @@ Unicode semantics. When the runtime cannot provide a recorded capability, the
 diagnostic names every missing capability, for example
 `missing capabilities: captures, channels`. The capability check does not load
 runtime modules that are still set to autoload. `flexr stats` lists the
-capabilities of a specification, and the generated header lists the same
+capabilities of a specification, and the generated metadata lists the same
 names. Standalone files do not run the capability check because their
 embedded runtime is generated for the artifact.
 

@@ -116,6 +116,7 @@ signature whenever the lexer's token kinds change.
 
 Commit generated files when downstream consumers should not need Prism, or
 generate them in the build when the source is the only artifact you distribute.
-The generated header records the source path, payload digest, Unicode snapshot,
-backend, compilation mode, and standalone setting. Use the digest and
-`generated:verify` in CI to detect stale committed output.
+The opening comment names the Flexr version and the source file to edit.
+The payload digest, Unicode version, backend, and other generation settings
+appear at the end of the Ruby code, before any `__END__` data. Use the digest
+and `generated:verify` in CI to detect stale committed output.
