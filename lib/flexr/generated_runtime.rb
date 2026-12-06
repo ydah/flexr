@@ -137,3 +137,5 @@ module Flexr
     end
   end
 end
+
+require_relative "generated/runtime_capabilities" if Flexr::Generated::ARTIFACT_SCHEMA_VERSION == 3
