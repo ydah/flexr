@@ -260,12 +260,12 @@ For an unknown escape such as `\q`, use `rule(/q/)` only if `q` is the
 intended literal character. Keep the original action and regexp options.
 Inside a character class, `\1` matches the same control character as `\x01`.
 
-When raw regexp sources contain control or meta escapes, their help gives
-hexadecimal alternatives: `rule(/\cA/)` and `rule(/\C-A/)` become
-`rule(/\x01/)`, while `rule(/\M-a/n)` becomes `rule(/\xE1/n)` for binary input.
-Keep the action and use the corresponding hexadecimal value for other
-characters. Ruby may already normalize these escapes in regexp literals;
-the diagnostics apply when the escape reaches the parser unchanged.
+A `Regexp.new` source such as `\c?` or `\c\x41`, without a fixed encoding,
+changes meaning after Ruby matches a non-ASCII subject. For the DEL that the
+regexp literal `/\c?/` means, the help rewrites `rule(Regexp.new('\c?'))` as
+`rule(/\x7F/)`. Keep the action. For other escapes, write the hexadecimal code
+of the intended byte. See
+[control and meta escapes](regexp.md#control-and-meta-escapes).
 
 ## Warnings
 
