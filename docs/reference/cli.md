@@ -63,6 +63,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
 | `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
+| `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
 | `--table-format VALUE` | `literal`, `packed` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. For `fix`, it limits the comparison search. |
@@ -112,6 +113,7 @@ Options:
       --color WHEN            auto | always | never
       --format FMT            human | json | lrama (tokens only)
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
+      --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input
@@ -152,6 +154,9 @@ to reproduce the profile.
 `flexr check lexer.flexr.rb --lrama-grammar parser.y` checks lexical rule
 selection for the terminal sets used by generated Lrama parser contexts.
 It reads the specification statically and requires the Lrama 0.8 gem.
+`--racc-grammar parser.y` runs the same check for a Racc grammar with the racc
+gem. It skips Racc states that reduce without reading a token, because Racc
+does not request a token in those states.
 
 - `FLEXR-W024` reports two distinct eligible terminals tied at the winning
   match length for a parser state and a lexer state. The report gives a shortest
@@ -247,7 +252,9 @@ compilation error or could not establish equality.
 flexr generate lexer.flexr.rb --standalone --target-ruby 2.5 -o lexer.rb
 ```
 
-Run the generator on Ruby 3.4 or later. It embeds the compatible runtime and
+Add `gem "parser", "~> 3.3"` to the generator project's Gemfile and run
+`bundle install` before using `--target-ruby`. Run the generator on Ruby
+3.4 or later. It embeds the compatible runtime and
 checks the artifact against the chosen Ruby grammar. The generated DFA lexer
 can load without the Flexr gem on the target Ruby.
 

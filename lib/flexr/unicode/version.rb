@@ -2,6 +2,6 @@
 
 module Flexr
   module Unicode
-    VERSION = "15.1.0"
+    VERSION = "17.0.0"
   end
 end

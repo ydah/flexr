@@ -172,6 +172,10 @@ module Flexr
           raise ArgumentError, "--lrama-grammar is only valid for generation or check" unless %i[generate check].include?(command)
 
           options.set(:lrama_grammar, required_argument!(args, argument))
+        when "--racc-grammar"
+          raise ArgumentError, "--racc-grammar is only valid for generation or check" unless %i[generate check].include?(command)
+
+          options.set(:racc_grammar, required_argument!(args, argument))
         when "--verify"
           raise ArgumentError, "--verify is only valid for the skeleton command" unless command == :skeleton
           command_args[:verify] = true
@@ -207,6 +211,10 @@ module Flexr
       raise ArgumentError, "skeleton requires static compilation; remove --eval" if command == :skeleton && options.eval_mode
       raise ArgumentError, "--lrama-grammar requires static check; remove --eval" if
         command == :check && options.lrama_grammar && options.eval_mode
+      raise ArgumentError, "--racc-grammar requires static check; remove --eval" if
+        command == :check && options.racc_grammar && options.eval_mode
+      raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
+        options.lrama_grammar && options.racc_grammar
       raise ArgumentError, "choose --input or --input-file" if command_args.key?(:input) && command_args[:input_file]
       raise ArgumentError, "--generated requires --input or --input-file" if
         command_args[:generated] && !command_args.key?(:input) && !command_args[:input_file]
@@ -483,7 +491,7 @@ module Flexr
         require_relative "grammar"
         diagnostics.concat(Grammar.diagnostics(read_spec(spec), options.grammar))
       end
-      diagnostics.concat(parser_context_diagnostics(parsed, compiled, options)) if options.lrama_grammar
+      diagnostics.concat(parser_context_diagnostics(parsed, compiled, options)) if options.lrama_grammar || options.racc_grammar
       diagnostics.select! do |diagnostic|
         options.warn_level == :all ||
           (options.warn_level == :default && diagnostic.severity != :info && diagnostic.code != "FLEXR-W016")
@@ -508,12 +516,17 @@ module Flexr
     end
 
     def parser_context_diagnostics(parsed, compiled, options)
-      require_relative "grammar/lrama"
       require_relative "grammar/context_ambiguity"
 
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       input = Source::SemanticDiff::Input.from_source(parsed: parsed, compiled: compiled, backend: backend)
-      rows, paths = Grammar::Lrama.read_with_paths(options.lrama_grammar)
+      rows, paths = if options.racc_grammar
+        require_relative "grammar/racc"
+        Grammar::Racc.read_with_paths(options.racc_grammar)
+      else
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read_with_paths(options.lrama_grammar)
+      end
       Grammar::ContextAmbiguity.diagnostics(input, rows, paths, limit: options.max_dfa_states)
     end
 
@@ -868,6 +881,7 @@ module Flexr
               --color WHEN            auto | always | never
               --format FMT            human | json | lrama (tokens only)
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
+              --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input
