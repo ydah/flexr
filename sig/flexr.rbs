@@ -272,6 +272,13 @@ module Flexr
     attr_reader diagnostics: Array[Diagnostic]
   end
 
+  module RaccIntegration
+    EOF: [false, "$end"]
+    def do_parse: () -> untyped
+    def racc_parser_state: () -> Integer
+    def next_token_from: (Lexer) -> [untyped, untyped]
+  end
+
   class RakeTask
     def initialize: (?Symbol | String) ?{ (RakeTask) -> untyped } -> void
     attr_accessor spec: String?
