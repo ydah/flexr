@@ -9,6 +9,7 @@ module Flexr
   autoload :Diagnostics, File.expand_path("diagnostics", __dir__)
   autoload :DiagnosticSet, File.expand_path("diagnostics", __dir__)
   autoload :Pattern, File.expand_path("pattern", __dir__)
+  autoload :TokenTape, File.expand_path("token_tape", __dir__)
   autoload :Recognizer, File.expand_path("runtime/interpreted", __dir__)
   autoload :Trace, File.expand_path("trace", __dir__)
 
@@ -65,6 +66,8 @@ module Flexr
     autoload :Push, File.expand_path("runtime/push", __dir__)
     autoload :Record, File.expand_path("runtime/record", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
+    autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
+    autoload :RelexSequence, File.expand_path("runtime/relex_sequence", __dir__)
     autoload :ShortestMatch, File.expand_path("runtime/interpreted", __dir__)
     autoload :TaggedTrailing, File.expand_path("runtime/interpreted", __dir__)
     autoload :Token, File.expand_path("runtime/token", __dir__)
@@ -114,7 +117,8 @@ module Flexr
       regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(pattern.to_s)
       encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : Encoding::UTF_8
       ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
-                               unicode: options[:unicode] == true).parse
+                               unicode: options[:unicode] == true,
+                               max_backreference_expansion: options[:max_backreference_expansion]).parse
       Regexp::Normalizer.new(ast, encoding: encoding, options: regexp.options).normalize
     end
   end

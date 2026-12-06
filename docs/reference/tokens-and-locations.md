@@ -20,6 +20,42 @@ Immutability is shallow: custom token values can still be mutable.
 Lazy columns use a frozen pair without mutating the record or retaining the
 lexer; `to_h` returns the resolved columns.
 
+## Token tapes
+
+`Lexer.tape(input, channels: :default, filename: nil)` scans a String or
+readable IO into a frozen `Flexr::TokenTape`. Each row holds an integer token
+type ID and an inclusive start and exclusive end byte offset. A tape keeps
+the input snapshot so you can read text and locations when you need them.
+
+```ruby
+tape = Lexer.tape(input, filename: "source.txt")
+tape.each do |type_id, byte_begin, byte_end|
+  highlight(tape.token_types.fetch(type_id), byte_begin, byte_end)
+end
+```
+
+Use `size`, `type(i)`, `type_id(i)`, `byte_begin(i)`, and `byte_end(i)`
+to read row metadata with a zero-based index. `text(i)` slices the original
+bytes and `value(i)` returns the emitted value. `location(i)` returns a
+`Location` with the same one-based columns as ordinary structured tokens.
+
+`Lexer.token_types` starts with the types named by `emits`. It adds types
+from the rules and indentation configuration. A tape appends any remaining
+types that its actions emit, in first-seen order. Use `tape.token_types` to
+resolve its IDs when a lexer can emit types dynamically.
+
+`tape.to_tokens` materializes the same token kinds and values as
+`Lexer.new(input, filename:).tokens(channels:)`. Use `channels: :all` to
+include emitted trivia and `channel(i)` to read a token's channel.
+Structured tokens retain their leading trivia. A nested input uses its own
+byte offsets and filename while delegated tokens use the parent's coordinates.
+
+Simple DFA lexers using only `emit:` and `skip:` can build position rows
+without allocating per-token strings or token objects. Firstmatch still
+allocates during regexp matching. Keyword tables, layout, channels, and user
+actions can require materializing tokens during the scan. Tape construction requires a source range for each result and
+raises `ArgumentError` if a custom scanner returns a token without one.
+
 ## Trivia channels
 
 Retain whitespace and comments in named channels when writing a formatter or

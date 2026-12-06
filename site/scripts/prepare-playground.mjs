@@ -1,4 +1,7 @@
-import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { readStableFile, stableFiles } from './stable-release.mjs';
@@ -8,6 +11,7 @@ const root = path.dirname(site);
 const output = path.join(site, 'public/playground-runtime');
 const useStable = process.env.FLEXR_PLAYGROUND_STABLE === '1';
 const files = {};
+const releaseLib = useStable ? stableFiles('lib') : [];
 async function collect(directory) {
   for (const entry of await readdir(path.join(root, directory), { withFileTypes: true })) {
     const relative = path.posix.join(directory, entry.name);
@@ -16,7 +20,7 @@ async function collect(directory) {
   }
 }
 if (useStable) {
-  for (const filename of stableFiles('lib').filter(filename => filename.endsWith('.rb'))) {
+  for (const filename of releaseLib.filter(filename => filename.endsWith('.rb'))) {
     files[`/app/${filename}`] = readStableFile(filename);
   }
 } else {
@@ -62,6 +66,50 @@ if (!releasedPresets || [htmlPreset, javascriptLexer].every(filename => released
 const payload = JSON.stringify({ files });
 await writeFile(path.join(output, 'flexr.json'), payload);
 await writeFile(path.join(output, 'presets.json'), JSON.stringify(presets));
+
+await rm(path.join(output, 'javascript'), { recursive: true, force: true });
+await rm(path.join(output, 'javascript.json'), { force: true });
+const cli = 'exe/flexr';
+const hasTarget = useStable ? releaseLib.includes('lib/flexr/javascript.rb') : existsSync(path.join(root, cli));
+if (hasTarget) {
+  const javascriptExamples = {
+    'json-example': ['json', '{"answer": 42, "ok": [true, null]}'],
+    toml: ['toml', inputs.toml],
+    graphql: ['graphql', inputs.graphql],
+    sql: ['sql', inputs.sql],
+  };
+  const manifest = {};
+  const releaseRoot = useStable ? await mkdtemp(path.join(tmpdir(), 'flexr-js-release-')) : null;
+  const cwd = releaseRoot ?? root;
+  try {
+    if (releaseRoot) {
+      for (const filename of [...releaseLib, cli]) {
+        const destination = path.join(releaseRoot, filename);
+        await mkdir(path.dirname(destination), { recursive: true });
+        await writeFile(destination, files[`/app/${filename}`] ?? readStableFile(filename));
+      }
+    }
+    await mkdir(path.join(output, 'javascript'), { recursive: true });
+    for (const [name, [example, input]] of Object.entries(javascriptExamples)) {
+      const spec = `examples/${example}/lexer.flexr.rb`;
+      const source = await readSource(spec);
+      if (releaseRoot) {
+        const destination = path.join(releaseRoot, spec);
+        await mkdir(path.dirname(destination), { recursive: true });
+        await writeFile(destination, source);
+      }
+      const module = `javascript/${example}.mjs`;
+      execFileSync(process.env.FLEXR_RUBY || 'ruby', ['-Ilib', cli, 'generate', spec, '--target', 'js', '-o', path.join(output, module)],
+        { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+      const generated = await readFile(path.join(output, module), 'utf8');
+      manifest[name] = { source, input, module, bytes: Buffer.byteLength(generated), header: generated.slice(0, generated.indexOf('\n\n')) };
+    }
+    await writeFile(path.join(output, 'javascript.json'), JSON.stringify(manifest));
+    console.log(`Playground: generated ${Object.keys(manifest).length} JavaScript modules.`);
+  } finally {
+    if (releaseRoot) await rm(releaseRoot, { recursive: true, force: true });
+  }
+}
 const wasm = path.join(site, 'node_modules/@ruby/4.0-wasm-wasi/dist');
 await cp(path.join(wasm, 'ruby+stdlib.wasm'), path.join(output, 'ruby.wasm'));
 await cp(path.join(wasm, 'LICENSE'), path.join(output, 'LICENSE'));

@@ -31,9 +31,9 @@ module Flexr
     end
 
     class NFABuilder
-      def initialize(&compile_difference)
+      def initialize(&compile_operation)
         @nfa = NFA.new
-        @compile_difference = compile_difference
+        @compile_operation = compile_operation
       end
 
       def build(patterns)
@@ -76,8 +76,8 @@ module Flexr
           repeat_fragment(node.child, 0, nil)
         when Regexp::AST::Repeat
           repeat_fragment(node.child, node.minimum, node.maximum)
-        when Regexp::AST::Difference
-          dfa_fragment(@compile_difference.call(node))
+        when Regexp::AST::Difference, Regexp::AST::FirstEnding
+          dfa_fragment(@compile_operation.call(node))
         when Regexp::AST::EmbeddedDFA
           dfa_fragment(node.dfa)
         when Regexp::AST::ByteAutomaton

@@ -8,7 +8,6 @@ RSpec.describe "firstmatch overlap diagnostics" do
   def lexer_class(&)
     Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       __flexr_config.options[:warn_level] = :all
       class_eval(&)
     end
@@ -140,7 +139,6 @@ RSpec.describe "firstmatch overlap diagnostics" do
       require "flexr"
       class FirstmatchOverlapLexer < Flexr::Lexer
         backend :firstmatch
-        option :experimental
         rule(%w[a c], emit: :FIRST)
         rule(%w[b c], emit: :SECOND)
       end

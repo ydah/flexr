@@ -26,7 +26,7 @@ module RubyLsp
           diagnostics.concat(::Flexr::Automaton::KeywordTables.grouping_suggestions(compiled, tables)) if @edits.any? { |edit| edit.code == "FLEXR-I003" }
           diagnostics
         rescue ::Flexr::Error => e
-          @edits = ::Flexr::Source::Fixes.regexp_edits(parsed, e.diagnostic)
+          @edits = []
           e.diagnostic ? [e.diagnostic] : []
         rescue ArgumentError => e
           [::Flexr::Diagnostics.error("FLEXR-E017", e.message, location: [0, 0])]

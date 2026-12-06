@@ -23,7 +23,7 @@ the vendored data snapshot. Invalid UTF-8 is not silently repaired.
 
 ## Unicode snapshot
 
-The current Unicode Character Database snapshot is 15.1.0. It supplies Unicode
+The current Unicode Character Database snapshot is 17.0.0. It supplies Unicode
 properties, POSIX behavior where applicable, Unicode shorthand behavior under
 `option :unicode`, and case folding. Updating the snapshot can change generated
 output and is therefore a minor-version compatibility change. Run
@@ -41,8 +41,8 @@ after upgrading; incompatible metadata produces `FLEXR-E020`.
 
 Artifacts built with a new DSL feature require a runtime that provides that
 feature. For example, a non-standalone lexer that defines named patterns with
-`pattern` needs the pattern DSL in its installed runtime. Existing v2
-artifacts continue to load on the newer runtime.
+`pattern` needs the pattern DSL in its installed runtime. When upgrading to
+Unicode 17.0.0, regenerate non-standalone lexers built with the prior snapshot.
 
 All four backends are stable. `table`, `direct`, and `auto` use longest-match
 selection; `firstmatch` follows rule and regexp alternative order. It does not

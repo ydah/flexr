@@ -24,6 +24,53 @@ position can pass their Symbols to `lexer.racc_next_token(expect: terminals)`.
 The adapter needs to provide this array for each request. See
 [parser-driven lexing](parser-driven-lexing.md) for examples.
 
+## Use parser state contexts
+
+A lexer generated with `--racc-grammar` selects the terminal set of the
+parser's current LR state. Generate the lexer and the parser from the same
+grammar with the same Racc version so their state numbers agree. The racc gem
+is needed at generation time only.
+
+```sh
+flexr generate lexer.flexr.rb --racc-grammar parser.y -o lexer.rb
+racc -o parser.rb parser.y
+```
+
+Include `Flexr::RaccIntegration` in the parser and request tokens with
+`next_token_from`:
+
+```ruby
+---- header
+require "flexr/racc_integration"
+
+---- inner
+include Flexr::RaccIntegration
+
+def parse(lexer)
+  @lexer = lexer
+  do_parse
+end
+
+def next_token
+  next_token_from(@lexer)
+end
+```
+
+`next_token_from` passes `racc_parser_state` to
+`lexer.next_token(parser_state:)` and returns `[false, "$end"]` at EOF.
+Literal terminals such as `'+'` use `:+` in the lexer, and the integration
+returns them to Racc as `"+"`. Racc's C parse loop does not expose its state
+stack, so `do_parse` from the integration uses Racc's Ruby parse loop, which
+is slower. `yyparse` keeps the default loop and cannot use parser states.
+
+The terminal sets follow the [Lrama rules](integrate-with-lrama.md#use-parser-state-contexts),
+including default reductions and `nonassoc` errors. Check for ties before
+generating the lexer:
+
+```sh
+flexr check lexer.flexr.rb --racc-grammar parser.y --warn-as-error
+```
+
 The complete executable lexer is in
 [examples/with_racc](../../examples/with_racc/README.md). Generate the lexer
 before running a parser build if the parser should consume a committed Ruby

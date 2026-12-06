@@ -160,6 +160,14 @@ RSpec.describe "Rouge export" do
     end
   end
 
+  it "reports every rule it cannot represent" do
+    status, output, errors = export("rule(/(?<=x)a/, emit: :AFTER_X)\nrule(/b/) { emit(dynamic_token) }", "--format", "json")
+
+    expect(status).not_to eq(0)
+    expect(output).to be_empty
+    expect(JSON.parse(errors).map { |diagnostic| diagnostic.fetch("code") }).to eq(%w[FLEXR-E036 FLEXR-E036])
+  end
+
   it "rejects a mapping whose token entries are not an object" do
     mapping = write_file("tokens.json", '{"tokens":["Name.Variable"]}')
     status, output, errors = export('rule("!", emit: :OPERATOR)', "--token-map", mapping)

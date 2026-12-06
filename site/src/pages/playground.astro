@@ -1,9 +1,12 @@
 ---
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import SiteLayout from '../layouts/SiteLayout.astro';
 
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
 const presets = JSON.parse(await readFile(new URL('../../public/playground-runtime/presets.json', import.meta.url), 'utf8'));
+const javascriptManifest = new URL('../../public/playground-runtime/javascript.json', import.meta.url);
+const javascript = existsSync(javascriptManifest) ? JSON.parse(await readFile(javascriptManifest, 'utf8')) : {};
 ---
 <SiteLayout title="Playground" description="Run real flexr Ruby specifications locally, inspect diagnostics and trace decisions, and generate a scanner." playground>
   <main class="playground-shell">
@@ -12,8 +15,9 @@ const presets = JSON.parse(await readFile(new URL('../../public/playground-runti
       <h1>Follow every match.</h1>
       <p>Edit Ruby, run the real lexer, and inspect its decisions. Source and input stay in your browser.</p>
       <div class="playground-notice" role="note">
-        Run executes Ruby and its actions in a separate worker. Review shared source before running it.
-        Runs stop after five seconds; Stop cancels the worker immediately. Ruby loads only on your first run.
+        Runtime and Generated modes execute Ruby in a separate worker. Review shared Ruby before running it.
+        Ruby execution stops after five seconds. Stop cancels the worker immediately.
+        {Object.keys(javascript).length > 0 && ' JavaScript mode runs the module generated from an unedited JSON, TOML, GraphQL, or SQL example without loading Ruby.'}
       </div>
     </header>
     <section class="workbench" aria-label="flexr playground workbench">
@@ -21,6 +25,7 @@ const presets = JSON.parse(await readFile(new URL('../../public/playground-runti
         <div class="panel-heading"><label for="spec">Ruby specification</label><small>editable</small></div>
         <select id="preset" aria-label="Choose a playground preset">
           <option value="longest">Longest match</option><option value="calculator">Calculator</option><option value="json">JSON tokens</option>
+          {Object.hasOwn(javascript, 'json-example') && <option value="json-example">JSON example</option>}
           <option value="toml">TOML subset</option><option value="graphql">GraphQL subset</option><option value="sql">SQL subset</option>
           {Object.hasOwn(presets, 'absence') && <option value="absence">C comments with absence</option>}
           {Object.hasOwn(presets, 'pattern') && <option value="pattern">Named pattern algebra</option>}
@@ -36,7 +41,7 @@ const presets = JSON.parse(await readFile(new URL('../../public/playground-runti
       <div class="workbench-panel">
         <div class="panel-heading"><label for="input">Input</label><small>up to 20,000 characters</small></div>
         <textarea id="input" class="input-area" aria-label="Input to tokenize" spellcheck="false" maxlength="20000"></textarea>
-        <select id="mode" aria-label="Execution mode"><option value="runtime">Runtime mode</option><option value="generated">Generated mode</option></select>
+        <select id="mode" aria-label="Execution mode"><option value="runtime">Runtime mode</option><option value="generated">Generated mode</option>{Object.keys(javascript).length > 0 && <option value="javascript">JavaScript mode (no Ruby)</option>}</select>
         <div class="workbench-actions">
           <button class="button button-primary" type="button" data-action="run">Run</button>
           <button class="button button-secondary" type="button" data-action="stop" disabled>Stop</button>
@@ -79,7 +84,7 @@ const presets = JSON.parse(await readFile(new URL('../../public/playground-runti
         <div id="graph" class="workbench-output graph-output">Run a specification to inspect its DFA.</div>
         <details><summary>DOT output</summary><pre id="dot" class="workbench-output"></pre></details>
       </div>
-      <details class="workbench-panel full"><summary>Generated Ruby</summary><pre id="generated" class="workbench-output">The real generated scanner appears after a run.</pre></details>
+      <details class="workbench-panel full"><summary>Generated scanner</summary><pre id="generated" class="workbench-output">The real generated scanner appears after a run.</pre></details>
       <details class="workbench-panel full"><summary>Console output</summary><pre id="console" class="workbench-output"></pre></details>
     </section>
   </main>

@@ -37,12 +37,13 @@ Source ranges are available for:
 - Ruby syntax errors (`FLEXR-E010`).
 - Static DSL errors: unsupported encoding (`FLEXR-E011`), `reject` actions
   (`FLEXR-E013`), unresolved expressions or unsupported DSL structure
-  (`FLEXR-E017`), and invalid pattern or trailing-context types (`FLEXR-E018`).
+  (`FLEXR-E017`), and invalid pattern, trailing-context, or previous-token
+  filter values (`FLEXR-E018`).
 - Rule compilation errors, including empty matches (`FLEXR-E005`), repetition
   limits (`FLEXR-E007`), misplaced anchors (`FLEXR-E009`), and unsupported regexp
   constructs (`FLEXR-E014`), including errors in trailing context.
 - Rule warnings: `FLEXR-W001`, `FLEXR-W003`, `FLEXR-W010`, `FLEXR-W012`,
-  `FLEXR-W013`, and `FLEXR-W014`.
+  `FLEXR-W013`, `FLEXR-W014`, and `FLEXR-W027`.
 - Rule overlap information: `FLEXR-I001`, pointing to the lower-ranked rule.
 - State and specification diagnostics: DFA state limits (`FLEXR-E006`), empty
   states (`FLEXR-W002`), large transition tables (`FLEXR-W011`), and slow DFA
@@ -150,7 +151,7 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E013` | `reject` is not supported | Use states and `less` |
 | `FLEXR-E014` | Regexp construct is not DFA-compatible | Follow the diagnostic alternative |
 | `FLEXR-E017` | Pattern is not statically resolvable | Rewrite as a static expression or use trusted `--eval` |
-| `FLEXR-E018` | A rule pattern, trailing context, channel, priority, or `emits:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
+| `FLEXR-E018` | A rule pattern, trailing context, channel, priority, `emits:`, `after_token:`, or `not_after_token:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
 | `FLEXR-E019` | Prism is unavailable for generation | Install the generator dependencies |
 | `FLEXR-E020` | Generated artifact metadata is missing or incompatible | Regenerate with the installed flexr version |
 | `FLEXR-E021` | An action or state cycle made no input progress | Consume input or break the state cycle |
@@ -162,6 +163,9 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E027` | An error callback returned an unknown action | Return `:skip`, `:raise`, `:token`, or `:halt` |
 | `FLEXR-E028` | A keyword spelling or declaration is invalid, or the default-channel base rule cannot consume the full spelling | Correct the spelling or widen a default-channel rule declared with the base `emit:` type |
 | `FLEXR-E029` | A pattern operation has an empty language | Review the operands or the terminator |
+| `FLEXR-E036` | `flexr export` cannot represent a rule in the target, or the target would select a different match | Rewrite the rule at the location, using the witness input when one is given |
+| `FLEXR-E037` | The generator cannot load the optional parser gem for a legacy Ruby target | Add `gem "parser", "~> 3.3"` to the generator's Gemfile and run `bundle install` |
+| `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
 
 ### Pattern operations
 
@@ -177,20 +181,54 @@ visits at least 16 states and more than doubles the larger operand. The
 
 ### Regexp rewrite help
 
-For lazy and possessive quantifiers, `FLEXR-E014` shows a negated character
-class for unescaped, single-line quoted text:
+For possessive quantifiers and for lazy `??` and `{n,m}?`, `FLEXR-E014`
+shows a negated character class for unescaped, single-line quoted text:
 
 ```text
 error[FLEXR-E014]: lazy or possessive quantifier is not supported by flexr
   help: for unescaped single-line quoted text, use a negated character class: rule(/"[^"\n]*"/); keep the action; removing lazy or possessive modifiers can change matches
 ```
 
-For this form of quoted text, `/".*?"/` and `/"[^"\n]*+"/` can both be
-rewritten as `/"[^"\n]*"/`. Excluding the closing quote makes the match stop
-at the first delimiter, so adjacent strings remain separate tokens. Excluding
-`\n` preserves the line-feed restriction of `.` without `/m`. Escaped quotes
-and multiline strings need a different pattern. Simply dropping a lazy or
-possessive modifier can change which inputs match or how much text is consumed.
+For this form of quoted text, `/"[^"\n]*+"/` can be rewritten as
+`/"[^"\n]*"/`. Excluding the closing quote makes the match stop
+at the first delimiter, so adjacent strings remain separate tokens. Escaped
+quotes and multiline strings need a different pattern. Simply dropping a lazy
+or possessive modifier can change which inputs match or how much text is consumed.
+
+Flexr compiles `*?` and `+?` in the
+[supported lazy form](regexp.md#lazy-quantifiers). For any other `*?` or
+`+?`, the help rewrites terminators of different lengths with a negative
+lookahead:
+
+```text
+error[FLEXR-E014]: lazy quantifier outside a final one-character repeat before terminators of one length is not supported by flexr
+  help: for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix on one character, followed only by terminators of one length
+```
+
+The rewrite consumes a character only where no terminator starts, so it
+stops where Ruby's lazy repeat stops. On `xend`, both match `xend`.
+The rewrite can select a different terminator when one terminator is a prefix
+of another, as in `(?:a|ab)`. Ruby tries `a` first, while longest match
+selects `ab`.
+
+Under `/i`, a lazy rule also reports `FLEXR-E014` when Ruby can match one
+of its characters as several, or several as one. See
+[case-insensitive lazy rules](regexp.md#case-insensitive-lazy-rules). The
+help lists the one-character cases in a case-sensitive group:
+
+```text
+error[FLEXR-E014]: lazy quantifier where /i can fold one character to several is not supported by flexr
+  help: Ruby's /i also lets `ss` match `ß`, but flexr folds case one character at a time; if the token does not need to match `ß`, rewrite rule(/x.*?ss/i) as rule(/x.*?(?-i:[Ssſ][Ssſ])/i); keep the action
+```
+
+When the prefix changes, the rewrite replaces `*?` with a negative
+lookahead, such as `(?:(?!</(?-i:[Ssſ][Tt])yle>).)*` for
+`%r{<style>.*?</style>}mi`. A class with more than eight cases gets help
+without a rewrite.
+
+Lazy quantifiers in pattern values and `followed_by:` show the lowering as
+pattern algebra, such as `pattern('"') + (pattern(/.*"/) & upto('"'))`
+for `/".*?"/`.
 
 For atomic groups, the same quoted-text rule can replace `/"(?>[^"\n]*)"/`.
 The repeated character class cannot consume the closing quote, so this example
@@ -199,11 +237,17 @@ atomic groups in general: [Ruby's atomic grouping](https://docs.ruby-lang.org/en
 can change whether the rest of a pattern matches. The example still excludes
 escaped quotes and line feeds.
 
-For numbered backreferences, the help uses a capture with only two possible
-values. Rewrite `rule(/(a|b)\1/)` or `rule(/(a|b)\k<1>/)` as
-`rule(/(?:aa|bb)/)` and keep the action. This accepts `aa` and `bb`, while
-rejecting `ab` and `ba`. If the repeated text cannot be enumerated, split the
-rule into states and compare the matched text in actions.
+flexr expands a backreference such as `rule(/(a|b)\1/)` itself when the
+capture has the [supported shape](regexp.md#backreferences). When a capture
+has the supported shape but exceeds a size limit, the note names the limit: the
+number of strings per capture, which `option max_backreference_expansion:`
+can raise, 64 bytes per string, 256 combined alternatives, or the enumeration
+work budget. For other backreferences, the help shows the same expansion
+written by hand:
+`rule(/(a|b)\1/)` or `rule(/(a|b)\k<1>/)` becomes `rule(/(?:aa|bb)/)` with the
+same action. This accepts `aa` and `bb`, while rejecting `ab` and `ba`. If the
+repeated text cannot be enumerated, split the rule into states and compare the
+matched text in actions.
 
 For a non-recursive subexpression call, the help shows
 `rule(/(a|b)\g<1>/)` becoming `rule(/[ab]{2}/)` with the same action.
@@ -259,12 +303,12 @@ For an unknown escape such as `\q`, use `rule(/q/)` only if `q` is the
 intended literal character. Keep the original action and regexp options.
 Inside a character class, `\1` matches the same control character as `\x01`.
 
-When raw regexp sources contain control or meta escapes, their help gives
-hexadecimal alternatives: `rule(/\cA/)` and `rule(/\C-A/)` become
-`rule(/\x01/)`, while `rule(/\M-a/n)` becomes `rule(/\xE1/n)` for binary input.
-Keep the action and use the corresponding hexadecimal value for other
-characters. Ruby may already normalize these escapes in regexp literals;
-the diagnostics apply when the escape reaches the parser unchanged.
+A `Regexp.new` source such as `\c?` or `\c\x41`, without a fixed encoding,
+changes meaning after Ruby matches a non-ASCII subject. For the DEL that the
+regexp literal `/\c?/` means, the help rewrites `rule(Regexp.new('\c?'))` as
+`rule(/\x7F/)`. Keep the action. For other escapes, write the hexadecimal code
+of the intended byte. See
+[control and meta escapes](regexp.md#control-and-meta-escapes).
 
 ## Warnings
 
@@ -286,6 +330,15 @@ the diagnostics apply when the escape reaches the parser unchanged.
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
 | `FLEXR-W025` | The parser-state ambiguity check is incomplete | Inspect the reason in the diagnostic |
+| `FLEXR-W026` | An option is removed in v3.0 (reported by 2.x checks) | Delete the option from the `option` call |
+| `FLEXR-W027` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
+
+`FLEXR-E018` also rejects a rule that uses both `after_token:` and
+`not_after_token:`. If the class declares `emits` or `keywords`, it rejects a
+filter type that is not declared, emitted by a rule, `:error`, or an
+indentation type. `FLEXR-W027` needs every default-channel rule to state its
+types with `emit:` or `emits:`. Its note lists the possible previous tokens
+and names filter types that appear only on non-default channels.
 
 `--warn all` includes `FLEXR-W023` for longest-match backends. Its note
 shows the shortest prefix that visits a nonaccepting cycle after an
@@ -312,9 +365,23 @@ with informational diagnostics.
 exceed the tagged DFA's state, work, or register limit. Those patterns use
 regexp replay.
 
+`flexr check --warn all` reports `FLEXR-I007` for each rule regexp whose
+[lazy quantifier](regexp.md#lazy-quantifiers) Flexr lowers. The note shows the
+prefix, repeated character, and terminator taken from the regexp:
+
+```text
+info[FLEXR-I007]: lazy quantifier in /'.+?'/ stops at the first terminator
+  note: lowered to `'` · `.` · ((`.`* · `'`) ∩ upto(`'`))
+```
+
 `flexr check --target 2.0` includes `FLEXR-I002` with Ruby and artifact
 requirements. See the [v2 migration guide](../migration-v2.md) for the static
 check's limits and opt-in runtime deprecation warnings.
+
+`flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
+runtime ABI requirements. On 2.x it also reports `FLEXR-W026` at each removed
+option; 3.0 rejects those options while reading the specification. See the
+[v3 migration guide](../migration-v3.md).
 
 `check --warn all` also reports `FLEXR-I001` when multiple rules match the same
 input at the same length. This can happen even when both rules are reachable.
