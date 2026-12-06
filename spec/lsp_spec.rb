@@ -3,7 +3,6 @@
 require "json"
 require "open3"
 require "rbconfig"
-require "timeout"
 require_relative "../lib/flexr/lsp/transport"
 require_relative "../lib/flexr/text_positions"
 
@@ -17,13 +16,11 @@ RSpec.describe "flexr lsp" do
   end
 
   def receive(input)
-    Timeout.timeout(10) do
-      header = input.gets("\r\n\r\n")
-      raise "server closed its output" unless header
+    header = input.gets("\r\n\r\n")
+    raise "server closed its output" unless header
 
-      length = header[/Content-Length: (\d+)/i, 1].to_i
-      JSON.parse(input.read(length))
-    end
+    length = header[/Content-Length: (\d+)/i, 1].to_i
+    JSON.parse(input.read(length))
   end
 
   def result(input, id)
@@ -57,6 +54,7 @@ RSpec.describe "flexr lsp" do
         Open3.popen3(RbConfig.ruby, "exe/flexr", "lsp", "--#{mode}", spec, "--token-map", map) do |stdin, stdout, stderr, process|
           stdin.binmode
           stdout.binmode
+          stdout.timeout = 10
           send_message(stdin, "initialize", {capabilities: {}}, id: 1)
           capabilities = result(stdout, 1).fetch("capabilities")
           expect(capabilities).to include("positionEncoding" => "utf-16")
