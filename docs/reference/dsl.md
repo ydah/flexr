@@ -269,8 +269,8 @@ model is valid.
 ## `option(*values, max_backreference_expansion: nil)`
 
 Adds boolean options to the specification. Stable options include
-`:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` is deprecated
-and has no effect; it is removed in v3.0 (see the [v3 migration guide](../migration-v3.md)).
+`:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` was removed
+in v3.0 and raises `ArgumentError` (see the [v3 migration guide](../migration-v3.md)).
 `:standalone` is build metadata used by standalone generation. `:input_stack`
 includes support for external callers of `push_input` in a standalone lexer.
 `:delegation` adds the [delegation helper](actions.md#delegate-a-capture-to-another-lexer)

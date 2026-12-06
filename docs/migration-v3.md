@@ -18,7 +18,8 @@ when ordinary compiler warnings are disabled with `--warn none`.
 `--warn-as-error` fails on migration warnings. The mode uses the static reader
 and cannot be combined with `--eval`. It does not execute the specification or
 scan consumer files, dependencies, or metaprogramming. A clean result does not
-prove that the application is ready.
+prove that the application is ready. On 3.0, `--target 3.0` reports only
+`FLEXR-I006`, because a removed option fails while the specification is read.
 
 ## Generated artifacts
 
@@ -56,7 +57,8 @@ option :unicode
 ```
 
 With deprecation warnings enabled, 2.x reports each `option :experimental`
-call at its source location.
+call at its source location. Flexr 3.0 raises `ArgumentError` with a pointer to
+this guide.
 
 ## Internal interfaces
 

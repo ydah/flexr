@@ -93,7 +93,6 @@ RSpec.describe "regexp engine contracts" do
       %i[table direct auto firstmatch].each do |backend|
         lexer = Class.new(Flexr::Lexer) do
           backend backend
-          option :experimental if backend == :firstmatch
           rule(rewritten) { emit :MATCH }
           rule(/./m) { emit :OTHER }
         end
@@ -152,7 +151,6 @@ RSpec.describe "regexp engine contracts" do
         lexer = Class.new(Flexr::Lexer) do
           encoding encoding
           backend backend
-          option :experimental if backend == :firstmatch
           rule(pattern) { emit :NEWLINE }
           rule(/./m, skip: true)
         end

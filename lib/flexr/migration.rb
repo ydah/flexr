@@ -30,25 +30,12 @@ module Flexr
       result
     end
 
-    def v3_diagnostics(parsed)
-      result = [Diagnostics.info(
+    # Removed options fail while the specification is read; 2.x reports them as FLEXR-W026.
+    def v3_diagnostics(_parsed)
+      [Diagnostics.info(
         "FLEXR-I006", "v3.0 uses artifact schema 3 and runtime ABI 3; regenerate all generated lexers after upgrading",
         help: "review docs/migration-v3.md; standalone lexers embed their runtime and must be regenerated too"
       )]
-      each_dsl_call(parsed) do |node|
-        next unless node.name == :option
-
-        node.arguments&.arguments&.each do |argument|
-          next unless argument.is_a?(Prism::SymbolNode) && argument.unescaped == "experimental"
-
-          result << Diagnostics.warning(
-            "FLEXR-W026", "option :experimental is removed in flexr 3.0",
-            location: [argument.location.start_offset, argument.location.end_offset],
-            help: "delete :experimental; firstmatch and the other backends do not need it"
-          )
-        end
-      end
-      result
     end
 
     def each_dsl_call(parsed)

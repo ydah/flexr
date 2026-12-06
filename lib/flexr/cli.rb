@@ -890,7 +890,7 @@ module Flexr
       klass.token_kind(overrides.fetch(:token_kind, config.fetch(:token_kind, :array)))
       klass.encoding(config.fetch(:encoding, Encoding::UTF_8))
       Array(config[:declared_tokens]).each { |token| klass.emits(token) }
-      config_options = config.fetch(:options, {}).merge(overrides.slice(:experimental, :allow_empty_match))
+      config_options = config.fetch(:options, {}).merge(overrides.slice(:allow_empty_match))
       klass.__flexr_config.options.merge!(config_options.slice(:keyword_tables, :shortest_states, :max_backreference_expansion))
       klass.indentation(**config_options[:indentation]) if config_options[:indentation]
       config_options.slice(*Configuration::BOOLEAN_OPTIONS).each do |name, value|

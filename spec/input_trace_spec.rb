@@ -6,7 +6,6 @@ RSpec.describe "input tracing" do
   def trace_class(backend = :table)
     Class.new(Flexr::Lexer) do
       backend backend
-      option :experimental if backend == :firstmatch
       rule(/if/, emit: :IF)
       rule(/[a-z]+/, emit: :IDENT)
       rule(/==/, emit: :EQ)
@@ -33,7 +32,6 @@ RSpec.describe "input tracing" do
   it "uses firstmatch priority and Ruby alternation rather than DFA longest matching" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a|ab/, emit: :FIRST)
       rule(/ab/, emit: :SECOND)
       rule(/b/, emit: :B)
@@ -215,7 +213,6 @@ RSpec.describe "input tracing" do
   it "keeps firstmatch candidates before invalid UTF-8 and records error recovery" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a/, emit: :A)
       rule(/abcdef/, emit: :LONG)
       rule(/./, emit: :OTHER)
@@ -235,7 +232,6 @@ RSpec.describe "input tracing" do
       input = File.join(directory, "input.txt")
       File.write(path, <<~RUBY)
         class InputTraceFixture < Flexr::Lexer
-          option :experimental
           rule(/if/, emit: :IF)
           rule(/[a-z]+/, emit: :IDENT)
           rule(/ +/, skip: true)
