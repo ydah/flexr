@@ -4,6 +4,14 @@ require "json"
 require "stringio"
 
 RSpec.describe "flexr certify" do
+  def with_rubylib(path)
+    previous = ENV.fetch("RUBYLIB", nil)
+    ENV["RUBYLIB"] = [path, File.expand_path("../lib", __dir__)].join(File::PATH_SEPARATOR)
+    yield
+  ensure
+    ENV["RUBYLIB"] = previous
+  end
+
   it "reproduces a certificate and detects changed evidence, inputs and artifacts" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
@@ -163,6 +171,67 @@ RSpec.describe "flexr certify" do
         err = StringIO.new
         expect(Flexr::CLI.run(%w[certify --verify cert.json -- --backend table], err: err)).to eq(2)
         expect(err.string).to include("--verify takes only a certificate")
+      end
+    end
+  end
+
+  it "refuses native certification without a native scan and accepts only the recorded selector" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule(/[a-z]+/, emit: :WORD)\n  rule(/ +/)\nend\n")
+        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb").generate
+        FileUtils.mkdir_p(%w[missing/flexr inert/flexr])
+        File.write("missing/flexr/native.rb", "require 'flexr'\nrequire 'flexr_native_ext_absent'\n")
+        File.write("inert/flexr/native.rb", "require 'flexr'\nmodule Flexr\n  module Native\n    class Table; end\n  end\nend\n")
+        missing = File.expand_path("missing")
+        inert = File.expand_path("inert")
+        args = %w[certify mini.flexr.rb --artifact mini.rb --native -o cert.json]
+        {
+          missing => "flexr-native is not available: cannot load such file -- flexr_native_ext_absent",
+          inert => "native verification never called Flexr::Native::Table"
+        }.each do |library, message|
+          err = StringIO.new
+          expect(with_rubylib(library) { Flexr::CLI.run(args, err: err) }).to eq(1)
+          expect(err.string).to include(message)
+        end
+        expect(File).not_to exist("cert.json")
+
+        err = StringIO.new
+        expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json], err: err) })
+          .to eq(0), err.string
+        report = JSON.parse(File.binread("cert.json"))
+        expect(report).to include("schema" => 1)
+        expect(report).not_to have_key("certify_arguments")
+        expect(report.fetch("parity").fetch("modes")).to eq(%w[runtime generated standalone])
+
+        forged = {
+          ["-r", "evil"] => "unsupported certify argument: -r",
+          ["--native", "--native"] => "certify arguments are not in canonical form",
+          [] => "certify arguments are not in canonical form",
+          "--native" => "certify arguments must be strings",
+          ["--native"] => "native verification never called Flexr::Native::Table"
+        }
+        forged.each do |arguments, message|
+          File.write("forged.json", JSON.generate(report.merge("schema" => 3, "certify_arguments" => arguments,
+                                                               "generator_arguments" => [], "generator_inputs" => [])))
+          err = StringIO.new
+          expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify --verify forged.json], err: err) }).not_to eq(0)
+          expect(err.string).to include(message)
+        end
+        err = StringIO.new
+        expect(Flexr::CLI.run(%w[certify --verify cert.json --native], err: err)).to eq(2)
+        expect(err.string).to include("--verify takes only a certificate")
+
+        File.write("loads_native.flexr.rb", File.read("mini.flexr.rb").sub("require 'flexr'", "require 'flexr/native'"))
+        Flexr::Generator.new("loads_native.flexr.rb", output: "loads_native.rb").generate
+        err = StringIO.new
+        args = %w[certify loads_native.flexr.rb --artifact loads_native.rb]
+        expect(with_rubylib(inert) { Flexr::CLI.run(args, out: StringIO.new, err: err) }).to eq(0), err.string
+
+        Flexr::Generator.new("mini.flexr.rb", output: "standalone.rb", options: { standalone: true }).generate
+        err = StringIO.new
+        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact standalone.rb --native], err: err)).to eq(2)
+        expect(err.string).to include("certify --native requires an artifact that loads the flexr gem")
       end
     end
   end

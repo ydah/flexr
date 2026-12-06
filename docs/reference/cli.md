@@ -6,7 +6,7 @@ The executable is `flexr`, with usage:
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr diff --base REF SPEC.rb [--format markdown]
-flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
+flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
 flexr certify --verify FILE
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge|textmate|monarch [options]
@@ -103,7 +103,7 @@ The complete help output is kept as a checked snapshot:
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr diff --base REF SPEC.rb [--format markdown]
-       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
+       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
        flexr certify --verify FILE
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge|textmate|monarch [options]
@@ -406,6 +406,59 @@ The `parity` field shows the modes that were compared:
   profile strategies. The comparison uses skeleton inputs, not the corpus.
 - With `--target-ruby`, `parity.modes` is `runtime` and `standalone`. Both run
   on the Ruby that runs `flexr`, not on Ruby 2.5 or 3.0.
+
+### Certify parity with flexr-native
+
+`--native` adds the optional `flexr-native` scanner to the comparison. Install
+the extension, or put its library and build directories on `RUBYLIB`, before
+running either command:
+
+```sh
+flexr certify lexer.flexr.rb --artifact lexer.rb --native -o lexer.cert.json
+flexr certify --verify lexer.cert.json
+```
+
+Flexr does not depend on `flexr-native` and never looks for it unless
+`--native` is given. Without the option, the certificate content stays the
+same when the extension is installed.
+
+The `native` mode loads the generated lexer in a separate Ruby process that
+runs `require "flexr/native"`. It runs the skeleton inputs through
+`next_token` and compares each result with the pure Ruby modes. A
+`TracePoint` counts calls to the C methods `Flexr::Native::Table#scan` and
+`#materialize`. When a specification loads the extension itself, the reference
+processes disable native scanning for this comparison.
+
+Certify fails in these cases and writes no certificate:
+
+- `flexr/native` cannot be loaded.
+- No skeleton input reaches the native scanner. The extension falls back to
+  Ruby for multiple lexical states, parser contexts, and other cases described
+  in its documentation.
+- The artifact is standalone. A standalone artifact contains its own runtime,
+  which the extension does not extend.
+
+Certify regenerates the artifact without the optional native action encoder.
+An artifact generated with `-rflexr/native/generator` does not match, and
+certify reports a mismatch.
+
+A certificate created with `--native` has `schema: 3`. It contains the
+`generator_arguments` and `generator_inputs` fields, even when they are empty.
+These fields are new:
+
+| Field | Content |
+|---|---|
+| `certify_arguments` | `["--native"]` |
+| `parity.native.scanned` | Compared inputs with at least one native scanner call |
+| `parity.native.fallback` | Compared inputs that ran only through the Ruby scanner |
+| `parity.native.calls` | Total native scanner calls |
+
+Replay the certificate with `flexr certify SPEC --artifact ARTIFACT` followed
+by `certify_arguments`, `--`, and `generator_arguments`. Verification accepts
+only `--native` in `certify_arguments`. That option always loads
+`flexr/native`, so certificate data cannot select a library or a command. A
+verifier that supports only schemas 1 and 2 rejects the certificate instead of
+skipping the native comparison.
 
 ## Generate for Ruby 2.5 or 3.0
 
