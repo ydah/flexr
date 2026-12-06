@@ -6,6 +6,8 @@ The executable is `flexr`, with usage:
 flexr [COMMAND] SPEC.rb [options]
 flexr diff LEFT.rb RIGHT.rb [options]
 flexr diff --base REF SPEC.rb [--format markdown]
+flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+flexr certify --verify FILE
 flexr new NAME --parser lrama|racc
 flexr export SPEC.rb --to rouge [options]
 flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
@@ -23,6 +25,7 @@ Without a command, `flexr SPEC.rb` generates Ruby. `SPEC.rb` is normally a
 | `check SPEC` | Compile and render diagnostics | Human or JSON diagnostics |
 | `fix SPEC` | Verify and apply supported diagnostic fixes | Updated spec, or full source with `--dry-run` |
 | `diff LEFT RIGHT` | Compare the first rule selection in each lexical state | Shortest differences, or a proof status |
+| `certify SPEC` | Create or verify a certificate for a generated lexer | JSON certificate or verification status |
 | `stats SPEC` | Report DFA states, byte classes, table sizes, and lexer capabilities | JSON |
 | `tokens SPEC` | Print names declared by `emits` | Space-separated names |
 | `dot SPEC` | Render the DFA as Graphviz DOT | DOT on stdout |
@@ -94,11 +97,13 @@ The complete help output is kept as a checked snapshot:
 Usage: flexr [COMMAND] SPEC.rb [options]
        flexr diff LEFT.rb RIGHT.rb [options]
        flexr diff --base REF SPEC.rb [--format markdown]
+       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+       flexr certify --verify FILE
        flexr new NAME --parser lrama|racc
        flexr export SPEC.rb --to rouge [options]
        flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
-Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
+Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
 Options:
   -o, --output PATH          generated output path
   -b, --backend NAME         table | direct | firstmatch | auto
@@ -256,6 +261,38 @@ and lookahead with named captures.
 Exit status 0 means all compared states are equal. Exit status 1 means at
 least one state differs. Exit status 2 means the command encountered a
 compilation error or could not establish equality.
+
+## Verify a generated artifact
+
+```sh
+flexr generate lexer.flexr.rb -o lexer.rb
+flexr certify lexer.flexr.rb --artifact lexer.rb --baseline origin/main -o lexer.cert.json
+flexr certify --verify lexer.cert.json
+```
+
+Run both commands from the project root. The certificate records relative
+paths, SHA-256 digests for the normalized source and artifact, its generated
+payload digest, generator and Unicode versions, required capabilities,
+transition coverage, and the runtime, generated, and standalone skeleton
+comparison. The optional baseline is pinned to the resolved Git commit. A
+change or inconclusive state is recorded with its comparison result.
+
+Certification requires a reproducible static Ruby artifact with the
+specification's default generator settings, or its standalone equivalent.
+Verification checks the recorded digests, regenerates the artifact, and
+repeats the comparisons. Both commands execute the specification's Ruby
+actions on skeleton inputs. Review input code and verify any external
+signature before replaying a certificate. A certificate contains no timestamp
+or signature, so a release job can sign its exact bytes with an external tool.
+For example, sign with an existing RSA private key. The recipient verifies
+the signature with the release public key obtained through a trusted channel,
+then replays the recorded checks from the project root.
+
+```sh
+openssl dgst -sha256 -sign release-private.pem -out lexer.cert.sig lexer.cert.json
+openssl dgst -sha256 -verify release-public.pem -signature lexer.cert.sig lexer.cert.json
+flexr certify --verify lexer.cert.json
+```
 
 ## Generate for Ruby 2.5 or 3.0
 

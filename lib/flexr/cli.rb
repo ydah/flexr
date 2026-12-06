@@ -9,7 +9,7 @@ require_relative "migration"
 
 module Flexr
   module CLI
-    COMMANDS = %w[generate check fix diff stats tokens dot explain trace skeleton bench import new lsp].freeze
+    COMMANDS = %w[generate check fix diff certify stats tokens dot explain trace skeleton bench import new lsp].freeze
     EXIT_OK = 0
     EXIT_FAILURE = 1
     EXIT_USAGE = 2
@@ -30,6 +30,10 @@ module Flexr
       end
       return version(out) if args.delete("--version")
       return new_project(args, out) if command == :new
+      if command == :certify
+        require_relative "certificate"
+        return Certificate.run(args, out)
+      end
 
       options, output, rule_number, benchmark_args, positionals, command_args = parse(args, command)
       raise ArgumentError, "lrama format is only valid for tokens" if options.format == :lrama && command != :tokens
@@ -927,11 +931,13 @@ module Flexr
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
                flexr diff --base REF SPEC.rb [--format markdown]
+               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE]
+               flexr certify --verify FILE
                flexr new NAME --parser lrama|racc
                flexr export SPEC.rb --to rouge [options]
                flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
-        Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
+        Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
         Options:
           -o, --output PATH          generated output path
           -b, --backend NAME         table | direct | firstmatch | auto

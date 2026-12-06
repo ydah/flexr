@@ -29,6 +29,7 @@ pages explain how to use those specifications.
 - [Run a lexer at runtime](how-to/run-a-lexer-at-runtime.md)
 - [Generate a lexer](how-to/generate-a-lexer.md)
 - [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md)
+- [Certify a generated lexer](how-to/certify-a-generated-lexer.md)
 - [Use states](how-to/use-states.md)
 - [Use trailing context](how-to/use-trailing-context.md)
 - [Handle errors](how-to/handle-errors.md)
