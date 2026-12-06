@@ -169,8 +169,7 @@ module Flexr
         install = "#{guard}\n#{indent}#{install}"
       end
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
-        %i[table direct].include?(effective_backend(parsed)) &&
-        parsed.rules.all? { |rule| rule.action_source.nil? || inline_simple_action(rule.action_source) }
+        %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
         parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile,
@@ -238,6 +237,16 @@ module Flexr
         end
         #{source}
       RUBY
+    end
+
+    def lightweight_actions?(parsed)
+      return false if parsed.config.dig(:options, :reject) || (parsed.respond_to?(:uses_reject) && parsed.uses_reject)
+
+      parsed.rules.all? do |rule|
+        next false if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+
+        rule.action_source.nil? || inline_simple_action(rule.action_source)
+      end
     end
 
     def parser_contexts(compiled)
