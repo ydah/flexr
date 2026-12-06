@@ -43,7 +43,11 @@ RSpec.describe "load boundaries" do
       load ARGV.fetch(0)
       forbidden = %r{/flexr/(?:automaton/(?:compiler|dfa_operations)\.rb|regexp/|unicode/(?!version\.rb)|runtime/(?:contextual_regexp|error_continuation)\.rb|trace\.rb)}
       abort "wrong generated tokens" unless LoadBoundaryLexer.new("if").tokens == [[:IF, "if"]]
-      on_demand = %r{(?:/flexr/diagnostics\.rb|/flexr/runtime/(?:interpreter|location|push|token)\.rb|/json\.rb)\z}
+      on_demand = %r{
+        /flexr/(?:action_resolver|diagnostics|automaton/(?:accel|left_context|whole_token))\.rb\z |
+        /flexr/runtime/(?:errors|interpreter|location|push|tagged_captures|token)\.rb\z |
+        /json\.rb\z
+      }x
       loaded = ($LOADED_FEATURES - before).grep(on_demand)
       abort "compiled scan loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
       abort "wrong fallback token" unless LoadBoundaryLexer.new("if").next_token(expect: [:WORD]) == [:WORD, "if"]

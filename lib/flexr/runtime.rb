@@ -5,6 +5,7 @@ raise LoadError, "flexr 2.0 requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
 require_relative "runtime/kernel"
 
 module Flexr
+  autoload :ActionResolver, File.expand_path("action_resolver", __dir__)
   autoload :Diagnostic, File.expand_path("diagnostics", __dir__)
   autoload :Diagnostics, File.expand_path("diagnostics", __dir__)
   autoload :DiagnosticSet, File.expand_path("diagnostics", __dir__)
@@ -13,6 +14,7 @@ module Flexr
   autoload :Trace, File.expand_path("trace", __dir__)
 
   module Automaton
+    autoload :Accel, File.expand_path("automaton/acceleration", __dir__)
     autoload :Analysis, File.expand_path("automaton/analysis", __dir__)
     autoload :BackendCostModel, File.expand_path("automaton/backend_cost_model", __dir__)
     autoload :ByteClassSet, File.expand_path("automaton/byte_class_set", __dir__)
@@ -20,6 +22,7 @@ module Flexr
     autoload :ContextualRegexpCompiler, File.expand_path("automaton/contextual_regexp_compiler", __dir__)
     autoload :DFAOperations, File.expand_path("automaton/dfa_operations", __dir__)
     autoload :KeywordTables, File.expand_path("automaton/keyword_tables", __dir__)
+    autoload :LeftContext, File.expand_path("automaton/left_context", __dir__)
     autoload :Minimizer, File.expand_path("automaton/minimizer", __dir__)
     autoload :NFA, File.expand_path("automaton/nfa", __dir__)
     autoload :NFABuilder, File.expand_path("automaton/nfa", __dir__)
@@ -27,6 +30,7 @@ module Flexr
     autoload :NFATransition, File.expand_path("automaton/nfa", __dir__)
     autoload :ReferenceDFA, File.expand_path("automaton/reference_dfa", __dir__)
     autoload :TaggedDFA, File.expand_path("automaton/tagged_dfa", __dir__)
+    autoload :WholeToken, File.expand_path("automaton/acceleration", __dir__)
   end
 
   module Regexp
@@ -66,8 +70,13 @@ module Flexr
     autoload :Record, File.expand_path("runtime/record", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
     autoload :ShortestMatch, File.expand_path("runtime/interpreted", __dir__)
+    autoload :TaggedCaptures, File.expand_path("runtime/tagged_captures", __dir__)
     autoload :TaggedTrailing, File.expand_path("runtime/interpreted", __dir__)
     autoload :Token, File.expand_path("runtime/token", __dir__)
+
+    errors = File.expand_path("runtime/errors", __dir__)
+    %i[TokenTooLargeError ResourceLimitError NonProgressError BufferTooLargeError StepLimitError LookaheadTooLargeError
+       StateStackOverflowError CancelledError InvalidRecoveryActionError].each { |name| autoload name, errors }
 
     private_constant :ErrorContinuation
   end
