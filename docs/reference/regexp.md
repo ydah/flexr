@@ -27,7 +27,8 @@ byte-oriented automaton. All matches start at the current lexer position.
 | `\K` | Unsupported | Use the prefix/suffix state example in `FLEXR-E014` where applicable to preserve token text and location |
 | Subexpression calls `\g<...>` | Unsupported | Inline non-recursive expressions; recursive calls need a parser or state stack |
 | `\X` | Supported | See [grapheme clusters](#grapheme-clusters) |
-| Lazy or possessive quantifiers | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
+| Lazy `*?` and `+?` before a final terminator | Supported | Rule patterns require a longest-match backend. See [lazy quantifiers](#lazy-quantifiers) |
+| Other lazy forms and possessive quantifiers | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
 | Atomic groups | Unsupported | Use the delimited-text example in `FLEXR-E014` where applicable; removing atomic groups can change matches |
 | Named groups `(?<name>...)` and `(?'name'...)` | Supported | Read values from `captures` in rule actions |
 | Conditional groups | Unsupported | Use the finite alternatives shown by `FLEXR-E014` where applicable, or separate rules and state checks |
@@ -47,6 +48,83 @@ is explicitly enabled, in which case flexr advances to guarantee progress.
 In UTF-8, `\p{Word}` and `[[:word:]]` match Alphabetic, Mark, Decimal_Number,
 Connector_Punctuation, and Join_Control characters from the vendored UCD.
 In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
+
+## Lazy quantifiers
+
+A rule regexp can end with `P X*? T` or `P X+? T`.
+
+- `P` is literal text and can be empty. Escaped characters count as literal text.
+- `X` matches one character. It can be a literal, a character class, or `.`.
+- `T` is the rest of the regexp. Every string it matches has the same number
+  of characters, such as `*/`, `["']`, or `(?:ab|ba)`.
+
+The token ends after the first `T` that starts after `P`, at the same
+position as Ruby. `+?` consumes one `X` before it looks for `T`. For example,
+`%r{/\*.*?\*/}m` stops at the first `*/`, and `/'.+?'/` matches all of `'''`.
+A terminator that overlaps itself also stops at its first start:
+`/""".*?"""/m` consumes the first seven characters of `"""a""""`.
+`X` and `T` keep their usual meaning, so `/".*?"/` does not match across
+a line feed without `/m`.
+
+`flexr check --warn all` reports `FLEXR-I007` for each lowered regexp, and
+`flexr explain` prints the lowered expression.
+
+### Case-insensitive lazy rules
+
+Under `/i`, Ruby can match one character as several characters, and several
+characters as one. `/x.*?ß/i` matches all of `xSS`, and `/x.*?ss/i` stops
+after `ß` in `xßss`. Flexr folds case one character at a time, so it would
+not match `xSS`, and it would end `xßss` after the final `ss`. To keep Ruby's
+end, Flexr reports `FLEXR-E014` for a lazy rule under `/i`, including an
+inline `(?i)`, in either of these cases:
+
+- A literal character, a bracketed class, or a `\p{...}` property in `P`,
+  `X`, or `T` can match a character whose full case fold has several
+  characters, such as `ß`, `ẞ`, `İ`, `ŉ`, `ﬁ`, `ﬆ`, or `ᾀ`.
+- Two adjacent case-insensitive literal characters in `P` or `T` can match
+  the first two characters of such a fold, such as `ss`, `st`, `ff`, `fi`,
+  `fl`, or `i` followed by U+0307. For example, `<\/style>` contains `st`,
+  which Ruby also matches as `ﬅ` or `ﬆ`.
+
+Other `/i` lazy rules compile, including `/x.*?"/i`, `%r{/\*.*?\*/}mi`,
+`/x.*?s/i`, and `/x.*?[s][s]/i`. Ruby does not join `[s][s]` into one
+string, so it does not match `ß` there. Regexps with `/n` in a binary lexer
+fold only ASCII letters and compile. A `/n` regexp without non-ASCII bytes
+in a UTF-8 lexer follows the UTF-8 rules, because Ruby applies the same
+folds to UTF-8 input.
+
+The help lists the one-character cases of each character in a
+case-sensitive group, which Ruby and Flexr match the same way. The rewrite
+no longer matches the multi-character form:
+
+```ruby
+rule(/x.*?(?-i:[Ssſ][Ssſ])/i)                 # instead of /x.*?ss/i
+rule(/x.*?(?-i:[ßẞ])/i)                       # instead of /x.*?ß/i
+```
+
+A class is not literal text, so a changed prefix uses a repeat with a
+negative lookahead instead of `*?`. This form also stops at the first
+terminator:
+
+```ruby
+# instead of %r{<style>.*?</style>}mi
+rule(%r{<(?-i:[Ssſ][Tt])yle>(?:(?!</(?-i:[Ssſ][Tt])yle>).)*</(?-i:[Ssſ][Tt])yle>}mi)
+```
+
+The check can reject a rule that Ruby matches with one-to-one folds. For
+example, Ruby does not apply multi-character folds to `\w` or `[[:alpha:]]`,
+but under `option :unicode` a bracketed `[\w]` contains `ß` and is
+rejected. A class with more than eight cases, such as `\p{L}`, gets help
+without a rewrite. Regexps without lazy quantifiers keep one-to-one case
+folding and do not report this error.
+
+Other placements report `FLEXR-E014`. This includes a repeat that is not
+last, terminators of different lengths, anchors after `T`, and named
+captures. For `/x.*?(?:end|n)/` on `xend`, Ruby stops at `end`, which starts
+first, while the first terminator to end is `n`. Lazy quantifiers in pattern
+values, `followed_by:`, and `firstmatch` rules also report `FLEXR-E014`. See
+the [lowering record](../implementations/20261205_lazy_quantifier_lowering.md)
+for the proof and verification.
 
 ## Bounded repetition
 

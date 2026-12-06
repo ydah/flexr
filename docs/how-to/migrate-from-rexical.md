@@ -51,3 +51,33 @@ ruby -e 'require "./quotes.flexr"; p Quotes.new(%q{"it" '"'"'x'"'"'}).tokens'
 The check prints nothing. A string that opens with `"` and ends with `'` is
 unmatched input. See [Backreferences](../reference/regexp.md#backreferences)
 for the expansion limit and the forms that remain unsupported.
+
+## Lazy quantifiers in copied regexps
+
+Rexical rules are Ruby regexps, and many stop at the first closing delimiter
+with `*?` or `+?`. Flexr compiles these when a literal prefix comes first, the
+repeated part is one character, and only terminators of one length follow.
+Save this specification as `comments.flexr.rb`:
+
+```ruby
+require "flexr"
+
+class Comments < Flexr::Lexer
+  rule(/[ \t\n]+/, skip: true)
+  rule(/[a-z]+/, emit: :WORD)
+  rule(/<!--.*?-->/m, emit: :COMMENT)
+end
+```
+
+```sh
+flexr explain comments.flexr.rb --rule 2
+```
+
+```text
+rule 2: [/<!--.*?-->/m]
+  /<!--.*?-->/m lowered to `<!--` · ((`.`* · `-->`) ∩ upto(`-->`))
+```
+
+The lowered expression ends at the first `-->`, as Ruby does. `flexr check`
+reports other lazy forms as `FLEXR-E014` with a rewrite. See
+[Lazy quantifiers](../reference/regexp.md#lazy-quantifiers).

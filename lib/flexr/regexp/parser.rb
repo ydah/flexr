@@ -20,6 +20,11 @@ module Flexr
       Group = Struct.new(:name, :node, :loc, keyword_init: true)
       Reference = Struct.new(:target, :preceding, :ignorecase, :feature, :loc, keyword_init: true)
       private_constant :Group, :Reference
+      LAZY_HELP = "for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as " \
+                  "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix " \
+                  "on one character, followed only by terminators of one length"
+      LazyRepeat = Struct.new(:child, :minimum, :loc, keyword_init: true)
+      private_constant :LazyRepeat
 
       attr_reader :source
 
@@ -28,6 +33,7 @@ module Flexr
         @source = source
         @reference_limit = max_backreference_expansion || DEFAULT_REFERENCE_STRINGS
         @options = options
+        @initial_options = options
         @encoding = encoding
         @unicode = unicode
         @capture_offsets = capture_offsets
@@ -37,6 +43,10 @@ module Flexr
         @capture_count = 0
         @groups = []
         @references = []
+        @named_capture = false
+        @literals = {}.compare_by_identity
+        @folded = {}.compare_by_identity
+        @lazy_repeats = 0
         offset = 0
         @byte_offsets = [0]
         source.each_char do |character|
@@ -48,6 +58,7 @@ module Flexr
       def parse
         node = parse_expression
         raise_syntax("unexpected `#{current}`") unless eof?
+        node = lower_lazy_repeat(node) if @lazy_repeats.positive?
         node = expand_references(node) unless @references.empty?
         validate_anchor_positions(node)
         node
@@ -80,10 +91,14 @@ module Flexr
         return atom unless ["*", "+", "?", "{"].include?(current)
 
         if consume?("*")
+          return lazy_repeat(atom, 0, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 0, maximum: nil, loc: span(starting))
         end
         if consume?("+")
+          return lazy_repeat(atom, 1, starting) if consume?("?")
+
           reject_postfix_quantifier
           return AST::Repeat.new(child: atom, minimum: 1, maximum: nil, loc: span(starting))
         end
@@ -156,8 +171,12 @@ module Flexr
 
           parse_escape
           return @reference.tap { |reference| reference.loc = span(starting) } if @reference
-          return AST::CharClass.new(ranges: @last_ranges, negated: false, loc: span(starting)) if @last_ranges
-          return AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting)) if @escaped_byte
+          if @last_ranges
+            node = AST::CharClass.new(ranges: @last_ranges, negated: false, loc: span(starting))
+            @folded[node] = true if ignorecase? && %w[p P].include?(@source[starting + 1])
+            return node
+          end
+          return literal(AST::ByteRange.new(lo: @last_byte, hi: @last_byte, loc: span(starting))) if @escaped_byte
           return codepoint_node(read_codepoint, span(starting)) if @escaped_value
         end
 
@@ -249,6 +268,7 @@ module Flexr
         name = read_until(closer)
         @capture_count += 1
         @groups << Group.new(name: name)
+        @named_capture = true
         @preserve_captures ? "#{opener}#{name}#{closer}" : true
       end
 
@@ -258,10 +278,17 @@ module Flexr
       end
 
       def codepoint_node(codepoint, location)
-        return AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location) if
+        return literal(AST::CodepointRange.new(lo: codepoint, hi: codepoint, loc: location)) if
           @options.nobits?(::Regexp::IGNORECASE)
 
-        AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location)
+        node = literal(AST::CharClass.new(ranges: fold_ranges([[codepoint, codepoint]]), negated: false, loc: location))
+        @folded[node] = true
+        node
+      end
+
+      def literal(node)
+        @literals[node] = true
+        node
       end
 
       def fold_ranges(ranges)
@@ -306,7 +333,9 @@ module Flexr
         expect("]")
         ranges = merge_ranges(ranges)
         ranges = fold_ranges(ranges) if @options.anybits?(::Regexp::IGNORECASE)
-        AST::CharClass.new(ranges: ranges, negated: negated, loc: span(starting))
+        node = AST::CharClass.new(ranges: ranges, negated: negated, loc: span(starting))
+        @folded[node] = true if ignorecase? && !negated
+        node
       ensure
         @class_depth -= 1
       end
@@ -818,6 +847,171 @@ module Flexr
 
         leading = node.is_a?(AST::Seq) ? node.children.find { |part| !part.is_a?(AST::Empty) } : node
         anchors.each { |anchor| anchor.kind = :line_start if anchor.kind == :bol && !anchor.equal?(leading) }
+      end
+
+      def lazy_repeat(atom, minimum, starting)
+        raise unsupported("lazy quantifier followed by a quantifier", LAZY_HELP) if ["?", "+", "*", "{"].include?(current)
+
+        @lazy_repeats += 1
+        LazyRepeat.new(child: atom, minimum: minimum, loc: span(starting))
+      end
+
+      # Ruby ends P X*? T at the first T to start. When every T has one length, that T is also the
+      # first to end, so the tail is the shortest X* T: the language (X* T) ∩ upto(T).
+      def lower_lazy_repeat(node)
+        items = sequence_items(node)
+        index = items.index { |item| item.is_a?(LazyRepeat) }
+        repeat = items[index] if index
+        prefix = items.take(index.to_i)
+        terminator = items.drop(index.to_i + 1)
+        unless repeat && @lazy_repeats == 1 && !@named_capture && prefix.all? { |item| @literals.key?(item) } &&
+               fixed_width([repeat.child]) == 1 && fixed_width(terminator)&.positive?
+          raise unsupported("lazy quantifier outside a final one-character repeat before terminators of one length",
+                            LAZY_HELP)
+        end
+        reject_multi_character_folds(node, prefix, repeat, terminator) unless @encoding == Encoding::BINARY
+
+        character = repeat.child
+        x = excerpt([character])
+        t = excerpt(terminator)
+        heads = [excerpt(prefix), (x if repeat.minimum == 1)].compact.reject(&:empty?)
+        lowered = (heads.map { |head| "`#{head}`" } + ["((`#{x}`* · `#{t}`) ∩ upto(`#{t}`))"]).join(" · ")
+        tail = AST::Seq.new(children: [AST::Star.new(child: character, loc: repeat.loc), *terminator], loc: repeat.loc)
+        head = repeat.minimum == 1 ? [character] : []
+        AST::Seq.new(children: [*prefix, *head, AST::FirstEnding.new(tail, lowered)], loc: span(0))
+      end
+
+      # Ruby's /i also matches ß as ss, and ss inside one literal string as ß. Flexr folds one character to
+      # one character, so the lazy end matches Ruby's only when no folded node can take part in such a fold.
+      def reject_multi_character_folds(node, prefix, repeat, terminator)
+        offenders = []
+        example = nil
+        [*prefix, repeat.child, *leaves(terminator)].each do |item|
+          next unless @folded.key?(item)
+
+          _, target = Unicode::CaseFold::FULL.find { |point, _| covers?(item, point) }
+          next unless target
+
+          offenders << item
+          example ||= [target.pack("U*"), excerpt([item])]
+        end
+        [prefix, terminator].each do |nodes|
+          adjacent_leaves(nodes).last.each do |pair|
+            next unless pair.all? { |item| @literals.key?(item) && @folded.key?(item) }
+
+            source, = Unicode::CaseFold::FULL.find do |_, target|
+              covers?(pair.first, target[0]) && covers?(pair.last, target[1])
+            end
+            next unless source
+
+            offenders.concat(pair)
+            example ||= [[source].pack("U"), excerpt(pair)]
+          end
+        end
+        return if offenders.empty?
+
+        offenders = offenders.uniq(&:object_id).sort_by { |item| item.loc.begin }
+        in_prefix = prefix.any? { |item| offenders.any? { |offender| offender.equal?(item) } }
+        lost, written = example
+        rewrite = case_sensitive_rewrite(node, offenders, in_prefix, repeat)
+        help = "Ruby's /i also lets `#{written}` match `#{lost}`, but flexr folds case one character at a time; "
+        help += if rewrite
+          "if the token does not need to match `#{lost}`, rewrite rule(#{regexp_text(@source)}) as " \
+            "rule(#{regexp_text(rewrite)}); keep the action"
+        else
+          lookahead = " and write the rule without *? as in rule(/x(?:(?!end|n).)*(?:end|n)/)" if in_prefix
+          "list the cases of #{offenders.map { |item| "`#{excerpt([item])}`" }.join(', ')} under (?-i:...)" \
+            "#{lookahead}; keep the action"
+        end
+        raise unsupported("lazy quantifier where /i can fold one character to several", help)
+      end
+
+      def leaves(nodes)
+        nodes.flat_map { |node| node.is_a?(AST::Seq) || node.is_a?(AST::Alt) ? leaves(node.children) : [node] }
+      end
+
+      # Returns the first leaves, the last leaves, and each pair of adjacent leaves of fixed-width nodes.
+      def adjacent_leaves(nodes)
+        nodes.reduce([nil, [], []]) do |(first, last, pairs), node|
+          head, tail, inner = case node
+          when AST::Seq then adjacent_leaves(node.children)
+          when AST::Alt then node.children.map { |child| adjacent_leaves([child]) }.transpose.map { |part| part.flatten(1) }
+          else [[node], [node], []]
+          end
+          [first || head, tail, pairs + inner + last.product(head)]
+        end
+      end
+
+      def covers?(node, point)
+        ranges = (@case_ranges ||= {}.compare_by_identity)[node] ||= materialize_class_ranges(node.ranges, negated: node.negated)
+        ranges.any? { |lo, hi| point.between?(lo, hi) }
+      end
+
+      # Lists the one-character cases of each offending node under (?-i:...). A literal prefix cannot hold
+      # those classes, so a changed prefix gets the form P(?:(?!T)X)*T, which also ends at the first T.
+      def case_sensitive_rewrite(node, offenders, in_prefix, repeat)
+        return case_sensitive_text(offenders, 0...@source.bytesize) unless in_prefix
+        return unless node.is_a?(AST::Seq) && node.children.any? { |child| child.equal?(repeat) }
+
+        prefix = case_sensitive_text(offenders, 0...repeat.loc.begin)
+        character = case_sensitive_text(offenders, repeat.loc.begin...(repeat.loc.end - 2))
+        terminator = case_sensitive_text(offenders, repeat.loc.end...@source.bytesize)
+        return unless prefix && character && terminator
+
+        "#{prefix}#{character if repeat.minimum == 1}(?:(?!#{terminator})#{character})*#{terminator}"
+      end
+
+      # Returns nil when a class has too many cases to list.
+      def case_sensitive_text(offenders, range)
+        text = @source.byteslice(range).b
+        inside = offenders.select { |item| item.loc.begin >= range.begin && item.loc.end <= range.end }
+        inside.slice_when { |left, right| left.loc.end != right.loc.begin }.reverse_each do |group|
+          classes = group.map do |item|
+            ranges = @case_ranges.fetch(item)
+            return nil if ranges.sum { |lo, hi| hi - lo + 1 } > 8
+
+            "[#{ranges.flat_map { |lo, hi| (lo..hi).map { |point| class_character(point) } }.join}]"
+          end
+          text[(group.first.loc.begin - range.begin)...(group.last.loc.end - range.begin)] = "(?-i:#{classes.join})".b
+        end
+        text.force_encoding(Encoding::UTF_8)
+      end
+
+      def class_character(point)
+        character = [point].pack("U")
+        character.match?(/\A[[:alnum:]]\z/) ? character : format("\\u{%X}", point)
+      end
+
+      def regexp_text(source)
+        ::Regexp.new(source, @initial_options & (::Regexp::IGNORECASE | ::Regexp::MULTILINE | ::Regexp::EXTENDED)).inspect
+      rescue RegexpError
+        "/#{source}/"
+      end
+
+      def sequence_items(node)
+        return node.children.flat_map { |child| sequence_items(child) } if node.is_a?(AST::Seq)
+
+        node.is_a?(AST::Empty) ? [] : [node]
+      end
+
+      def fixed_width(nodes)
+        widths = nodes.map do |node|
+          case node
+          when AST::CodepointRange, AST::ByteRange, AST::CharClass then 1
+          when AST::Seq then fixed_width(node.children)
+          when AST::Alt
+            branches = node.children.map { |child| fixed_width([child]) }.uniq
+            branches.first if branches.length == 1
+          end
+        end
+        widths.sum unless widths.include?(nil)
+      end
+
+      def excerpt(nodes)
+        nodes.map do |node|
+          text = @source.byteslice(node.loc)
+          node.is_a?(AST::Alt) ? "(?:#{text})" : text
+        end.join
       end
 
       def reject_postfix_quantifier

@@ -44,6 +44,9 @@ In shortest-match states, an input trace compares eligible body lengths.
 With a live reader, it records the selected candidate without querying the
 reader for additional candidates.
 `dot` marks accepting states and accelerated regions for visual inspection.
+`explain` prints the lowered expression under each rule regexp that ends with
+a [lazy quantifier](regexp.md#lazy-quantifiers).
+
 See the [language server reference](language-server.md) for `lsp` launch
 options and token maps.
 
@@ -262,8 +265,6 @@ as quick fixes for DFA backends.
 - `FLEXR-W001` raises the priority of a shadowed literal with `emit:` when the
   DFA shows that every previous winner can still win elsewhere. After the
   change, the literal emits its own token type on equal-length matches.
-- `FLEXR-E014` rewrites a quoted lazy dot-star to an absence group that stops
-  at the first closing quote. It preserves the regexp's newline handling.
 - `FLEXR-I003` groups adjacent literal rules into a keyword table when the
   compiler verifies the change and there are no intervening comments.
 

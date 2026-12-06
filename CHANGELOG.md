@@ -21,10 +21,15 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr export` reports every rule it cannot represent, not only the first.
 - Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) and each removed option (`FLEXR-W026`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
 - Regexp rules accept backreferences (`\1`, `\k<1>`, `\k<-1>`, and `\k<name>`) to a capture that matches exactly once, such as `/(a|b)\1/` or `/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/`. By default each referenced capture can match at most 16 distinct strings of up to 64 bytes each, and `option max_backreference_expansion: n` sets the count from 1 to 256. All referenced captures together are limited to 256 alternatives. The capture and each reference keep their own case-insensitive flag, and named groups keep their values in `captures`. Other backreferences still report `FLEXR-E014`, with a note that names the limit that was reached.
+- Regexp rules can end with a lazy repeat of one character before terminators of one length, such as `%r{/\*.*?\*/}m`, `/".*?"/`, or `/'.+?'/`. The token ends at the same position as in Ruby. Other lazy forms still report `FLEXR-E014`, and `flexr check --warn all` reports `FLEXR-I007` for each lowered regexp.
 
 ### Deprecated
 
 - `option :experimental` has no effect and is removed in 3.0. With deprecation warnings enabled, flexr reports each use at its call site.
+
+### Removed
+
+- `flexr fix` and the Ruby LSP add-on no longer rewrite `/".*?"/` to an absence group, because the original rule now compiles.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 

@@ -180,20 +180,54 @@ visits at least 16 states and more than doubles the larger operand. The
 
 ### Regexp rewrite help
 
-For lazy and possessive quantifiers, `FLEXR-E014` shows a negated character
-class for unescaped, single-line quoted text:
+For possessive quantifiers and for lazy `??` and `{n,m}?`, `FLEXR-E014`
+shows a negated character class for unescaped, single-line quoted text:
 
 ```text
 error[FLEXR-E014]: lazy or possessive quantifier is not supported by flexr
   help: for unescaped single-line quoted text, use a negated character class: rule(/"[^"\n]*"/); keep the action; removing lazy or possessive modifiers can change matches
 ```
 
-For this form of quoted text, `/".*?"/` and `/"[^"\n]*+"/` can both be
-rewritten as `/"[^"\n]*"/`. Excluding the closing quote makes the match stop
-at the first delimiter, so adjacent strings remain separate tokens. Excluding
-`\n` preserves the line-feed restriction of `.` without `/m`. Escaped quotes
-and multiline strings need a different pattern. Simply dropping a lazy or
-possessive modifier can change which inputs match or how much text is consumed.
+For this form of quoted text, `/"[^"\n]*+"/` can be rewritten as
+`/"[^"\n]*"/`. Excluding the closing quote makes the match stop
+at the first delimiter, so adjacent strings remain separate tokens. Escaped
+quotes and multiline strings need a different pattern. Simply dropping a lazy
+or possessive modifier can change which inputs match or how much text is consumed.
+
+Flexr compiles `*?` and `+?` in the
+[supported lazy form](regexp.md#lazy-quantifiers). For any other `*?` or
+`+?`, the help rewrites terminators of different lengths with a negative
+lookahead:
+
+```text
+error[FLEXR-E014]: lazy quantifier outside a final one-character repeat before terminators of one length is not supported by flexr
+  help: for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix on one character, followed only by terminators of one length
+```
+
+The rewrite consumes a character only where no terminator starts, so it
+stops where Ruby's lazy repeat stops. On `xend`, both match `xend`.
+The rewrite can select a different terminator when one terminator is a prefix
+of another, as in `(?:a|ab)`. Ruby tries `a` first, while longest match
+selects `ab`.
+
+Under `/i`, a lazy rule also reports `FLEXR-E014` when Ruby can match one
+of its characters as several, or several as one. See
+[case-insensitive lazy rules](regexp.md#case-insensitive-lazy-rules). The
+help lists the one-character cases in a case-sensitive group:
+
+```text
+error[FLEXR-E014]: lazy quantifier where /i can fold one character to several is not supported by flexr
+  help: Ruby's /i also lets `ss` match `ß`, but flexr folds case one character at a time; if the token does not need to match `ß`, rewrite rule(/x.*?ss/i) as rule(/x.*?(?-i:[Ssſ][Ssſ])/i); keep the action
+```
+
+When the prefix changes, the rewrite replaces `*?` with a negative
+lookahead, such as `(?:(?!</(?-i:[Ssſ][Tt])yle>).)*` for
+`%r{<style>.*?</style>}mi`. A class with more than eight cases gets help
+without a rewrite.
+
+Lazy quantifiers in pattern values and `followed_by:` show the lowering as
+pattern algebra, such as `pattern('"') + (pattern(/.*"/) & upto('"'))`
+for `/".*?"/`.
 
 For atomic groups, the same quoted-text rule can replace `/"(?>[^"\n]*)"/`.
 The repeated character class cannot consume the closing quote, so this example
@@ -321,6 +355,15 @@ with informational diagnostics.
 `flexr check --warn all` reports `FLEXR-I005` for named-capture patterns that
 exceed the tagged DFA's state, work, or register limit. Those patterns use
 regexp replay.
+
+`flexr check --warn all` reports `FLEXR-I007` for each rule regexp whose
+[lazy quantifier](regexp.md#lazy-quantifiers) Flexr lowers. The note shows the
+prefix, repeated character, and terminator taken from the regexp:
+
+```text
+info[FLEXR-I007]: lazy quantifier in /'.+?'/ stops at the first terminator
+  note: lowered to `'` · `.` · ((`.`* · `'`) ∩ upto(`'`))
+```
 
 `flexr check --target 2.0` includes `FLEXR-I002` with Ruby and artifact
 requirements. See the [v2 migration guide](../migration-v2.md) for the static

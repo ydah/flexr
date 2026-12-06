@@ -23,3 +23,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Specialize direct scanning for stable input](20261205_specialize_direct_scanning_for_stable_input.md)
 - [JavaScript target and conformance results](20261205_javascript_target.md)
 - [Editor grammar export validation](20261205_editor_grammar_export_validation.md)
+- [Lowering for lazy quantifiers before terminators of one length](20261205_lazy_quantifier_lowering.md)

@@ -170,8 +170,8 @@ RSpec.describe "regexp engine contracts" do
     end
   end
 
-  it "shows a delimited-text rewrite for lazy and possessive quantifiers" do
-    [/".*?"/, /"[^"\n]*+"/].each do |pattern|
+  it "shows a delimited-text rewrite for possessive quantifiers and lazy optional or bounded repeats" do
+    [/"[^"\n]*+"/, /"a??"/, /"a{0,9}?"/].each do |pattern|
       expect { Flexr.parse_pattern(pattern) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")
         expect(error.diagnostic.help).to include('rule(/"[^"\n]*"/)', "unescaped single-line quoted text",
