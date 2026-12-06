@@ -45,9 +45,9 @@ RSpec.describe "regexp word boundaries" do
         rule(/(?<edge>.(?<=.\b))|(?<plain>.)/) { emit :CHAR, captures }
       end
 
-      input = StringIO.new("\u1C89 ")
+      input = StringIO.new("\u{16EA0} ")
       expect(lexer.new(input, chunk_size: 1, retain_input: false).next_token)
-        .to eq([:CHAR, {edge: nil, plain: "\u1C89"}])
+        .to eq([:CHAR, {edge: "\u{16EA0}", plain: nil}])
     end
   end
 
@@ -69,8 +69,8 @@ RSpec.describe "regexp word boundaries" do
       program = <<~'RUBY'
         require "stringio"
         load ARGV.fetch(0)
-        tokens = WordBoundaryFixture.new(StringIO.new("\u1C89"), chunk_size: 1, retain_input: false).tokens
-        expected = [[:CHAR, {FlexrWordBoundary0: nil, plain: "\u1C89"}]]
+        tokens = WordBoundaryFixture.new(StringIO.new("\u{16EA0}"), chunk_size: 1, retain_input: false).tokens
+        expected = [[:CHAR, {FlexrWordBoundary0: "\u{16EA0}", plain: nil}]]
         abort tokens.inspect unless tokens == expected
       RUBY
       %i[table firstmatch].product([false, true]).each do |backend, standalone|

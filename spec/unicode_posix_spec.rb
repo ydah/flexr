@@ -139,8 +139,10 @@ RSpec.describe "Unicode POSIX and property matching" do
       Flexr::Unicode::Property.ranges(name).any? { |lo, hi| codepoint.between?(lo, hi) }
     end
 
-    expect(covers.call("Cn", 0x18db8)).to be(true)
-    expect(covers.call("Assigned", 0x18db8)).to be(false)
+    expect(covers.call("Cn", 0x0378)).to be(true)
+    expect(covers.call("Assigned", 0x0378)).to be(false)
+    expect(covers.call("Cn", 0x18db8)).to be(false)
+    expect(covers.call("Assigned", 0x18db8)).to be(true)
     expect(covers.call("Lowercase", 0x61)).to be(true)
     expect(covers.call("Uppercase", 0x41)).to be(true)
 
