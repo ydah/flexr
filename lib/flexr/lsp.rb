@@ -44,13 +44,17 @@ module Flexr
     end
 
     def usage(out, status: 0)
-      out.puts "Usage: flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH [--pure-actions]"
+      out.puts "Usage: flexr lsp (--spec SPEC | --generated LEXER.rb) --token-map PATH [--pure-actions]"
       status
     end
 
     def load_lexer(path)
       before = ObjectSpace.each_object(Class).select { |klass| klass < Lexer }
-      load File.expand_path(path)
+      if File.extname(path) == ".flexr"
+        Module.new.module_eval(Source.ruby_source(path), File.expand_path(path), 1)
+      else
+        load File.expand_path(path)
+      end
       added = ObjectSpace.each_object(Class).select { |klass| klass < Lexer } - before
       raise ArgumentError, "#{path} must define one Flexr::Lexer class" unless added.one?
 

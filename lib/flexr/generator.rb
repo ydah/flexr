@@ -9,7 +9,11 @@ require_relative "source"
 
 module Flexr
   class Generator
-    attr_reader :diagnostics, :portability
+    attr_reader :portability
+
+    def diagnostics
+      @rule_file ? @diagnostics.map { |item| @rule_file.original_diagnostic(item) } : @diagnostics
+    end
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
     INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
@@ -60,6 +64,7 @@ module Flexr
     end
 
     def generate
+      @rule_file = nil
       raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
       return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
@@ -76,7 +81,7 @@ module Flexr
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
       # passthrough writer are relative to this normalized source.
-      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      source = ruby_source
       result = if @eval_mode
         generate_from_runtime(source)
       else
@@ -88,9 +93,17 @@ module Flexr
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
       write_signature(parsed) if @options[:rbs]
       result
+    rescue CompileError => e
+      raise unless @rule_file
+
+      raise @rule_file.original_error(e)
     end
 
     private
+
+    def ruby_source
+      Source.ruby_source(@path) { |file| @rule_file = file }.gsub(/\r\n?/, "\n")
+    end
 
     def ensure_distinct_signature!(grammar)
       return unless (signature = @options[:rbs])
@@ -116,7 +129,7 @@ module Flexr
 
       require_relative "javascript"
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      source = ruby_source
       parsed = Source::PrismReader.new(source, path: @path).read
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)

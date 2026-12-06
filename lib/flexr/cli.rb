@@ -354,7 +354,7 @@ module Flexr
 
       path = base ? "#{base}:#{left_path}" : left_path
       require_relative "source/git_revision" if base
-      previous = base ? Source::PrismReader.new(Source::GitRevision.read(left_path, base).source, path: path).read : read_spec(path)
+      previous = base ? read_spec(path, Source::GitRevision.read(left_path, base).source) : read_spec(path)
       left = diff_input(previous, options)
       path = right_path
       current = read_spec(path)
@@ -372,8 +372,10 @@ module Flexr
           [[result.left, previous, "left"], [result.right, current, "right"]].each do |match, spec, side|
             next unless match
 
-            offset = spec.rules.fetch(match.rule_index).span.first
-            report.puts "  #{side} rule at line #{spec.source.byteslice(0, offset).count("\n") + 1}"
+            span = spec.rules.fetch(match.rule_index).span
+            offset = spec.rule_file ? spec.rule_file.original_span(span).first : span.first
+            source = spec.rule_file&.source || spec.source
+            report.puts "  #{side} rule at line #{source.byteslice(0, offset).count("\n") + 1}"
           end
           report.string.each_line { |line| out.print "    ", line }
         end
@@ -480,6 +482,8 @@ module Flexr
     def fix(spec, options, out, err, input:, accept_changes:)
       require_relative "source/fixes"
       path = File.realpath(spec)
+      raise ArgumentError, "fix supports Ruby DSL files only" if [spec, path].any? { |file| File.extname(file) == ".flexr" }
+
       parsed = read_spec(path)
       compiled = compile(parsed, overrides: { warn_level: :all })
       edits = Source::Fixes.edits(parsed, compiled)
@@ -545,7 +549,7 @@ module Flexr
         options.warn_level == :all ||
           (options.warn_level == :default && diagnostic.severity != :info && diagnostic.code != "FLEXR-W016")
       end
-      diagnostics.concat(emit_shorthand_suggestions(parsed)) if parsed && options.warn_level == :all
+      diagnostics.concat(emit_shorthand_suggestions(parsed)) if parsed && !parsed.rule_file && options.warn_level == :all
       if parsed && options.overrides.fetch(:backend, parsed.config[:backend]) != :firstmatch && options.warn_level != :none
         tables = parsed.config.dig(:options, :keyword_tables)
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
@@ -554,12 +558,12 @@ module Flexr
       portable = portability_diagnostics(parsed, compiled, options) if options.portable
       diagnostics.concat(portable) if portable
       set = DiagnosticSet.new
-      diagnostics.each { |diagnostic| set << diagnostic }
+      diagnostics.each { |diagnostic| set << (parsed&.rule_file&.original_diagnostic(diagnostic) || diagnostic) }
       if options.format == :json
         out.puts set.render(format: :json)
       elsif !diagnostics.empty?
         out.puts set.render(format: :human, color: options.color, path: spec,
-                            source: diagnostic_source(spec, normalize: options.eval_mode))
+                            source: parsed&.rule_file&.source || diagnostic_source(spec, normalize: options.eval_mode))
       end
       return EXIT_FAILURE if options.warn_as_error && diagnostics.any?(&:warning?)
       return EXIT_FAILURE if portable&.any?(&:error?)
@@ -616,7 +620,7 @@ module Flexr
       end
       stats = { states: stats } if stats.key?("capabilities")
       stats[:capabilities] = lexer_capabilities(parsed, compiled, options).names.to_a
-      stats[:diagnostics] = Array(compiled.diagnostics).map(&:to_h) if options.format == :json
+      stats[:diagnostics] = Array(compiled.diagnostics).map { |diagnostic| (parsed.rule_file&.original_diagnostic(diagnostic) || diagnostic).to_h } if options.format == :json
       out.puts JSON.pretty_generate(stats)
       EXIT_OK
     end
@@ -834,7 +838,7 @@ module Flexr
     def print_input_trace(spec, options, trace_args, out)
       require_relative "trace"
       parsed = read_spec(spec)
-      source = trace_args[:generated] ? generate(spec, options) : File.read(spec)
+      source = trace_args[:generated] ? generate(spec, options) : parsed.source
       scope = Module.new
       scope.module_eval(source, spec, 1)
       namespace = parsed.class_name.start_with?("::") ? Object : scope
@@ -891,9 +895,16 @@ module Flexr
       Generator.new(spec, eval_mode: options.eval_mode, options: options.generator_options).generate
     end
 
-    def read_spec(spec)
-      source = File.binread(spec).force_encoding(Encoding::UTF_8)
-      Source::PrismReader.new(source, path: spec).read
+    def read_spec(spec, source = nil)
+      file = nil
+      ruby = Source.ruby_source(spec, source) { |rule_file| file = rule_file }
+      parsed = Source::PrismReader.new(ruby, path: spec).read
+      parsed.rule_file = file
+      parsed
+    rescue CompileError => e
+      raise unless file
+
+      raise file.original_error(e)
     end
 
     def compile(parsed, overrides: {}, residuals: false, retain_firstmatch_order: false)
@@ -922,6 +933,10 @@ module Flexr
       return Automaton::Compiler.new(klass.__flexr_spec, retain_firstmatch_order: true).compile if retain_firstmatch_order
 
       klass.compile!
+    rescue CompileError => e
+      raise unless parsed.rule_file
+
+      raise parsed.rule_file.original_error(e)
     end
 
     def required_argument!(args, option)
@@ -938,7 +953,7 @@ module Flexr
       return if max_bytes && source.bytesize > max_bytes
 
       source.force_encoding(Encoding::UTF_8)
-      normalize ? source.gsub(/\r\n?/, "\n") : source
+      normalize && File.extname(path) != ".flexr" ? source.gsub(/\r\n?/, "\n") : source
     rescue SystemCallError, IOError
       nil
     end
@@ -973,7 +988,7 @@ module Flexr
 
     def usage(out, status: EXIT_OK)
       out.puts <<~USAGE
-        Usage: flexr [COMMAND] SPEC.rb [options]
+        Usage: flexr [COMMAND] SPEC [options]
                flexr diff LEFT.rb RIGHT.rb [options]
                flexr diff --base REF SPEC.rb [--format markdown]
                flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]

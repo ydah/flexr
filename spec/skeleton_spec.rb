@@ -48,6 +48,28 @@ RSpec.describe "flexr skeleton" do
     expect(JSON.parse(verified).fetch("verification")).to include("matched" => 7, "compared" => 7)
   end
 
+  it "verifies a rule file with a require relative to the specification" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(File.join(directory, "tokens.rb"), "WORD = :WORD")
+      File.write(path, <<~RULES)
+        %%
+        [a-z]+  emit WORD
+        %%
+        require_relative "tokens"
+        class SkeletonLexer < Flexr::Lexer
+        end
+      RULES
+
+      output = StringIO.new
+      errors = StringIO.new
+      status = Flexr::CLI.run(["skeleton", path, "--verify", "--format", "json"], out: output, err: errors)
+      expect(status).to eq(0), errors.string
+      expect(JSON.parse(output.string).fetch("verification"))
+        .to include("modes" => %w[runtime generated standalone], "mismatches" => [])
+    end
+  end
+
   it "completes UTF-8 witnesses and reports edges with no valid input" do
     source = <<~'RUBY'
       class SkeletonLexer < Flexr::Lexer

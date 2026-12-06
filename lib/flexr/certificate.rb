@@ -243,7 +243,7 @@ module Flexr
         require_relative "source/semantic_diff"
         require_relative "source/git_revision"
         revision = Source::GitRevision.read(spec, baseline)
-        previous = Source::PrismReader.new(revision.source, path: spec).read
+        previous = CLI.read_spec(spec, revision.source)
         prior_backend = settings.fetch(:backend, previous.config.fetch(:backend))
         prior = CLI.compile(previous, overrides: settings, retain_firstmatch_order: prior_backend == :firstmatch)
         states = Source::SemanticDiff.new(diff_input(previous, prior, prior_backend), diff_input(parsed, compiled, backend),

@@ -26,7 +26,9 @@ module Flexr
             native_calls += 1 if %i[scan materialize].include?(event.method_id) && event.self.is_a?(Flexr::Native::Table)
           end
         end
-        if mode == "runtime"
+        if mode == "runtime" && File.extname(origin) == ".flexr"
+          eval(Flexr::Source.ruby_source(origin), TOPLEVEL_BINDING, origin, 1)
+        elsif mode == "runtime"
           load origin
         else
           eval(File.read(path, encoding: "UTF-8"), TOPLEVEL_BINDING, origin, 1)
