@@ -6,6 +6,7 @@ require_relative "runtime/kernel"
 
 module Flexr
   autoload :Pattern, File.expand_path("pattern", __dir__)
+  autoload :TokenTape, File.expand_path("token_tape", __dir__)
   autoload :Trace, File.expand_path("trace", __dir__)
 
   module Automaton
