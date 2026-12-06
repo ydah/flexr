@@ -4,7 +4,6 @@ RSpec.describe "firstmatch rule examples" do
   def lexer_class(&)
     Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       class_eval(&)
     end
   end

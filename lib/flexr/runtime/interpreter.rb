@@ -226,7 +226,7 @@ module Flexr
       def trailing_dfa(pattern)
         @trailing_dfas ||= {}
         @trailing_dfas[pattern] ||= Flexr.compile_pattern(
-          pattern, encoding: @config.encoding, options: { unicode: @config.options[:unicode] == true }
+          pattern, encoding: @config.encoding, options: @config.options.slice(:unicode, :max_backreference_expansion)
         )
       end
 

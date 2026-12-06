@@ -1,0 +1,131 @@
+# Generate a JavaScript lexer
+
+Generate an ECMAScript module from a portable specification and run it in
+Node.js or a browser. The module has no dependencies and embeds its runtime.
+
+## Check that the specification is portable
+
+```sh
+flexr check examples/toml/lexer.flexr.rb --portable
+```
+
+The check prints nothing for the TOML example. Resolve each `FLEXR-E038`
+blocker before generating. See the
+[portable subset](../reference/cli.md#check-portability).
+
+A Ruby value conversion is a blocker. The calculator example converts each
+integer with `text.to_i`:
+
+```sh
+flexr check examples/calculator/lexer.flexr.rb --portable
+```
+
+```text
+error[FLEXR-E038]: token value expression cannot be reproduced outside Ruby
+  --> examples/calculator/lexer.flexr.rb:14:37
+   |
+14 |     rule(/[0-9]+/) { emit :INTEGER, text.to_i }
+   |                                     ^^^^^^^^^
+  help: emit text, a literal, or apply a supported String operation directly to text
+```
+
+## Generate the module
+
+```sh
+flexr generate examples/toml/lexer.flexr.rb --target js -o lexer.mjs
+```
+
+Without `-o`, flexr writes `examples/toml/lexer.mjs`. Generation reads the
+specification statically and reports the first `FLEXR-E038` blocker.
+The `--standalone`,
+`--target-ruby`, `--profile`, `--lrama-grammar`, and `--eval` options apply
+only to Ruby output.
+
+## Scan input
+
+```js
+import { createLexer, TOKEN_TYPES } from "./lexer.mjs";
+
+const lexer = createLexer('title = "flexr"');
+for (const token of lexer) {
+  console.log(token.type, token.start, token.end, token.value, lexer.utf16Range(token));
+}
+```
+
+```text
+NAME 0 5 title [ 0, 5 ]
+EQUAL 6 7 = [ 6, 7 ]
+STRING 8 15 "flexr" [ 8, 15 ]
+```
+
+`createLexer` accepts a string or a `Uint8Array` of UTF-8 bytes. A string is
+encoded once with `TextEncoder`. Each token has these fields.
+
+| Field | Meaning |
+|---|---|
+| `type` | Token kind as a string, or `null` for a rule without an action |
+| `start`, `end` | UTF-8 byte offsets, matching Ruby `location.byte_begin` and `byte_end` |
+| `value` | The matched text or the value from the rule's emit operation |
+| `channel` | The emitted channel, or `"default"` |
+| `leadingTrivia` | Channel tokens that precede this token |
+
+The lexer also provides these methods and properties.
+
+| Member | Meaning |
+|---|---|
+| `nextToken()` | Next token, or `null` at the end of input |
+| `tokens()` | Remaining tokens as an array |
+| `eachToken({ channels: "all" })` | Iterate all channels, including trivia |
+| `text(token)` | Matched text decoded as UTF-8 |
+| `utf16Range(token)`, `utf16Offset(byte)` | UTF-16 offsets for editors and `String#slice` |
+| `beginState(name)`, `state` | Lexical state |
+| `byteOffset` | Next byte to scan |
+
+The module also exports `TOKEN_TYPES`, `STATES`, and `FlexrLexError`.
+Integers outside JavaScript's safe integer range use `BigInt`. Ruby symbols
+use `Symbol.for`. A byte slice that splits UTF-8 returns a `Uint8Array`.
+
+## Handle errors
+
+By default, an unmatched byte throws `FlexrLexError`. Its `code` is
+`FLEXR-E000` and its `byteOffset` is the byte position. The lexer then resumes
+after that byte, as Ruby does. Pass `errorMode` to choose another behavior.
+
+```js
+createLexer(input, { errorMode: "token" }); // emit { type: "error" } for each unmatched byte
+createLexer(input, { errorMode: "panic" }); // skip unmatched bytes
+```
+
+Set `maxTokenSize`, `maxLookaheadSize`, `maxStateStack`, or `maxSteps`
+to bound scanning. Pass an `AbortSignal` as `signal` for cancellation.
+A limit error exposes its diagnostic code and the current token's byte
+offset.
+
+## Verify against Ruby
+
+```sh
+flexr skeleton lexer.flexr.rb --verify --targets ruby,js
+```
+
+The command runs each skeleton input through the generated Ruby lexer and the
+JavaScript module with Node.js, in each error mode. It compares token kinds,
+byte ranges, text, values, the final state, and the error position. It exits
+with status 1 if any comparison differs. `--targets js` skips the comparison of
+Ruby modes.
+
+Run it on the TOML example:
+
+```sh
+flexr skeleton examples/toml/lexer.flexr.rb --verify --targets ruby,js
+```
+
+The report ends with these lines:
+
+```text
+Parity: 434/434 cases matched in runtime, generated, standalone
+Targets: 1302/1302 runs matched in ruby, js (error modes raise, token, panic)
+```
+
+For malformed UTF-8, the display text uses the replacement character and
+`utf16Offset` counts each byte outside a valid sequence as one UTF-16 unit.
+The original byte range remains available on the token.

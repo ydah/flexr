@@ -45,7 +45,6 @@ RSpec.describe "diagnostic contracts" do
 
     firstmatch = Class.new(Flexr::Lexer) do
       backend :firstmatch
-      option :experimental
       rule(/a/) { emit :A }
       rule(/b/) { emit :B }
     end

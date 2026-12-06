@@ -12,7 +12,7 @@ module Flexr
       def initialize(directory, spec, state_limit, construction:)
         @directory = directory
         @compiler = [SCHEMA_VERSION, construction, Flexr::VERSION, Unicode::VERSION, spec.encoding.name,
-                     spec.options[:unicode] == true, state_limit]
+                     spec.options[:unicode] == true, state_limit, spec.options[:max_backreference_expansion]]
       end
 
       def key(rules, resolved_patterns)

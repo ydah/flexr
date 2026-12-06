@@ -5,6 +5,45 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- Flexr installs with no runtime gem dependencies. Projects that generate
+  standalone lexers with `--target-ruby 2.5` or `3.0` must add
+  `gem "parser", "~> 3.3"` to the generator's Gemfile.
+
+### Added
+
+- Regexp sources passed to `Regexp.new` accept the control and meta escapes `\cA`, `\C-a`, and `\M-a`, including combinations such as `\M-\C-a`, inside and outside character classes. In UTF-8, meta escapes combine with neighboring escaped bytes into one character. Without a fixed regexp encoding, `\c?` and control escapes of hexadecimal or octal escapes report `FLEXR-E014` because Ruby changes their meaning after matching a non-ASCII subject.
+- Generate Racc parser-state token masks with `flexr generate --racc-grammar`. Include `Flexr::RaccIntegration` in the parser to pass its LR state to `next_token(parser_state:)`. `flexr check --racc-grammar` reports tied terminals as it does for Lrama.
+- Write an RBS signature for a generated lexer with `flexr generate --rbs PATH`. Token kinds are a union of Symbol literals, so Steep can check the kinds that callers pass and compare.
+- Run `flexr check --portable` to list the constructs a non-Ruby target cannot reproduce. Each finding has a source location and a reason. Blockers report `FLEXR-E038` and fail the check.
+- Generate a portable ECMAScript lexer with `flexr generate --target js`. Use `flexr skeleton --verify --targets ruby,js` to compare its tokens with Ruby.
+- Use the Playground’s JavaScript mode to scan the JSON, TOML, GraphQL, and SQL examples in the browser without downloading Ruby.
+- Use `flexr export SPEC --to textmate` or `--to monarch` to write a TextMate grammar or a Monaco Monarch tokenizer as JSON. Each export checks rule selection and match lengths against the specification. It also checks how the editor tokenizes one line at a time. Block comments and delimited strings become begin/end regions or Monarch states. If the editor would highlight differently, export stops with a witness input and the rule location. Monarch export also compares its regexps in Node.js and Onigmo.
+- `flexr export` reports every rule it cannot represent, not only the first.
+- Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
+- Regexp rules accept backreferences (`\1`, `\k<1>`, `\k<-1>`, and `\k<name>`) to a capture that matches exactly once, such as `/(a|b)\1/` or `/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/`. By default each referenced capture can match at most 16 distinct strings of up to 64 bytes each, and `option max_backreference_expansion: n` sets the count from 1 to 256. All referenced captures together are limited to 256 alternatives. The capture and each reference keep their own case-insensitive flag, and named groups keep their values in `captures`. Other backreferences still report `FLEXR-E014`, with a note that names the limit that was reached.
+- Regexp rules can end with a lazy repeat of one character before terminators of one length, such as `%r{/\*.*?\*/}m`, `/".*?"/`, or `/'.+?'/`. The token ends at the same position as in Ruby. Other lazy forms still report `FLEXR-E014`, and `flexr check --warn all` reports `FLEXR-I007` for each lowered regexp.
+- Use `rule(..., after_token: TYPES)` or `not_after_token: TYPES` to make a rule eligible from the previous default-channel token, such as choosing between division and a regexp literal without `expect:`. A `nil` element names the start of input. The previous token follows keyword remapping, delegated captures, indentation layout tokens, and `push_input` boundaries. Runtime, generated, standalone, streaming, push, checkpoint, incremental, and parallel scanning select the same tokens. Lexers without these options keep their existing scan paths and generated tables.
+- `FLEXR-E018` rejects a rule with both filter options and, when the class declares `emits` or `keywords`, a filter type it does not know. `FLEXR-W027` reports a filter that no possible previous token satisfies. `flexr diff` compares each lexical state after each previous token kind.
+- Call `reject!` in an action to run the next-ranked candidate from the same start, like flex's `REJECT`. Candidates keep longest-match ranking, including trailing context and shorter ends of the same rule, and pass through parser expectations and `after_token:` filters. `reject!` must come before the action emits, changes state, adjusts the match, switches input, delegates, or scans to a delimiter; afterwards it raises `Flexr::RejectAfterEffectError` (`FLEXR-E013`), even if the action rescues it. `max_reject_candidates:` (default 4,096) bounds the candidates one rejection ranks and raises `Flexr::Runtime::RejectLimitError` beyond it. Only lexical states whose rules call `reject!` pay for it. Runtime, generated, standalone, and streaming lexers select the same candidates. Incremental documents rescan these lexers in full, parallel scanning stays serial, and `flexr diff` reports the affected states as inconclusive. `firstmatch` specifications that use it fail to compile. Use `option :reject` when an action reaches `reject!` through another method.
+- Generated files record the capabilities they need. When the installed runtime cannot provide one, loading fails with `FLEXR-E020` and names every missing capability, for example `missing capabilities: captures, channels`.
+- `--table-format packed` also packs the flattened transition table of the `direct` backend. Packed tables use 16-bit integers when every value fits.
+
+### Changed
+
+- Generation writes artifact schema 3 for runtime ABI 3. Rule metadata is stored in columns, and transition tables are packed as Base64 by default. Pass `--table-format literal` to keep Ruby array literals.
+- Packed tables with at most 16,384 transition cells build dense rows on the first scan, as literal tables do. Larger packed tables are still scanned in packed form.
+
+### Upgrade notes
+
+- Regenerate non-standalone generated lexers. This runtime rejects schema 2 files with `FLEXR-E020` and the note `schema_version=2 (expected 3)`, and a flexr 2.3 runtime rejects schema 3 files in the same way, so deploy regenerated files together with the runtime. Standalone files embed their runtime and continue to load.
+- `FLEXR-E020` no longer reports messages such as `runtime does not support token channels`. Check the `missing capabilities:` note instead.
+- The tables in regenerated files are Base64 strings. Pass `--table-format literal` if you review table changes in diffs.
+
+### Removed
+
+- `option :experimental` raises an error. Delete the option when upgrading to 3.0.
+- `flexr fix` and the Ruby LSP add-on no longer rewrite `/".*?"/` to an absence group, because the original rule now compiles.
+
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 
 ### Added

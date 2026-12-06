@@ -85,7 +85,8 @@ module Flexr
 
       def match_stream_pattern(pattern, subject, reference:)
         Regexp::Matcher.match(pattern, subject, encoding: @config.encoding,
-                              unicode: @config.options[:unicode] == true, reference: reference)
+                              unicode: @config.options[:unicode] == true, reference: reference,
+                              max_backreference_expansion: @config.options[:max_backreference_expansion])
       end
 
       def stream_subject(buffer, position)
@@ -136,8 +137,8 @@ module Flexr
       def minimum_match_bytes(pattern)
         return 1 if posix_pattern?(pattern)
 
-        ast = Regexp::Parser.new(pattern.source, options: pattern.options,
-                                 encoding: pattern.encoding, unicode: true).parse
+        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
+                                 max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
         minimum_ast_bytes(ast)
       rescue CompileError, RegexpError
         1
@@ -176,8 +177,8 @@ module Flexr
       def possible_first_byte?(pattern, byte)
         return true if posix_pattern?(pattern)
 
-        ast = Regexp::Parser.new(pattern.source, options: pattern.options,
-                                 encoding: pattern.encoding, unicode: true).parse
+        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
+                                 max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
         binary = !@lexer.utf8_input?
         first_byte_ranges(ast, binary: binary).any? { |lo, hi| byte.between?(lo, hi) }
       rescue CompileError, RegexpError

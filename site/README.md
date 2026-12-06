@@ -58,6 +58,21 @@ the generator apply. Specifications must be self-contained or use the bundled
 Ruby libraries; additional gems and local companion files are unavailable.
 The [ruby.wasm WASI limitations](https://ruby.github.io/ruby.wasm/README_md.html),
 including unsupported thread creation, also apply.
+
+## JavaScript mode
+
+`pnpm dev`, `pnpm build`, and `pnpm test` run `flexr generate --target js` for
+JSON, TOML, GraphQL, and SQL. Use Ruby 3.4 or later on `PATH`, or set
+`FLEXR_RUBY` to the Ruby executable. The build writes the modules and a manifest
+to `public/playground-runtime/`. When `FLEXR_PLAYGROUND_STABLE=1`, the selected
+release tag supplies the generator and examples. Tags that predate the target
+omit JavaScript mode.
+
+JavaScript mode loads the manifest and the selected module to scan input. The
+module runs on the page and displays token values, byte offsets, and UTF-16
+ranges. Use Runtime or Generated mode for edited specifications, match
+decisions, and DFA diagrams.
+
 The original three presets remain editable starting points. TOML, GraphQL, and
 SQL subset presets load the actual repository example sources, packaged at build
 time, so their lexer rules are maintained in one place.

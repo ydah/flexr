@@ -32,9 +32,19 @@ module Flexr
           input = value.is_a?(String) ? value : value.fetch("bytes").pack("C*")
           lexer = klass.new(input.force_encoding(config.encoding), filename: origin)
           lexer.begin_state(item.fetch("state").to_sym)
+          expect = item["expect"]&.map do |kind|
+            (kind.is_a?(String) ? kind : kind.fetch("bytes").pack("C*").force_encoding(kind.fetch("encoding"))).to_sym
+          end
+          arguments = if expect.nil?
+            {}
+          elsif mode == "runtime"
+            { expect: expect }
+          else
+            { parser_state: item.fetch("parser_state") }
+          end
           tokens = []
           error = begin
-            while (token = lexer.next_token)
+            while (token = lexer.next_token(**arguments))
               tokens << token
             end
             nil
@@ -51,31 +61,47 @@ module Flexr
         File.binwrite(result_path, JSON.generate(outcomes))
       RUBY
 
-      def initialize(spec, class_name:, options:)
+      def initialize(spec, class_name:, options:, modes: MODES)
         @spec = File.expand_path(spec)
         @class_name = class_name
         @options = options
+        @modes = modes
       end
 
-      def compare(cases)
+      # contexts: [{parser_state:, expect:}] repeats each case with the
+      # generated parser_state: masks against runtime expect: filtering.
+      def compare(cases, contexts: nil)
+        runs = cases.map { |item| item.slice(:state, :input) }
+        if contexts
+          runs = runs.product(contexts).map do |item, context|
+            item.merge(parser_state: context.fetch(:parser_state), expect: context.fetch(:expect).map { |kind| encode_kind(kind) })
+          end
+        end
         outcomes = Dir.mktmpdir("flexr-skeleton-verify-") do |directory|
           request = {
-            cases: cases.map { |item| item.slice(:state, :input) },
+            cases: runs,
             runtime_options: @options.slice(:backend, :token_kind, :accel),
             max_dfa_states: @options[:max_dfa_states]
           }
-          MODES.to_h { |mode| [mode, run_mode(mode, directory, request)] }
+          @modes.to_h { |mode| [mode, run_mode(mode, directory, request)] }
         end
-        mismatches = cases.each_with_index.filter_map do |item, index|
+        mismatches = runs.each_with_index.filter_map do |item, index|
           results = outcomes.transform_values { |entries| entries.fetch(index) }
           next if results.values.uniq.one?
 
-          item.slice(:state, :input).merge(outcomes: results)
+          item.merge(outcomes: results)
         end
-        { modes: MODES, compared: cases.size, matched: cases.size - mismatches.size, mismatches: mismatches }
+        result = { modes: @modes, compared: runs.size, matched: runs.size - mismatches.size, mismatches: mismatches }
+        result[:parser_states] = contexts.map { |context| context.fetch(:parser_state) } if contexts
+        result
       end
 
       private
+
+      def encode_kind(kind)
+        name = kind.to_s
+        name.ascii_only? ? name : { bytes: name.bytes, encoding: name.encoding.name }
+      end
 
       def run_mode(mode, directory, request)
         source_path = @spec
