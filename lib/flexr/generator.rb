@@ -3,15 +3,22 @@
 require "digest"
 require_relative "runtime" unless defined?(Flexr::Lexer)
 require_relative "artifact_writer"
+require_relative "capabilities"
 require_relative "codegen"
 require_relative "source"
 
 module Flexr
   class Generator
-    attr_reader :diagnostics
+    attr_reader :diagnostics, :portability
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
     INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
+
+    BATCH_EMISSION = /\Aemit :([A-Za-z_]\w*)(?:,\s*(text|true|false|nil|text\.to_f|text\.to_i|text\.byteslice\(1\.\.\.-1\)))?\z/
+    BATCH_VALUES = {
+      nil => [:text], "text" => [:text], "true" => [:literal, true], "false" => [:literal, false], "nil" => [:literal, nil],
+      "text.to_f" => [:float], "text.to_i" => [:integer], "text.byteslice(1...-1)" => [:interior]
+    }.transform_values(&:freeze).freeze
 
     RUNTIME_SOURCES = %w[
       version.rb errors.rb diagnostics.rb action_resolver.rb configuration.rb ir.rb
@@ -22,13 +29,27 @@ module Flexr
 
     DFA_ERROR_RUNTIME_SOURCES = %w[automaton/utf8.rb runtime/error_continuation.rb].freeze
     INCREMENTAL_RUNTIME_SOURCES = %w[runtime/boundary.rb runtime/relex_scanner.rb runtime/incremental.rb].freeze
+    TOKEN_TAPE_RUNTIME_SOURCES = %w[token_tape.rb].freeze
     PARALLEL_RUNTIME_SOURCES = %w[runtime/parallel_plan.rb runtime/parallel.rb].freeze
+    # Embedded runtime files whose scanner methods come from Runtime::ScanKernel.
+    SCANNER_SOURCES = {
+      "runtime/interpreter.rb" => :interpreter, "runtime/recognizer.rb" => :recognizer,
+      "runtime/backup_memo.rb" => :backup, "runtime/tagged_trailing.rb" => :tagged_trailing,
+      "runtime/shortest_match.rb" => :shortest, "runtime/firstmatch.rb" => :firstmatch
+    }.freeze
 
     MATCHER_RUNTIME_SOURCES = %w[
       regexp/ast.rb regexp/parser.rb regexp/unsupported.rb
       unicode/utf8_splitter.rb unicode/data/properties.rb unicode/data/case_folding.rb
       unicode/property.rb unicode/reference_regexp.rb unicode/case_fold.rb regexp/matcher.rb automaton/reference_dfa.rb
     ].freeze
+
+    RULE_COLUMNS = %i[
+      index patterns pattern_conditions trailing trailing_dfa priority action states channel emits capture_patterns
+      tagged_capture_program_data contextual_patterns bol_only end_anchor after_token not_after_token
+    ].freeze
+    REQUIRED_RULE_COLUMNS = %i[index patterns pattern_conditions trailing action states bol_only end_anchor].freeze
+    private_constant :RULE_COLUMNS, :REQUIRED_RULE_COLUMNS
 
     def initialize(path, output: nil, eval_mode: false, options: {})
       @path = path
@@ -39,10 +60,17 @@ module Flexr
     end
 
     def generate
+      return generate_javascript if @options[:target].to_s == "js"
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
+      raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
+        @options[:lrama_grammar] && @options[:racc_grammar]
+      raise ArgumentError, "--racc-grammar requires static generation; remove --eval" if @eval_mode && @options[:racc_grammar]
+      raise ArgumentError, "--rbs requires static generation; remove --eval" if @eval_mode && @options[:rbs]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      ArtifactWriter.ensure_distinct!(@options[:lrama_grammar], @output) if @output && @options[:lrama_grammar]
+      grammar = @options[:lrama_grammar] || @options[:racc_grammar]
+      ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
+      ensure_distinct_signature!(grammar)
       @legacy_ruby = legacy_target
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
@@ -57,10 +85,54 @@ module Flexr
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      write_signature(parsed) if @options[:rbs]
       result
     end
 
     private
+
+    def ensure_distinct_signature!(grammar)
+      return unless (signature = @options[:rbs])
+
+      [@path, grammar].compact.each { |input| ArtifactWriter.ensure_distinct!(input, signature) }
+      raise ArgumentError, "--rbs and the generated lexer must use different paths" if
+        @output && File.expand_path(signature) == File.expand_path(@output)
+    end
+
+    def write_signature(parsed)
+      require_relative "source/signature"
+      ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
+    end
+
+    JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone target_ruby profile lrama_grammar racc_grammar rbs].freeze
+    private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
+
+    def generate_javascript
+      raise ArgumentError, "--target js requires static generation; remove --eval" if @eval_mode
+      JAVASCRIPT_INCOMPATIBLE_OPTIONS.each do |name|
+        raise ArgumentError, "--target js cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
+      end
+
+      require_relative "javascript"
+      ArtifactWriter.ensure_distinct!(@path, @output) if @output
+      source = File.binread(@path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
+      parsed = Source::PrismReader.new(source, path: @path).read
+      compiled = compile_parsed(parsed)
+      @diagnostics = Array(compiled.diagnostics)
+      validate_diagnostics!(compiled)
+      portability = @portability = Portability.new(parsed, compiled, backend: effective_backend(parsed))
+      blockers = portability.diagnostics.select(&:error?)
+      unless blockers.empty?
+        diagnostic = blockers.first.dup
+        count = blockers.length == 1 ? "1 blocker" : "#{blockers.length} blockers"
+        diagnostic.note = "#{count} found; run `flexr check --portable` to list them"
+        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+      end
+      @diagnostics.concat(portability.diagnostics)
+      result = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed)).source
+      ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      result
+    end
 
     def legacy_target
       target = @options[:target_ruby]
@@ -80,104 +152,41 @@ module Flexr
     def generate_static(parsed)
       raise ArgumentError, "--profile requires a DFA backend; firstmatch cannot be profiled" if
         @options[:profile] && @options.fetch(:backend, parsed.config[:backend]).to_sym == :firstmatch
+      # Profile plans are chosen per lexer state and cannot see the previous token.
+      raise ArgumentError, "--profile does not support after_token: or not_after_token: rules" if
+        @options[:profile] && token_filters?(parsed)
+      validate_reject!(parsed) if reject?(parsed)
 
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
       validate_diagnostics!(compiled)
       contexts = parser_contexts(compiled)
+      capabilities = Capabilities.derive(parsed, compiled, backend: effective_backend(parsed), parser_contexts: !contexts.nil?)
       profile = generation_profile(parsed, compiled, optimize: contexts.nil?) if @options[:profile]
-      payload = generated_payload(parsed, compiled)
+      payload = generated_payload(parsed, compiled, capabilities)
       indent = Source::Passthrough.indentation(parsed.source, parsed.first_dsl_offset)
+      # The payload lists the lexer's capabilities; the runtime names any it lacks with FLEXR-E020.
       install = "Flexr::Generated.install_compiled!(self, #{payload})\n"
-      if contexts
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support parser-state contexts")' \
-          ' unless defined?(Flexr::Runtime::ParserContexts)'
-        install = "#{guard}\n#{indent}#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n"
-      end
+      install = "#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n" if contexts
       shortest_states = parsed.config.dig(:options, :shortest_states)
-      if shortest_states
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support shortest-match states")' \
-          ' unless defined?(Flexr::Runtime::ShortestMatch)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.config.dig(:options, :indentation)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime lacks indentation support") unless respond_to?(:indentation)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.rules.any? { |rule| !rule.priority.to_i.zero? }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support explicit rule priority")' \
-          ' unless Flexr::IR::Rule.method_defined?(:loses_priority_tie?)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if parsed.rules.any?(&:channel)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support token channels")' \
-          ' unless defined?(Flexr::Runtime::Channels)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any?(&:capture_patterns)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support named regexp captures")' \
-          ' unless defined?(Flexr::Runtime::Captures)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_end_context?(compiled) || compiled.rules.any? { |rule| rule.capture_patterns&.any?(Array) }
-        capability = if regexp_end_context?(compiled)
-          "defined?(Flexr::Automaton::EndContext)"
-        else
-          "Flexr::Automaton::Acceptance.method_defined?(:valid_end?)"
-        end
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support next-byte conditions")'
-        install = "#{guard} unless #{capability}\n#{indent}#{install}"
-      end
-      if compiled.rules.any?(&:contextual_patterns)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support ordered regexp context")' \
-          ' unless defined?(Flexr::Runtime::ContextualRegexp)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.replay } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support ordered streaming regexp selection")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:replay)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.invalid_eof } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp source-end assertions")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:invalid_eof)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if compiled.rules.any? { |rule| rule.contextual_patterns&.any? { |pattern| pattern&.capture_names } }
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp word boundary captures")'
-        guard += ' unless defined?(Flexr::Runtime::ContextualRegexp) && Flexr::Runtime::ContextualRegexp.method_defined?(:capture_names)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_lookbehind?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp lookbehind")' \
-          ' unless defined?(Flexr::Runtime::Lookbehind)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_left_context?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp left context")' \
-          ' unless defined?(Flexr::Automaton::LeftContext)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if regexp_lookahead?(compiled)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support regexp lookahead")' \
-          ' unless defined?(Flexr::Automaton::Lookahead)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
-      if uses_delegation?(parsed)
-        guard = 'Flexr::Generated.incompatible_artifact!("runtime does not support lexer delegation")' \
-          ' unless defined?(Flexr::Runtime::DelegatedTokens)'
-        install = "#{guard}\n#{indent}#{install}"
-      end
+      token_filters = token_filters?(parsed)
+      stable_direct = profile.nil? && !token_filters && stable_direct?(parsed, compiled, capabilities)
+      batch = batch_actions(parsed) if stable_direct && !standalone?(parsed)
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
-        parser_contexts: !contexts.nil?, packed: table_format == :packed, profile: profile,
+        parser_contexts: !contexts.nil?, profile: profile,
+        token_filters: token_filters, stable_direct: stable_direct, batch_actions: batch,
         deferred_acceleration: deferred_acceleration
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"
       install = "#{install}#{generated_action_source(parsed, indent)}"
+      if batch
+        install << "#{indent}FLEXR_BATCH_ACTION_SOURCE = instance_method(:__flexr_generated_execute).source_location.map(&:freeze).freeze\n"
+        install << "#{indent}private_constant :FLEXR_BATCH_ACTION_SOURCE\n"
+      end
       edits = parsed.dsl_edits.dup
       parsed.rules.each do |rule|
         next unless rule.bind_action && !rule.reads_locals && inline_simple_action(rule.action_source)
@@ -211,11 +220,39 @@ module Flexr
         "# backend: #{effective_backend(parsed)}",
         "# compiled: true",
         "# eval: #{@eval_mode}",
-        "# standalone: #{standalone?(parsed)}"
+        "# standalone: #{standalone?(parsed)}",
+        "# capabilities: #{capabilities.names.to_a.join(',')}"
       ]
       header.concat(profile.header_lines) if profile
       prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)
       Source::Passthrough.insert_after_preamble(result, "#{header.join("\n")}\n#{prefix}")
+    end
+
+    def stable_direct?(parsed, compiled, capabilities)
+      return false unless effective_backend(parsed) == :direct && compiled.machines.one? && !@legacy_ruby
+      return false if effective_options(parsed)[:allow_empty_match]
+      machine = compiled.machines.fetch(:initial)
+      return false if machine.backup_memo_states || machine.dfa.context_dependent_end?
+
+      capabilities.names.all? { |name| %i[longest opaque_actions priority].include?(name) }
+    end
+
+    def batch_actions(parsed)
+      return unless %i[array yield].include?(parsed.config.fetch(:token_kind)) && parsed.config.fetch(:eof_rules).empty?
+
+      actions = parsed.rules.map do |rule|
+        next [:skip] if rule.action == :skip
+        next [:text, rule.action[1]] if rule.action.is_a?(Array) && rule.action.first == :emit
+        next unless rule.bind_action && !rule.reads_locals
+
+        body = inline_simple_action(rule.action_source)
+        match = BATCH_EMISSION.match(body) if body
+        next unless match
+
+        kind, value = BATCH_VALUES.fetch(match[2])
+        [kind, match[1].to_sym, value]
+      end
+      actions if actions.all?
     end
 
     def generation_profile(parsed, compiled, optimize:)
@@ -250,7 +287,7 @@ module Flexr
     end
 
     def parser_contexts(compiled)
-      rows = lrama_terminal_rows
+      rows = parser_terminal_rows
       return unless rows
 
       terminal_sets = []
@@ -275,35 +312,47 @@ module Flexr
       {states: states, terminal_sets: terminal_sets, rule_masks: rule_masks}
     end
 
-    def lrama_terminal_rows
-      return unless (path = @options[:lrama_grammar])
-
-      require_relative "grammar/lrama"
-      Grammar::Lrama.read(path)
+    def parser_terminal_rows
+      if (path = @options[:lrama_grammar])
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read(path)
+      elsif (path = @options[:racc_grammar])
+        require_relative "grammar/racc"
+        Grammar::Racc.read(path)
+      end
     end
 
-    def generated_payload(parsed, compiled)
-      definitions = parsed.rules.map do |rule|
+    # Schema 3 stores one Ruby literal column per rule field. Optional columns are
+    # omitted when no rule uses them.
+    def generated_payload(parsed, compiled, capabilities)
+      rows = parsed.rules.map do |rule|
         compiled_rule = compiled.rules.fetch(rule.index)
         conditions = Array(rule.pattern_conditions).map do |condition|
           [condition.rule_index, condition.pattern_index, condition.bol_only, condition.end_anchor]
         end
-        priority = ("priority: #{rule.priority}, " unless rule.priority.to_i.zero?)
-        channel = "channel: #{ruby_literal(rule.channel)}, " if rule.channel
-        emits = "emits: #{ruby_literal(rule.emits)}, " if rule.emits
-        capture_patterns = compiled_rule.capture_patterns
-        captures = "capture_patterns: #{ruby_literal(capture_patterns)}, " if capture_patterns
         tagged = tagged_capture_expression(compiled_rule.tagged_capture_programs) if
           compiled_rule.respond_to?(:tagged_capture_programs)
-        contextual = compiled_rule.contextual_patterns
-        context = "contextual_patterns: #{ruby_literal(contextual)}, " if contextual
-        "{ index: #{rule.index}, patterns: #{ruby_literal(rule.patterns)}, pattern_conditions: #{ruby_literal(conditions)}, trailing: #{ruby_literal(rule.trailing)}, " \
-          "#{trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa)}" \
-          "#{priority}" \
-          "action: #{generated_rule_action(rule)}, states: #{rule.states.inspect}, " \
-          "#{channel}#{emits}#{captures}#{tagged}#{context}bol_only: #{ruby_literal(rule.bol_only)}, end_anchor: #{ruby_literal(rule.end_anchor)} }"
+        {
+          index: rule.index.to_s, patterns: ruby_literal(rule.patterns), pattern_conditions: ruby_literal(conditions),
+          trailing: ruby_literal(rule.trailing), trailing_dfa: trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa),
+          priority: (rule.priority.to_s unless rule.priority.to_i.zero?), action: generated_rule_action(rule),
+          states: rule.states.inspect, channel: (ruby_literal(rule.channel) if rule.channel),
+          emits: (ruby_literal(rule.emits) if rule.emits),
+          after_token: (ruby_literal(rule.after_token) if rule.respond_to?(:after_token) && rule.after_token),
+          not_after_token: (ruby_literal(rule.not_after_token) if rule.respond_to?(:not_after_token) && rule.not_after_token),
+          capture_patterns: (ruby_literal(compiled_rule.capture_patterns) if compiled_rule.capture_patterns),
+          tagged_capture_program_data: tagged,
+          contextual_patterns: (ruby_literal(compiled_rule.contextual_patterns) if compiled_rule.contextual_patterns),
+          bol_only: ruby_literal(rule.bol_only), end_anchor: ruby_literal(rule.end_anchor)
+        }
       end
-      "{ artifact: #{ruby_literal(artifact_metadata)}, rules: [#{definitions.join(', ')}], " \
+      columns = RULE_COLUMNS.filter_map do |name|
+        values = rows.map { |row| row[name] }
+        next unless REQUIRED_RULE_COLUMNS.include?(name) || values.any?
+
+        "#{name}: [#{values.map { |value| value || 'nil' }.join(', ')}]"
+      end
+      "{ artifact: #{ruby_literal(artifact_metadata(capabilities.names.to_a))}, rules: { #{columns.join(', ')} }, " \
         "backend: #{ruby_literal(effective_backend(parsed))}, " \
         "token_kind: #{ruby_literal(@options.fetch(:token_kind, parsed.config[:token_kind]))}, " \
         "encoding: #{encoding_expression(parsed.config[:encoding])}, " \
@@ -331,11 +380,11 @@ module Flexr
         {byte_classes: program.byte_classes, rows: rows, acceptances: program.acceptances, groups: program.groups,
          register_count: program.register_count, encoding: program.encoding.name}
       end
-      "tagged_capture_program_data: #{ruby_literal(definitions)}, "
+      ruby_literal(definitions)
     end
 
-    def artifact_metadata
-      Generated.artifact_metadata
+    def artifact_metadata(capabilities)
+      Generated.artifact_metadata(capabilities)
     end
 
     def compile_parsed(parsed, construction: Automaton::Compiler::DEFAULT_CONSTRUCTION)
@@ -345,7 +394,8 @@ module Flexr
       rules = parsed.rules.map do |rule|
         IR::Rule.new(index: rule.index, patterns: rule.patterns, trailing: normalize_trailing(rule.trailing),
                      action: rule.action, states: rule.states, bol_only: rule.bol_only,
-                     end_anchor: rule.end_anchor, location: rule.span, channel: rule.channel, priority: rule.priority, emits: rule.emits)
+                     end_anchor: rule.end_anchor, location: rule.span, channel: rule.channel, priority: rule.priority, emits: rule.emits,
+                     after_token: rule.after_token, not_after_token: rule.not_after_token)
       rescue CompileError => e
         e.diagnostic.location ||= rule.span if e.diagnostic
         raise
@@ -408,11 +458,11 @@ module Flexr
     end
 
     def trailing_dfa_expression(rule, parsed, dfa)
-      return "" unless rule.trailing
+      return unless rule.trailing
 
       dfa ||= Flexr.compile_pattern(normalize_trailing(rule.trailing), encoding: parsed.config[:encoding],
-                                   options: { unicode: effective_options(parsed)[:unicode] == true })
-      "trailing_dfa: #{ruby_literal(dfa_data(dfa, compression: table_compression(parsed)))}, "
+                                   options: effective_options(parsed).slice(:unicode, :max_backreference_expansion))
+      ruby_literal(dfa_data(dfa, compression: table_compression(parsed)))
     rescue CompileError => e
       e.diagnostic.location ||= rule.span if e.diagnostic
       raise
@@ -427,7 +477,8 @@ module Flexr
       data[:left_context] = dfa.left_context.to_h if dfa.left_context
       pack_tables = %i[rows full].include?(compression) || table_format == :packed
       if direct
-        data[:direct] = direct
+        # The direct backend keeps one flattened table; packing only changes its encoding.
+        data[:direct] = table_format == :packed ? Codegen::TablePacker.encode_direct(direct) : direct
       elsif pack_tables
         packed = Codegen::TablePacker.pack(dfa.transitions, compression: compression)
         data[:packed] = if table_format == :packed
@@ -451,11 +502,13 @@ module Flexr
         options[name] = @options[name] if @options.key?(name)
       end
       options[:standalone] = true if standalone?(parsed)
+      options[:reject] = true if parsed.uses_reject
       options
     end
 
     def generated_options_expression(parsed)
       options = effective_options(parsed)
+      options[:reject_states] = parsed.reject_states if parsed.reject_states
       shortest = options.delete(:shortest_states)
       literal = ruby_literal(options)
       return literal unless shortest
@@ -468,11 +521,11 @@ module Flexr
     end
 
     def table_format
-      @options.fetch(:table_format, :literal).to_sym
+      @options.fetch(:table_format, :packed).to_sym
     end
 
     def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil)
-      sources = RUNTIME_SOURCES + INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
+      sources = RUNTIME_SOURCES + INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES + TOKEN_TAPE_RUNTIME_SOURCES
       sources << "automaton/end_context.rb" if regexp_end_context?(compiled) || compiled.rules.any?(&:contextual_patterns)
       sources << "automaton/left_context.rb" if regexp_left_context?(compiled)
       sources << "runtime/lookbehind.rb" if regexp_lookbehind?(compiled)
@@ -495,6 +548,8 @@ module Flexr
         parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
+      sources << "runtime/token_filters.rb" if token_filters?(parsed)
+      sources.push("runtime/reject_limit_error.rb", "runtime/reject.rb") if reject?(parsed)
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
         compiled.rules.any? { |rule| rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs }
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)
@@ -502,13 +557,23 @@ module Flexr
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)
       sources << "rules.rb" if parsed.uses_rule_sets
-      return read_runtime_sources(sources) unless @legacy_ruby
+      scanners = embedded_scanners(parsed, sources)
+      return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
 
       helpers = %w[source/legacy_ruby_record.rb]
       helpers << "source/legacy_ruby_fiber.rb" if @legacy_ruby.version == "2.5"
       helpers << "source/legacy_ruby_match.rb" if compiled.rules.any? { |rule| rule.capture_patterns || rule.contextual_patterns }
       sources -= INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
-      @legacy_ruby.lower(read_runtime_sources(helpers + sources))
+      @legacy_ruby.lower("#{read_runtime_sources(helpers + sources)}\n#{scanners}")
+    end
+
+    # Standalone lexers embed the kernel's scanner methods for each embedded
+    # owner instead of the kernel. Loaded artifacts use eager tables, so the
+    # fixed-source scanner needs only the backend's table layout.
+    def embedded_scanners(parsed, sources)
+      layout = effective_backend(parsed) == :direct ? :direct : :rows
+      targets = SCANNER_SOURCES.filter_map { |path, target| target if sources.include?(path) }
+      Runtime::ScanKernel.standalone_source(targets, layouts: [layout])
     end
 
     def read_runtime_sources(sources)
@@ -540,6 +605,24 @@ module Flexr
 
     def matcher_runtime?(parsed)
       effective_backend(parsed) == :firstmatch || parsed.rules.any?(&:trailing)
+    end
+
+    def reject?(parsed)
+      parsed.uses_reject || parsed.config.dig(:options, :reject) == true
+    end
+
+    def validate_reject!(parsed)
+      return unless effective_backend(parsed) == :firstmatch
+
+      diagnostic = Diagnostics.error(
+        "FLEXR-E013", "reject! requires a longest-match backend",
+        help: "use backend :table, :direct, or :auto; firstmatch has no ranked candidates to retry"
+      )
+      raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+    end
+
+    def token_filters?(parsed)
+      parsed.rules.any? { |rule| rule.after_token || rule.not_after_token }
     end
 
     def uses_delegation?(parsed)
@@ -724,6 +807,9 @@ module Flexr
       if (shortest = parsed.options[:shortest_states])
         (passthrough.config[:options] ||= {})[:shortest_states] = shortest
       end
+      if (limit = parsed.options[:max_backreference_expansion])
+        (passthrough.config[:options] ||= {})[:max_backreference_expansion] = limit
+      end
       if (tables = parsed.options[:keyword_tables])
         (passthrough.config[:options] ||= {})[:keyword_tables] = tables
         passthrough.config[:declared_tokens] |= parsed.declared_tokens
@@ -735,6 +821,8 @@ module Flexr
         rule.trailing = runtime_rule.trailing
         rule.emits = runtime_rule.emits
         rule.priority = runtime_rule.priority
+        rule.after_token = runtime_rule.after_token
+        rule.not_after_token = runtime_rule.not_after_token
         next unless rule.dynamic_channel || rule.channel || runtime_rule.channel
 
         rule.channel = runtime_rule.channel

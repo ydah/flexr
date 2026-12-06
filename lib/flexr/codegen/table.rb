@@ -28,8 +28,8 @@ module Flexr
         ].join("\n")
       end
 
-      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, packed: false,
-                 profile: nil, deferred_acceleration: false)
+      def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
+                 token_filters: false, stable_direct: false, batch_actions: nil, deferred_acceleration: false)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           return <<~RUBY.lines.map { |line| indent + line }.join
@@ -46,8 +46,8 @@ module Flexr
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         memoized = memoized_body || compiled.machines.values.any?(&:backup_recovery_states)
         recovery_only = memoized && !memoized_body
-        small_table = !packed &&
-          compiled.machines.values.sum { |machine| machine.dfa.states * machine.dfa.class_count } <= DENSE_SCAN_CELL_LIMIT
+        # Packed and literal artifacts load the same tables, so only the table size selects dense rows.
+        small_table = compiled.machines.values.sum { |machine| machine.dfa.states * machine.dfa.class_count } <= DENSE_SCAN_CELL_LIMIT
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
         captures = compiled.rules.any?(&:capture_patterns)
@@ -64,7 +64,19 @@ module Flexr
         scan_cache = direct ? "@__flexr_generated_scan_layout" : "@__flexr_generated_scan_fast"
         fast_path = direct ? "__flexr_generated_direct_layout" : "__flexr_generated_fast_path?"
         expectation = "(parser_context&.expected)" if parser_contexts
+        lines.concat(stable_direct_source(indent)) if stable_direct
         lines << "#{indent}def scan_one"
+        if stable_direct
+          lines << "#{indent}  source = @__flexr_stable_scan_source"
+          lines << "#{indent}  if source && @simple_location_input && @error_mode == :raise && !@on_error &&"
+          lines << "#{indent}      !@max_steps && !@cancellation && !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)"
+          lines << "#{indent}    return __flexr_generated_scan_stable_direct(source) if @__flexr_generated_direct_source.equal?(source)"
+          lines << "#{indent}    if source.instance_of?(String) && source.singleton_methods.empty?"
+          lines << "#{indent}      @__flexr_generated_direct_source = source"
+          lines << "#{indent}      return __flexr_generated_scan_stable_direct(source)"
+          lines << "#{indent}    end"
+          lines << "#{indent}  end"
+        end
         lines << "#{indent}  parser_context = @__flexr_parser_context" if parser_contexts
         if shortest_states&.any?
           lines << "#{indent}  case @state"
@@ -72,8 +84,16 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
           lines << "#{indent}  end"
         end
-        lines << "#{indent}  if @__flexr_generated_scan_state != @state"
-        lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        if token_filters
+          # Each previous-token context scans a view of the state's DFA with ineligible acceptances removed.
+          lines << "#{indent}  context = __flexr_token_context"
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state || @__flexr_generated_scan_context != context"
+          lines << "#{indent}    machine = __flexr_token_filter_machine(@state, context)"
+          lines << "#{indent}    @__flexr_generated_scan_context = context"
+        else
+          lines << "#{indent}  if @__flexr_generated_scan_state != @state"
+          lines << "#{indent}    machine = self.class.__flexr_compiled.machines.fetch(@state)"
+        end
         lines << "#{indent}    @__flexr_generated_scan_state = @state"
         lines << "#{indent}    @__flexr_generated_scan_dfa = machine.dfa"
         if memoized
@@ -115,10 +135,13 @@ module Flexr
         lines << "#{indent}  dfa = @__flexr_generated_scan_dfa"
         if parser_contexts
           lines << "#{indent}  if parser_context"
-          lines << "#{indent}    accepts = parser_context.accepts[@state]"
-          lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
-          lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
-          lines << "#{indent}    end"
+          # Parser-state rows come from the unfiltered DFA; the interpreter applies both masks.
+          unless token_filters
+            lines << "#{indent}    accepts = parser_context.accepts[@state]"
+            lines << "#{indent}    if accepts && #{scan_cache} && @__flexr_generated_scan_simple && __flexr_parser_fast_input?"
+            lines << "#{indent}      return __flexr_generated_scan_simple(dfa, byte_pos, accepts)"
+            lines << "#{indent}    end"
+          end
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan(parser_context.expected)"
           lines << "#{indent}  end"
         end
@@ -154,39 +177,17 @@ module Flexr
           lines << "#{indent}  accelerate = false if @__flexr_generated_recover_simple && source && " \
             "!guarded_steps && !check_token_limit && accel_mode == :auto"
         end
-        lines << "#{indent}  while cursor < (source ? source.bytesize : buffer.bytesize) || buffer.ensure_available?(cursor + 1)"
-        lines << "#{indent}    if #{accelerate}"
-        lines << "#{indent}      region = __flexr_generated_acceleration_region(dfa, current)"
-        lines << "#{indent}      acceptance = dfa.accepts[current].first"
-        lines << "#{indent}      token_rule = acceptance&.rule_index"
-        lines << "#{indent}      accelerated_end = __flexr_generated_accelerate(region, cursor, token_rule, position) if region"
-        lines << "#{indent}      if accelerated_end && accelerated_end > cursor"
-        lines << "#{indent}        running_tags&.advance_region(buffer, cursor, accelerated_end)" if track_tags
-        lines << "#{indent}        cursor = accelerated_end"
-        lines << "#{indent}        best = __flexr_generated_acceptance(dfa, current, position, cursor, best#{tag_argument})"
-        lines << "#{indent}        next"
-        lines << "#{indent}      end"
-        lines << "#{indent}    end"
-        lines << "#{indent}    byte = source ? source.getbyte(cursor) : buffer.getbyte(cursor)"
-        lines << "#{indent}    consume_step! if guarded_steps"
-        if direct
-          lines << "#{indent}    value = direct_nxt[(current * direct_classes) + ec[byte]]"
-          lines << "#{indent}    current = value >= 0 ? value : nil"
-        else
-          lines << "#{indent}    current = dfa.transition(current, byte)"
-        end
-        lines << "#{indent}    break unless current"
-        lines << "#{indent}    running_tags&.advance(byte, cursor)" if track_tags
-        lines << "#{indent}    cursor += 1"
-        lines << "#{indent}    resource_acceptance = dfa.accepts[current].first"
-        lines << "#{indent}    resource_rule = resource_acceptance&.rule_index"
-        lines << "#{indent}    if check_token_limit"
-        lines << "#{indent}      size = cursor - token_start"
-        lines << "#{indent}      defer_token_size_check!(size, rule: resource_rule) if size > token_limit"
-        lines << "#{indent}    end"
-        lines.concat(backup_suffix("#{indent}    ", "resource_acceptance")) if memoized
-        lines << "#{indent}    best = __flexr_generated_acceptance(dfa, current, position, cursor, best#{tag_argument})"
-        lines << "#{indent}  end"
+        consider = "__flexr_generated_acceptance(dfa, current, position, cursor, best#{tag_argument})"
+        buffer_layout = direct ? :direct_value : :dfa
+        running_tags = "running_tags" if track_tags
+        accelerated = Runtime::ScanKernel.acceleration(
+          accelerate, region: "__flexr_generated_acceleration_region(dfa, current)", acceptance: "dfa.accepts[current].first",
+          token_rule: true, call: "__flexr_generated_accelerate(region, cursor, token_rule, position) if region",
+          tags: running_tags, consider: ["best = #{consider}"]
+        )
+        loop_lines = Runtime::ScanKernel.buffer_loop(layout: buffer_layout, accelerate: accelerated, select: consider,
+                                                     tags: running_tags, backup: memoized)
+        lines.concat(loop_lines.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}  #{scan_result}"
         lines << "#{indent}end"
         parser_parameter = ", parser_accepts = nil" if parser_contexts
@@ -236,95 +237,29 @@ module Flexr
             lines << "#{indent}    end"
           end
         end
-        lines << "#{indent}    while (byte = source.getbyte(cursor))"
-        if direct
-          lines << "#{indent}      current = direct_nxt[(current * direct_classes) + ec[byte]]"
-          lines << "#{indent}      break if current < 0"
-        elsif dense_rows
-          lines << "#{indent}      current = transitions[current][ec[byte]]"
-          lines << "#{indent}      break unless current"
+        layout = if direct
+          :direct
         else
-          lines << "#{indent}      current = dfa.transition(current, byte)"
-          lines << "#{indent}      break unless current"
+          dense_rows ? :rows : :dfa
         end
-        lines << "#{indent}      running_tags&.advance(byte, cursor)" if track_tags
-        lines << "#{indent}      cursor += 1"
-        if profile_loops
-          lines << "#{indent}      if profile_loops && (strategy = profile_loops[current])"
-          lines << "#{indent}        cursor = __flexr_generated_profile_skip(source, cursor, strategy)"
-          lines << "#{indent}      end"
-        end
-        winner_lookup = fast_winners ? "winners[current]" : "accepts[current].first"
-        lines << "#{indent}      acceptance = #{winner_lookup}"
-        lines.concat(backup_suffix("#{indent}      ", "acceptance", update: true)) if memoized_body
-        lines << "#{indent}      next unless acceptance"
-        if defer_match
-          lines << "#{indent}      winner = acceptance"
-          lines << "#{indent}      winner_end = cursor"
-          lines << "#{indent}    end"
-          lines << "#{indent}    return unless winner"
-          lines << "#{indent}    rule = #{fast_winners ? 'winner' : 'rules.fetch(winner.rule_index)'}"
-          lines << "#{indent}    best = (@__flexr_generated_match ||= Flexr::Runtime::Match.new)"
-          lines << "#{indent}    best.rule = rule"
-          lines << "#{indent}    best.start_pos = position"
-          lines << "#{indent}    best.end_pos = winner_end"
-          lines << "#{indent}    best.total_end_pos = winner_end"
-          lines << "#{indent}    return best"
-        else
-          lines << "#{indent}      rule = rules.fetch(acceptance.rule_index)"
-          lines << "#{indent}      best ||= (@__flexr_generated_match ||= Flexr::Runtime::Match.new)"
-          lines << "#{indent}      best.rule = rule"
-          lines << "#{indent}      best.start_pos = position"
-          lines << "#{indent}      best.end_pos = cursor"
-          lines << "#{indent}      best.total_end_pos = cursor"
-          lines << "#{indent}      best.capture = rule.capture_patterns&.[](acceptance.pattern_index)" if captures
-          lines << "#{indent}      running_tags&.remember(acceptance, cursor)" if track_tags
-          lines << "#{indent}    end"
-          lines << "#{indent}    return #{scan_result}"
-        end
+        lines.concat(Runtime::ScanKernel.loop_source(
+          layout: layout, backup: memoized_body, winners: fast_winners, defer: defer_match, track_tags: track_tags,
+          profile_loops: profile_loops, captures: captures, result: scan_result, indent: "#{indent}    "
+        ))
         lines << "#{indent}  end"
         lines << "#{indent}  token_start = more_text_start || position"
         lines << "#{indent}  token_limit = max_token_size"
         lines << "#{indent}  accelerate = @accel_mode != :none && !(@accel_mode == :auto && @__flexr_generated_auto_accel_off)"
-        lines << "#{indent}  while cursor < (source ? source.bytesize : buffer.bytesize) || buffer.ensure_available?(cursor + 1)"
-        lines << "#{indent}    if #{memoized_body ? accelerate : 'accelerate'}"
-        lines << "#{indent}      region = __flexr_generated_acceleration_region(dfa, current)"
-        lines << "#{indent}      acceptance = accepts[current].first"
-        lines << "#{indent}      accelerated_end = __flexr_generated_accelerate(region, cursor, acceptance&.rule_index, position) if region"
-        lines << "#{indent}      if accelerated_end && accelerated_end > cursor"
-        lines << "#{indent}        running_tags&.advance_region(buffer, cursor, accelerated_end)" if track_tags
-        lines << "#{indent}        cursor = accelerated_end"
-        lines << "#{indent}        best = __flexr_generated_acceptance(dfa, current, position, cursor, best#{tag_argument})"
-        lines << "#{indent}        next"
-        lines << "#{indent}      end"
-        lines << "#{indent}    end"
-        lines << "#{indent}    byte = source ? source.getbyte(cursor) : buffer.getbyte(cursor)"
-        lines << "#{indent}    consume_step! if guarded_steps"
-        if direct
-          lines << "#{indent}    value = direct_nxt[(current * direct_classes) + ec[byte]]"
-          lines << "#{indent}    current = value >= 0 ? value : nil"
-        else
-          lines << "#{indent}    current = dfa.transition(current, byte)"
-        end
-        lines << "#{indent}    break unless current"
-        lines << "#{indent}    running_tags&.advance(byte, cursor)" if track_tags
-        lines << "#{indent}    cursor += 1"
-        lines << "#{indent}    acceptance = accepts[current].first"
-        lines << "#{indent}    if check_token_limit"
-        lines << "#{indent}      size = cursor - token_start"
-        lines << "#{indent}      defer_token_size_check!(size, rule: acceptance&.rule_index) if size > token_limit"
-        lines << "#{indent}    end"
-        lines.concat(backup_suffix("#{indent}    ", "acceptance", update: true)) if memoized_body
-        lines << "#{indent}    next unless acceptance"
-        lines << "#{indent}    rule = rules.fetch(acceptance.rule_index)"
-        lines << "#{indent}    best ||= (@__flexr_generated_match ||= Flexr::Runtime::Match.new)"
-        lines << "#{indent}    best.rule = rule"
-        lines << "#{indent}    best.start_pos = position"
-        lines << "#{indent}    best.end_pos = cursor"
-        lines << "#{indent}    best.total_end_pos = cursor"
-        lines << "#{indent}    best.capture = rule.capture_patterns&.[](acceptance.pattern_index)" if captures
-        lines << "#{indent}    running_tags&.remember(acceptance, cursor)" if track_tags
-        lines << "#{indent}  end"
+        accelerated = Runtime::ScanKernel.acceleration(
+          memoized_body ? accelerate : "accelerate", region: "__flexr_generated_acceleration_region(dfa, current)",
+          acceptance: "accepts[current].first", tags: running_tags, consider: ["best = #{consider}"],
+          call: "__flexr_generated_accelerate(region, cursor, acceptance&.rule_index, position) if region"
+        )
+        loop_lines = Runtime::ScanKernel.buffer_loop(
+          layout: buffer_layout, accelerate: accelerated, select: :first, tags: running_tags, backup: memoized_body,
+          acceptance: "acceptance", accepts: "accepts", captures: captures
+        )
+        lines.concat(loop_lines.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}  #{scan_result}"
         lines << "#{indent}end"
         lines << "#{indent}def __flexr_generated_acceleration_region(dfa, state)"
@@ -421,30 +356,21 @@ module Flexr
         lines << "#{indent}  end"
         lines << "#{indent}end"
         lines << "#{indent}def __flexr_generated_acceptance(dfa, state, start_position, cursor, best#{tag_argument})"
-        lines << "#{indent}  dfa.accepts[state].each do |acceptance|"
-        lines << "#{indent}    next if acceptance.bol_only && !beginning_of_line?"
         next_byte_check = if contextual_end
           "!acceptance.valid_end?(buffer.getbyte(cursor))"
         else
           "!(buffer.eof?(cursor) || buffer.getbyte(cursor) == 0x0a)"
         end
-        lines << "#{indent}    next if acceptance.end_anchor && #{next_byte_check}"
-        lines << "#{indent}    rule = self.class.__flexr_rules.fetch(acceptance.rule_index)"
-        lines << "#{indent}    next if best && cursor < best.total_end_pos"
-        lines << "#{indent}    next if best && cursor == best.total_end_pos &&"
         priority_check = compiled.rules.any? { |rule| !rule.priority.zero? }
-        lines << "#{indent}      #{priority_check ? 'rule.loses_priority_tie?(best.rule)' : 'rule.index > best.rule.index'}"
-        lines << "#{indent}    next if best && cursor == best.end_pos && rule.equal?(best.rule) && rule.capture_patterns" if captures
-        lines << "#{indent}    best ||= (@__flexr_generated_match ||= Flexr::Runtime::Match.new)"
-        lines << "#{indent}    best.rule = rule"
-        lines << "#{indent}    best.start_pos = start_position"
-        lines << "#{indent}    best.end_pos = cursor"
-        lines << "#{indent}    best.total_end_pos = cursor"
-        lines << "#{indent}    best.capture = rule.capture_patterns&.[](acceptance.pattern_index)" if captures
-        lines << "#{indent}    running_tags&.remember(acceptance, cursor)" if track_tags
-        lines << "#{indent}  end"
-        lines << "#{indent}  best"
+        selection = Runtime::ScanKernel.selection(
+          accepts: "dfa.accepts[state]", rules: "self.class.__flexr_rules", match: "@__flexr_generated_match",
+          start: "start_position", conditions: ["if acceptance.end_anchor && #{next_byte_check}"],
+          tie: priority_check ? "rule.loses_priority_tie?(best.rule)" : "rule.index > best.rule.index",
+          captures: captures, tags: running_tags
+        )
+        lines.concat(selection.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}end"
+        lines.concat(token_batch_source(indent, batch_actions)) if batch_actions
         "#{lines.join("\n")}\n"
       end
 
@@ -458,8 +384,16 @@ module Flexr
           profile.whole_tokens.each do |name, plans|
             lines << "#{indent}    #{name.inspect} => Array.new(256).tap do |plans|"
             plans.group_by { |_, plan| plan }.each do |plan, entries|
-              lines << "#{indent}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{plan.regexp.inspect}, rule_index: #{plan.rule_index}).freeze"
-              lines << "#{indent}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              regexp = plan.regexp.inspect
+              verified = plan.regexp.encoding == Encoding::UTF_8
+              if verified
+                regexp = "#{regexp}u"
+                lines << "#{indent}      if defined?(::Flexr::Runtime::VERIFIED_OFFLOAD)"
+              end
+              scope = verified ? "#{indent}  " : indent
+              lines << "#{scope}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{regexp}, rule_index: #{plan.rule_index}).freeze"
+              lines << "#{scope}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              lines << "#{indent}      end" if verified
             end
             lines << "#{indent}    end.freeze,"
           end
@@ -507,23 +441,171 @@ module Flexr
         RUBY
       end
 
+      def token_batch_source(indent, actions)
+        accepts = compiled.machines.fetch(:initial).dfa.accepts.map { |entries| entries.first&.rule_index }
+        cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
+          match = "when #{ids.join(', ')}"
+          case kind
+          when :skip
+            [match, "  nil"]
+          when :literal
+            [match, "  result << [FLEXR_BATCH_TYPES[winner], FLEXR_BATCH_VALUES[winner]]"]
+          when :interior
+            [match, "  length = ending - position - 2", "  length = 0 if length < 0",
+             "  result << [FLEXR_BATCH_TYPES[winner], source.byteslice(position + 1, length)]"]
+          when :float
+            body = <<~RUBY
+              length = ending - position
+              value = nil
+              if length <= 2
+                first = source.getbyte(position) - 48
+                if first >= 0 && first <= 9
+                  if length == 1
+                    value = first.to_f
+                  else
+                    second = source.getbyte(position + 1) - 48
+                    value = (first * 10 + second).to_f if second >= 0 && second <= 9
+                  end
+                end
+              end
+              value ||= source.byteslice(position, length).to_f
+              result << [FLEXR_BATCH_TYPES[winner], value]
+            RUBY
+            [match, *body.lines(chomp: true).map { |line| "  #{line}" }]
+          else
+            value = { text: "text", integer: "text.to_i" }.fetch(kind)
+            [match, "  text = source.byteslice(position, ending - position)", "  result << [FLEXR_BATCH_TYPES[winner], #{value}]"]
+          end
+        end
+        dispatch = cases.map { |line| "    #{line}" }.join("\n")
+        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+          FLEXR_BATCH_OWNER = self
+          FLEXR_BATCH_ACCEPTS = #{accepts.inspect}.freeze
+          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] }.inspect}.freeze
+          FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] }.inspect}.freeze
+          FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
+          private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_ACCEPTS, :FLEXR_BATCH_TYPES,
+                           :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
+
+          def __flexr_generated_token_batch
+            source = @__flexr_stable_scan_source
+            return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
+              @stable_input_end >= 128 &&
+              @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+              !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
+              (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
+              source.singleton_methods.empty? && source.ascii_only? &&
+              Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
+              method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
+
+            dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
+            layout = dfa.direct
+            tables = [dfa.start, layout.fetch(:nxt), layout.fetch(:classes), dfa.ec]
+            result = []
+            progress = [0, nil, nil]
+            limit = source.bytesize
+            while progress[0] < limit
+              return unless __flexr_generated_token_chunk(source, limit, tables, result, progress)
+            end
+            position, last_start, text = progress
+
+            @position = @match_end = position
+            @match_start = @text_start = last_start
+            @matched = nil
+            if @simple_location_input
+              @text_line = @line = 1
+              @text_column = last_start + 1
+              @column = position + 1
+            else
+              @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
+              @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+            end
+            @bol = source.getbyte(position - 1) == 0x0a
+            @matched = text
+            result
+          end
+          def __flexr_generated_token_chunk(source, limit, tables, result, progress)
+            start, transitions, classes, ec = tables
+            accepts = FLEXR_BATCH_ACCEPTS
+            position = progress[0]
+            # Bound each call so the JIT reaches the matching loop during a large input.
+            stop = position + 256
+            stop = limit if stop > limit
+            while position < stop
+              current = start
+              cursor = position
+              winner = nil
+              while (byte = source.getbyte(cursor))
+                current = transitions[(current * classes) + ec[byte]]
+                break if current < 0
+
+                cursor += 1
+                if (rule = accepts[current])
+                  winner = rule
+                  ending = cursor
+                end
+              end
+              return unless winner
+
+              text = nil
+              case winner
+          #{dispatch}
+              end
+              last_start = position
+              position = ending
+            end
+            progress[0] = position
+            progress[1] = last_start
+            progress[2] = text
+            true
+          end
+          private :__flexr_generated_token_chunk
+          private :__flexr_generated_token_batch
+        RUBY
+      end
+
+      def stable_direct_source(indent)
+        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+          def __flexr_generated_scan_stable_direct(source)
+            position = byte_pos
+            return unless valid_utf8_at?(position)
+
+            start, transitions, classes, ec, winners = (@__flexr_generated_stable_layout ||= begin
+              dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
+              rules = self.class.__flexr_rules
+              matches = dfa.accepts.map { |entries| rules.fetch(entries.first.rule_index) unless entries.empty? }
+              [dfa.start, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec, matches.freeze].freeze
+            end)
+            current = start
+            cursor = position
+            while (byte = source.getbyte(cursor))
+              current = transitions[(current * classes) + ec[byte]]
+              break if current < 0
+
+              cursor += 1
+              if (rule = winners[current])
+                winner = rule
+                ending = cursor
+              end
+            end
+            return unless winner
+
+            match = (@__flexr_generated_match ||= Flexr::Runtime::Match.new)
+            match.rule = winner
+            match.start_pos = position
+            match.end_pos = ending
+            match.total_end_pos = ending
+            match
+          end
+          private :__flexr_generated_scan_stable_direct
+        RUBY
+      end
+
       def scan_source(indent, memoized, probe: memoized)
         source = memoized ? "(@__flexr_generated_backup_capable ? buffer.scan_source : buffer.stable_source)" : "buffer.stable_source"
         lines = []
         lines << "#{indent}  memo_states = @__flexr_generated_backup" if probe
         lines << "#{indent}  source = @__flexr_stable_scan_source || #{source}"
-      end
-
-      def backup_suffix(indent, acceptance, update: false)
-        lines = [
-          "#{indent}if !#{acceptance} && memo_states&.[](current)",
-          "#{indent}  suffix = __flexr_backup_suffix(dfa, memo_states, current, cursor, position)",
-          "#{indent}  break if suffix == false",
-          "#{indent}  if suffix",
-          "#{indent}    current, cursor = suffix"
-        ]
-        lines << "#{indent}    #{acceptance} = accepts[current].first" if update
-        lines.push("#{indent}  end", "#{indent}end")
       end
 
     end

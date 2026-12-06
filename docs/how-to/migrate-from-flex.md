@@ -17,5 +17,30 @@ action manually and repeat the check. Also review rule overlaps: flexr uses
 longest-match semantics, which can differ from a flex specification that relies
 on rule order.
 
+The importer does not translate `REJECT`. For this flex rule:
+
+```text
+[0-9]+[a-z]+    { if (is_unit(yytext)) return SIZE; REJECT; }
+```
+
+`flexr import` reports:
+
+```text
+warning: FLEXR-TODO: manual action translation required: if (is_unit(yytext)) return SIZE; REJECT;
+warning: FLEXR-TODO: could not translate flex return action: if (is_unit(yytext)) return SIZE; REJECT;
+```
+
+Rewrite the action with `reject!`, and call `reject!` before the action emits
+a token or changes state. Define helpers such as `unit?` as methods of the
+lexer class.
+
+```ruby
+rule(/[0-9]+[a-z]+/) do
+  unit?(text) ? emit(:SIZE) : reject!
+end
+```
+
+See [Reject a match from an action](reject-a-match.md) for a runnable example.
+
 The [CLI reference](../reference/cli.md) documents importer exit statuses and
 the [errors reference](../reference/errors.md) documents `FLEXR-TODO` behavior.

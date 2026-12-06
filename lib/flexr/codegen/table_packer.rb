@@ -40,20 +40,21 @@ module Flexr
         result.freeze
       end
 
+      # Base64 tables hold little-endian integers with nil stored as -1. They
+      # use 16 bits when every value fits, and :bits records the width.
       def encode(packed)
-        result = {
-          encoding: :base64,
-          base: encode_array(packed.fetch(:base)),
-          default: encode_array(packed.fetch(:default), nil_value: -1),
-          next: encode_array(packed.fetch(:next), nil_value: -1),
-          check: encode_array(packed.fetch(:check), nil_value: -1)
-        }
-        result[:fallback] = encode_array(packed.fetch(:fallback), nil_value: -1) if packed[:fallback]
-        result.freeze
+        encode_tables(%i[base default next check fallback].filter_map { |name| [name, packed[name]] if packed[name] })
       end
 
-      def encode_array(values, nil_value: 0)
-        [values.map { |value| value.nil? ? nil_value : value }.pack("l<*")].pack("m0")
+      def encode_direct(direct)
+        encode_tables([[:nxt, direct.fetch(:nxt)]]).merge(classes: direct.fetch(:classes)).freeze
+      end
+
+      def encode_tables(tables)
+        tables = tables.map { |name, values| [name, values.map { |value| value.nil? ? -1 : value }] }
+        bits = tables.all? { |_name, values| values.all? { |value| value.between?(-1, 0x7fff) } } ? 16 : 32
+        directive = bits == 16 ? "s<*" : "l<*"
+        { encoding: :base64, bits: bits, **tables.to_h { |name, values| [name, [values.pack(directive)].pack("m0")] } }.freeze
       end
     end
   end

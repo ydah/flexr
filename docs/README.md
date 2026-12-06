@@ -13,9 +13,12 @@ pages explain how to use those specifications.
 | Run a specification | [Run at runtime](how-to/run-a-lexer-at-runtime.md) |
 | Generate Ruby | [Generate a lexer](how-to/generate-a-lexer.md) |
 | Ship one file | [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md) |
+| Run the lexer in JavaScript | [Generate a JavaScript lexer](how-to/generate-a-javascript-lexer.md) |
 | Add states or trailing context | [States](how-to/use-states.md), [trailing context](how-to/use-trailing-context.md) |
 | Integrate a parser | [Racc](how-to/integrate-with-racc.md), [Lrama](how-to/integrate-with-lrama.md) |
 | Migrate an existing lexer | [flex](how-to/migrate-from-flex.md), [Rexical](how-to/migrate-from-rexical.md), [oedipus_lex](how-to/migrate-from-oedipus-lex.md) |
+| Report lexer changes in pull requests | [Lexer comparison action](../actions/lexer-diff/README.md) |
+| Upgrade flexr | [to 2.0](migration-v2.md), [to 3.0](migration-v3.md) |
 | Look up exact behavior | [Reference](reference/README.md) |
 | Understand design trade-offs | [Explanation](explanation/) |
 
@@ -29,12 +32,19 @@ pages explain how to use those specifications.
 - [Run a lexer at runtime](how-to/run-a-lexer-at-runtime.md)
 - [Generate a lexer](how-to/generate-a-lexer.md)
 - [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md)
+- [Certify a generated lexer](how-to/certify-a-generated-lexer.md)
+- [Generate a JavaScript lexer](how-to/generate-a-javascript-lexer.md)
 - [Use states](how-to/use-states.md)
 - [Use trailing context](how-to/use-trailing-context.md)
+- [Choose rules by the previous token](how-to/choose-rules-by-previous-token.md)
+- [Reject a match from an action](how-to/reject-a-match.md)
 - [Handle errors](how-to/handle-errors.md)
 - [Track token locations](how-to/track-token-locations.md)
+- [Highlight a language with the language server](how-to/highlight-with-the-language-server.md)
+- [Export editor grammars](how-to/export-editor-grammars.md)
 - [Integrate with Racc](how-to/integrate-with-racc.md)
 - [Integrate with Lrama](how-to/integrate-with-lrama.md)
+- [Review lexer changes](how-to/review-lexer-changes.md)
 - [Migrate from flex](how-to/migrate-from-flex.md)
 - [Migrate from Rexical](how-to/migrate-from-rexical.md)
 - [Migrate from oedipus_lex](how-to/migrate-from-oedipus-lex.md)
@@ -50,6 +60,7 @@ pages explain how to use those specifications.
 - [Regexp compatibility](reference/regexp.md)
 - [CLI](reference/cli.md)
 - [Diagnostics](reference/diagnostics.md)
+- [Language server](reference/language-server.md)
 - [Generated artifacts](reference/generated-artifacts.md)
 - [Public API](reference/public-api.md)
 - [Compatibility](reference/compatibility.md)

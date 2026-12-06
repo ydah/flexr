@@ -2,3 +2,4 @@
 
 require_relative "buffer"
 require_relative "backup_memo"
+require_relative "token_batch"

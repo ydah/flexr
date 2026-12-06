@@ -27,8 +27,8 @@ module Flexr
         @pure_actions = pure_actions
         @input = String.new(input).freeze
         ensure_encoding!(@input)
-        @tokens, @entries = scan(previous, edit) if reusable_rules? && (!previous || previous.entries)
-        @tokens ||= @lexer_class.new(@input, **@options).tokens.map { |token| snapshot_token(token) || token }
+        @tokens, @entries = scan(previous, edit) if reusable? && (!previous || previous.entries)
+        @tokens ||= scan_all
         @tokens.freeze
         @entries&.freeze
         freeze
@@ -43,7 +43,7 @@ module Flexr
           utf8? && (!utf8_boundary?(first) || !utf8_boundary?(last))
         ensure_encoding!(replacement)
         bytes = @input.b
-        return self if @entries && bytes.byteslice(first...last) == replacement.b && reusable_rules?
+        return self if @entries && bytes.byteslice(first...last) == replacement.b && reusable?
 
         updated = bytes.byteslice(0, first) + replacement.b + bytes.byteslice(last..)
         self.class.new(@lexer_class, updated.force_encoding(@input.encoding), **@options,
@@ -71,15 +71,18 @@ module Flexr
         !byte || (byte & 0xc0) != 0x80
       end
 
-      def reusable_rules?
+      def reusable?
         spec = @lexer_class.__flexr_spec
         spec.eof_rules.empty? && !spec.options[:input_stack] && Boundary.standard_lexer?(@lexer_class) &&
           (@pure_actions || spec.rules.all? { |rule| rule.emit? || rule.skip? })
       end
 
-      def scan(previous, edit)
-        scanner = RelexScanner.new(@lexer_class, @input, **@options)
-        tokens, entries = previous ? restart(previous, edit, scanner) : [[], []]
+      def scan_all
+        @lexer_class.new(@input, **@options).tokens.map { |token| copy_token(token) || token }
+      end
+
+      def scan(previous, edit, scanner = RelexScanner.new(@lexer_class, @input, **@options), empty = [[], []])
+        tokens, entries = previous ? restart(previous, edit, scanner) : empty
         delta = edit.replacement.bytesize - (edit.end_byte - edit.start_byte) if previous
 
         loop do
@@ -95,7 +98,7 @@ module Flexr
           token = scanner.next_token
           break unless token
 
-          token = snapshot_token(token)
+          token = copy_token(token)
           return unless token
 
           tokens << token
@@ -175,19 +178,19 @@ module Flexr
         line == join_line ? column + delta : column
       end
 
-      def snapshot_token(token)
+      def copy_token(token)
         case token
         when Array
           return unless token.instance_of?(Array) && token.size == 2 && token.all? { |value| reusable_value?(value) }
 
-          token.map { |value| snapshot_value(value) }.freeze
+          token.map { |value| copy_value(value) }.freeze
         when Token
           values = [token.type, token.value]
           return unless values.all? { |value| reusable_value?(value) }
 
-          changes = { type: snapshot_value(token.type), value: snapshot_value(token.value) }
+          changes = { type: copy_value(token.type), value: copy_value(token.value) }
           unless token.leading_trivia.empty?
-            trivia = token.leading_trivia.map { |item| snapshot_token(item) }
+            trivia = token.leading_trivia.map { |item| copy_token(item) }
             return if trivia.any?(&:nil?)
 
             changes[:leading_trivia] = trivia
@@ -204,7 +207,7 @@ module Flexr
         end
       end
 
-      def snapshot_value(value)
+      def copy_value(value)
         value.is_a?(String) ? String.new(value).freeze : value
       end
     end

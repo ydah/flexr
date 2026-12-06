@@ -16,7 +16,7 @@ module Flexr
         next unless rule.trailing
 
         dfa = rule.trailing_dfa || Flexr.compile_pattern(
-          rule.trailing, encoding: config.encoding, options: config.options.slice(:unicode, :max_dfa_states)
+          rule.trailing, encoding: config.encoding, options: config.options.slice(:unicode, :max_dfa_states, :max_backreference_expansion)
         )
         trailing[index] = shareable(dfa)
       end
@@ -61,38 +61,8 @@ module Flexr
       ending
     end
 
-    def walk(dfa, input, start, defer_acceptance: false)
-      cursor = boundary = start
-      bol = start.zero? || input.getbyte(start - 1) == 0x0a
-      state = dfa.start_at(input, start, bol)
-      accepts = dfa.accepts
-      while state
-        byte = input.getbyte(cursor)
-        if cursor == boundary
-          boundary = byte && scalar_end(input, cursor, byte)
-          return if cursor == start && byte && !boundary
-
-          row = accepts.fetch(state)
-          if defer_acceptance
-            unless row.empty?
-              latest_acceptances = row
-              latest_finish = cursor
-            end
-          else
-            row.each do |acceptance|
-              next if acceptance.bol_only && !bol
-              next if acceptance.end_anchor && !acceptance.valid_end_at?(input, cursor)
-
-              yield acceptance.rule_index, cursor
-            end
-          end
-          break unless boundary
-        end
-        state = dfa.transition(state, byte)
-        cursor += 1
-      end
-      latest_acceptances&.each { |acceptance| yield acceptance.rule_index, latest_finish }
-    end
+    # Defines walk. Standalone lexers embed the generated method instead of the kernel.
+    Runtime::ScanKernel.define(self, :recognizer) if defined?(Runtime::ScanKernel)
 
     def scalar_end(input, cursor, first)
       return cursor + 1 if !@utf8 || first < 0x80

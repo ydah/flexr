@@ -205,12 +205,13 @@ module Flexr
       end
 
       def trailing_example(dfa, rules, target, input, trailing_dfas, encoding:, unicode:, firstmatch:, same_length: false,
-                           shortest: false, allow_empty_match: false)
+                           shortest: false, allow_empty_match: false, max_backreference_expansion: nil)
         lengths = if firstmatch
           rules.filter_map do |rule|
             next if rule.index > target.index
 
-            length = firstmatch_length(rule, input, encoding: encoding, unicode: unicode)
+            length = firstmatch_length(rule, input, encoding: encoding, unicode: unicode,
+                                                    max_backreference_expansion: max_backreference_expansion)
             [rule.index, length] if length
           end
         else
@@ -271,14 +272,16 @@ module Flexr
         matches
       end
 
-      def firstmatch_example(rules, target, input, encoding:, unicode: false, same_length: false)
-        target_length = firstmatch_length(target, input, encoding: encoding, unicode: unicode)
+      def firstmatch_example(rules, target, input, encoding:, unicode: false, same_length: false, max_backreference_expansion: nil)
+        target_length = firstmatch_length(target, input, encoding: encoding, unicode: unicode,
+                                                         max_backreference_expansion: max_backreference_expansion)
         return unless target_length
 
         rules.sort_by(&:index).each do |rule|
           break if rule.index >= target.index
 
-          length = firstmatch_length(rule, input, encoding: encoding, unicode: unicode)
+          length = firstmatch_length(rule, input, encoding: encoding, unicode: unicode,
+                                                  max_backreference_expansion: max_backreference_expansion)
           next unless length
 
           return nil if same_length && length != target_length
@@ -290,11 +293,12 @@ module Flexr
         nil
       end
 
-      def firstmatch_length(rule, input, encoding:, unicode:)
+      def firstmatch_length(rule, input, encoding:, unicode:, max_backreference_expansion: nil)
         matches = rule.patterns.each_with_index.filter_map do |pattern, index|
           regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(::Regexp.escape(pattern.to_s))
           reference = Regexp::Matcher.reference?(regexp, encoding: encoding, unicode: unicode)
-          match = Regexp::Matcher.match(regexp, input, encoding: encoding, unicode: unicode, reference: reference)
+          match = Regexp::Matcher.match(regexp, input, encoding: encoding, unicode: unicode, reference: reference,
+                                                       max_backreference_expansion: max_backreference_expansion)
           next unless match&.begin(0)&.zero?
 
           [match[0].bytesize, rule.pattern_conditions.fetch(index)]

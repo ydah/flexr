@@ -151,6 +151,7 @@ module Flexr
         return warn_at(number, "rewrite regexp anchors against the input position before importing") if anchor?(ast)
         return warn_at(number, "rewrite the regexp to consume input because it can match an empty string") if Regexp::AST.nullable?(ast)
         return warn_at(number, "rewrite absence groups before using the firstmatch backend") if Regexp::AST.absence?(ast)
+        return warn_at(number, "rewrite lazy quantifiers before using the firstmatch backend") if Regexp::AST.lazy_lowering(ast)
 
         true
       rescue CompileError => e
