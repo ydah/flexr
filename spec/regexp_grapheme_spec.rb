@@ -4,8 +4,8 @@ require "open3"
 require "stringio"
 
 RSpec.describe "regexp grapheme clusters" do
-  it "matches every extended cluster in the Unicode 15.1 grapheme break test" do
-    fixture = File.join(__dir__, "fixtures/grapheme_break_test_15_1_0.txt")
+  it "matches every extended cluster in the Unicode 17.0 grapheme break test" do
+    fixture = File.join(__dir__, "fixtures/grapheme_break_test_17_0_0.txt")
     cases = File.foreach(fixture, encoding: "UTF-8").with_index(1).filter_map do |line, lineno|
       specification = line.split("#", 2).first.strip
       next if specification.empty?
@@ -16,7 +16,12 @@ RSpec.describe "regexp grapheme clusters" do
       end
       [lineno, specification, clusters]
     end
-    expect(cases.length).to eq(1187)
+    expect(cases.length).to eq(766)
+    if RbConfig::CONFIG["UNICODE_VERSION"] == Flexr::Unicode::VERSION
+      cases.each do |lineno, specification, clusters|
+        expect(clusters.join.scan(/\X/)).to eq(clusters), "Ruby, GraphemeBreakTest line #{lineno}: #{specification}"
+      end
+    end
 
     # NUL forces a cluster break on both sides, so each case can share the same stream.
     source = cases.map { |_, _, clusters| "#{clusters.join}\0" }.join
@@ -33,6 +38,12 @@ RSpec.describe "regexp grapheme clusters" do
       end
       expect(stream.next_token).to be_nil
     end
+  end
+
+  it "keeps consecutive Kirat Rai vowel signs in one cluster" do
+    input = "\u{16D63 16D67}"
+
+    expect(Flexr.compile_pattern(/\X/).accept?(input)).to be(true)
   end
 
   it "takes the longest cluster at its own start and never gives bytes back" do
@@ -63,14 +74,14 @@ RSpec.describe "regexp grapheme clusters" do
     %i[table direct firstmatch].each do |mode|
       lexer = Class.new(Flexr::Lexer) do
         backend mode
-        rule(/(?<before_new_mark>\X)(?=\u0897)|(?<plain>\X)/) { emit :CLUSTER, captures }
+        rule(/(?<before_marker>\X)(?=!)|(?<plain>\X)/) { emit :CLUSTER, captures }
       end
 
-      input = StringIO.new("a\u0897e\u0301")
+      input = StringIO.new("a\u0897!e\u0301")
       expect(lexer.new(input, chunk_size: 1, retain_input: false).tokens).to eq([
-        [:CLUSTER, {before_new_mark: "a", plain: nil}],
-        [:CLUSTER, {before_new_mark: nil, plain: "\u0897"}],
-        [:CLUSTER, {before_new_mark: nil, plain: "e\u0301"}]
+        [:CLUSTER, {before_marker: "a\u0897", plain: nil}],
+        [:CLUSTER, {before_marker: nil, plain: "!"}],
+        [:CLUSTER, {before_marker: nil, plain: "e\u0301"}]
       ])
     end
   end
@@ -92,7 +103,7 @@ RSpec.describe "regexp grapheme clusters" do
         load ARGV.fetch(0)
         input = StringIO.new("a\u0897\r\n")
         actual = GraphemeFixture.new(input, chunk_size: 1, retain_input: false).tokens
-        expected = ["a", "\u0897", "\r\n"].map { |cluster| [:CLUSTER, {FlexrGrapheme0: cluster}] }
+        expected = ["a\u0897", "\r\n"].map { |cluster| [:CLUSTER, {FlexrGrapheme0: cluster}] }
         abort actual.inspect unless actual == expected
       RUBY
       _, stderr, status = Open3.capture3(RbConfig.ruby, "-e", program, output)
