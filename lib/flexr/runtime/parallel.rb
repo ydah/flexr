@@ -48,7 +48,7 @@ module Flexr
       end
       private_class_method :eligible?
 
-      def self.scan_chunk(lexer_class, source, chunk, filename)
+      def self.scan_chunk(lexer_class, source, chunk, filename, type_ids)
         # Layout and the previous token are unknown at a seed, so those lexers
         # keep every mark to let the coordinator join once the context agrees.
         contextual = lexer_class.__flexr_config.options[:indentation] || lexer_class.__flexr_token_filters
@@ -58,12 +58,13 @@ module Flexr
 
           scanner = RelexScanner.new(lexer_class, source, filename: filename, error_mode: :raise, track_reads: false)
           origin = scanner.start_at(seed.position, line: seed.line, column: seed.column)
-          tapes << scan_tape(scanner, origin, chunk.limit, compact: chunk.certified && !contextual)
+          tapes << scan_tape(scanner, origin, chunk.limit, compact: chunk.certified && !contextual, type_ids: type_ids)
         end
         tapes
       end
 
-      def self.scan_tape(scanner, origin, limit, compact:)
+      def self.scan_tape(scanner, origin, limit, compact:, type_ids:)
+        tape_lexer = scanner.extend(TokenTape::WorkerCursor).tape_lexer if type_ids
         tokens = []
         marks = [Mark.new(origin, 0)]
         loop do
@@ -74,7 +75,11 @@ module Flexr
             return Tape.new(tokens, marks, true)
           end
 
-          tokens << token
+          if tape_lexer
+            tape_lexer.append_tape_row(tokens, type_ids.fetch(token))
+          else
+            tokens << token
+          end
           at_limit = limit && scanner.position >= limit
           next if compact && marks.size > 1 && !at_limit
 
@@ -92,6 +97,8 @@ module Flexr
       def initialize(lexer_class, source, filename)
         @source = source
         @filename = filename.is_a?(String) ? String.new(filename).freeze : filename
+        @worker_tokens = TokenTape::WorkerTokens.new(lexer_class, source, @filename) if
+          TokenTape::FastScan.eligible?(lexer_class, source)
         @scanner = RelexScanner.new(lexer_class, source, filename: @filename, error_mode: :raise, track_reads: false)
         @boundary = @scanner.boundary
         @tokens = []
@@ -99,9 +106,10 @@ module Flexr
 
       def run(plan)
         running = []
+        type_ids = @worker_tokens&.type_ids
         plan.chunks.each_with_object(running) do |chunk, pending|
-          worker = Ractor.new(plan.lexer_class, @source, chunk, @filename) do |lexer_class, source, fragment, filename|
-            Parallel.scan_chunk(lexer_class, source, fragment, filename)
+          worker = Ractor.new(plan.lexer_class, @source, chunk, @filename, type_ids) do |lexer_class, source, fragment, filename, type_ids|
+            Parallel.scan_chunk(lexer_class, source, fragment, filename, type_ids)
           end
           pending << [worker, chunk.limit]
         end
@@ -121,6 +129,14 @@ module Flexr
 
       private
 
+      def append_tokens(tokens, offset)
+        if @worker_tokens
+          @worker_tokens.append_to(@tokens, tokens, offset)
+        else
+          @tokens.concat(offset.zero? ? tokens : tokens.drop(offset))
+        end
+      end
+
       def merge(tapes, limit)
         positioned = false
         loop do
@@ -129,7 +145,7 @@ module Flexr
 
             mark = nil
             if (joined = tapes.find { |tape| mark = tape.join(@boundary) })
-              @tokens.concat(mark.token_index.zero? ? joined.tokens : joined.tokens.drop(mark.token_index))
+              append_tokens(joined.tokens, mark.token_index)
               return true if joined.eof
 
               @boundary = joined.marks.last.boundary

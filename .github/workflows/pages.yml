@@ -40,6 +40,10 @@ jobs:
           fi
           git fetch --depth=1 --no-tags origin "refs/tags/$tag:refs/tags/$tag"
           printf 'FLEXR_STABLE_RELEASE_TAG=%s\n' "$tag" >> "$GITHUB_ENV"
+      - name: Set up Ruby for the lexer generator
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
+        with:
+          ruby-version: '4.0'
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

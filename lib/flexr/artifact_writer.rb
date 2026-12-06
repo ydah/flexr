@@ -13,6 +13,10 @@ module Flexr
       "#{source_path}.generated.rb"
     end
 
+    def default_javascript_path(source_path)
+      "#{source_path.sub(/(?:\.flexr)?\.rb\z/, '')}.mjs"
+    end
+
     def write!(path, content, source_path: nil)
       ensure_distinct!(source_path, path) if source_path
       return :unchanged if File.file?(path) && File.binread(path) == content.b

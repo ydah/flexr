@@ -1,0 +1,20 @@
+# Fetch a user with fragments, variables, and directives
+query UserProfile($id: ID!, $withFriends: Boolean = false, $first: Int = 10) @cached(ttl: 60) {
+  user(id: $id) {
+    ...UserFields
+    friends(first: $first) @include(if: $withFriends) {
+      edges { node { id name } }
+    }
+    score(weights: [1.5, -2, 3e10, 0.25E-2])
+    bio(locale: "ja-JP") # "日本語 😀"
+  }
+}
+
+fragment UserFields on User {
+  id, name, email
+  status: accountStatus
+}
+
+union SearchResult = User | Post
+type Query implements Node & Entity { node(id: ID!): Node }
+mutation { like(input: {postId: "p\"1\\", amount: -0}) { ok } }
