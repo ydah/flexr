@@ -16,6 +16,9 @@ module Flexr
     ].freeze
     GRAMMARS = { lrama_grammar: :Lrama, racc_grammar: :Racc }.freeze
     GLOB_CHARACTERS = /[*?\[\]{}\\]/
+    # Certify selectors that add verification modes, in canonical order.
+    # Each one maps to fixed code; a certificate cannot name a library.
+    SELECTORS = %w[--native].freeze
 
     module_function
 
@@ -23,26 +26,31 @@ module Flexr
       separator = args.index("--")
       generation = args.slice!(separator..).drop(1) if separator
       artifact = baseline = output = verify = nil
+      selectors = []
       OptionParser.new do |parser|
         parser.require_exact = true
         parser.on("--artifact FILE") { |value| artifact = value }
         parser.on("--baseline REF") { |value| baseline = value }
+        parser.on("--native") { selectors |= ["--native"] }
         parser.on("-o FILE", "--output FILE") { |value| output = value }
         parser.on("--verify FILE") { |value| verify = value }
       end.parse!(args)
       if verify
-        raise ArgumentError, "--verify takes only a certificate" if args.any? || artifact || baseline || output || generation
+        raise ArgumentError, "--verify takes only a certificate" if
+          args.any? || artifact || baseline || output || generation || selectors.any?
         recorded = JSON.parse(File.binread(verify))
-        raise CompileError, "unsupported certificate format" unless recorded.is_a?(Hash) && [1, 2].include?(recorded["schema"])
+        raise CompileError, "unsupported certificate format" unless recorded.is_a?(Hash) && [1, 2, 3].include?(recorded["schema"])
+        selectors = recorded["schema"] == 3 ? recorded.fetch("certify_arguments") : []
+        verify_selectors!(selectors) if recorded["schema"] == 3
         spec = project_path(recorded.fetch("spec"))
         artifact = project_path(recorded.fetch("artifact"))
         raise CompileError, "specification digest differs" unless spec_digest(spec) == recorded.fetch("spec_digest")
         raise CompileError, "artifact digest differs" unless Digest::SHA256.file(artifact).hexdigest == recorded.fetch("artifact_digest")
-        arguments = recorded["schema"] == 2 ? recorded.fetch("generator_arguments") : []
+        arguments = recorded["schema"] == 1 ? [] : recorded.fetch("generator_arguments")
         raise CompileError, "generator arguments must be strings" unless arguments.is_a?(Array) && arguments.all?(String)
-        verify_inputs!(recorded.fetch("generator_inputs")) if recorded["schema"] == 2
+        verify_inputs!(recorded.fetch("generator_inputs")) unless recorded["schema"] == 1
         raise CompileError, "generator arguments are not in canonical form" unless canonical_arguments(arguments) == arguments
-        result = build(spec, artifact, recorded.dig("baseline", "commit"), arguments)
+        result = build(spec, artifact, recorded.dig("baseline", "commit"), arguments, selectors)
         raise CompileError, "certificate does not match the current inputs and verification results" unless
           JSON.parse(JSON.generate(result)) == recorded
 
@@ -56,7 +64,7 @@ module Flexr
         inputs = input_paths(generator_options(arguments))
         [args.first, artifact, *inputs].each { |path| ArtifactWriter.ensure_distinct!(path, output) }
       end
-      body = "#{JSON.pretty_generate(build(args.first, artifact, baseline, arguments))}\n"
+      body = "#{JSON.pretty_generate(build(args.first, artifact, baseline, arguments, selectors))}\n"
       output ? ArtifactWriter.write!(output, body) : out.write(body)
       0
     rescue JSON::ParserError, KeyError, TypeError => e
@@ -139,6 +147,15 @@ module Flexr
       (overrides.values_at(*GRAMMARS.keys).compact + Array(overrides[:profile])).uniq
     end
 
+    def verify_selectors!(selectors)
+      raise CompileError, "certify arguments must be strings" unless selectors.is_a?(Array) && selectors.all?(String)
+
+      unsupported = selectors - SELECTORS
+      raise CompileError, "unsupported certify argument: #{unsupported.first}" if unsupported.any?
+      raise CompileError, "certify arguments are not in canonical form" unless
+        selectors.any? && SELECTORS & selectors == selectors
+    end
+
     def verify_inputs!(inputs)
       raise CompileError, "generator inputs must be a list of objects" unless inputs.is_a?(Array) && inputs.all?(Hash)
 
@@ -162,14 +179,18 @@ module Flexr
       end
     end
 
-    def build(spec, artifact, baseline, arguments = [])
+    def build(spec, artifact, baseline, arguments = [], selectors = [])
       options = generator_options(arguments)
       settings = options.overrides
+      native = selectors.include?("--native")
       spec = project_path(spec)
       artifact = project_path(artifact)
       bytes = File.binread(artifact)
       standalone = bytes[/^# standalone: (true|false)$/, 1] == "true"
       generation = standalone ? { standalone: true }.merge(settings) : settings
+      # A standalone artifact carries its own runtime, which flexr-native does not extend.
+      raise ArgumentError, "certify --native requires an artifact that loads the flexr gem; remove --standalone" if
+        native && (generation[:standalone] || settings.key?(:target))
       unless Generator.new(spec, options: generation).generate.b == bytes
         detail = settings.empty? ? "" : " with the recorded generator arguments"
         raise CompileError, "artifact does not match a fresh static generation#{detail}"
@@ -181,6 +202,7 @@ module Flexr
       report = Skeleton.new(compiled, encoding: parsed.config.fetch(:encoding)).report
       contexts = parser_contexts(options)
       modes = settings[:target_ruby] ? %i[runtime standalone] : Skeleton::Verification::MODES
+      modes += [:native] if native
       parity = Skeleton::Verification.new(spec, class_name: parsed.class_name, options: generation.except(:target), modes: modes)
                                      .compare(report.fetch(:cases), contexts: contexts)
       if settings[:target] == "js"
@@ -189,9 +211,18 @@ module Flexr
       end
       raise CompileError, "skeleton verification found mismatched token streams" if
         parity.fetch(:mismatches).any? || parity.dig(:js, :mismatches)&.any?
+      if native && parity.dig(:native, :scanned).zero?
+        raise CompileError, "native verification never called Flexr::Native::Table; " \
+                            "flexr-native used the Ruby scanner for every skeleton input"
+      end
 
-      result = { schema: settings.empty? ? 1 : 2, spec: spec, artifact: artifact }
-      unless settings.empty?
+      schema = if native then 3
+               elsif settings.empty? then 1
+               else 2
+               end
+      result = { schema: schema, spec: spec, artifact: artifact }
+      result[:certify_arguments] = selectors if native
+      if native || settings.any?
         result[:generator_arguments] = arguments
         result[:generator_inputs] = input_paths(options).map { |path| { path: path, sha256: Digest::SHA256.file(path).hexdigest } }
       end

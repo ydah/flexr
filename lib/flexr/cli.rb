@@ -884,7 +884,7 @@ module Flexr
       out.puts <<~USAGE
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
-               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [-o FILE] [-- GENERATE-OPTIONS]
+               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
                flexr certify --verify FILE
                flexr new NAME --parser lrama|racc
                flexr export SPEC.rb --to rouge [options]

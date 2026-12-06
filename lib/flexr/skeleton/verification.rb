@@ -8,15 +8,31 @@ module Flexr
   class Skeleton
     class Verification
       MODES = %i[runtime generated standalone].freeze
+      # The native mode loads the generated lexer with the optional
+      # flexr-native extension and counts its C scanner calls.
       RUNNER = <<~RUBY
         require "json"
         mode, path, origin, class_name, snapshot_path, result_path = ARGV
         request = JSON.parse(STDIN.binmode.read)
         require "flexr" unless mode == "standalone"
+        if mode == "native"
+          begin
+            require "flexr/native"
+          rescue LoadError => error
+            abort "flexr-native is not available: \#{error.message}"
+          end
+          native_calls = 0
+          native_trace = TracePoint.new(:c_call) do |event|
+            native_calls += 1 if %i[scan materialize].include?(event.method_id) && event.self.is_a?(Flexr::Native::Table)
+          end
+        end
         if mode == "runtime"
           load origin
         else
           eval(File.read(path, encoding: "UTF-8"), TOPLEVEL_BINDING, origin, 1)
+        end
+        if request["compare_native"] && mode != "native" && defined?(Flexr::Native)
+          Flexr.native = false
         end
         require snapshot_path
         snapshot = Flexr::Testing::Snapshot
@@ -27,7 +43,9 @@ module Flexr
           limit = request["max_dfa_states"]
           config.options[:max_dfa_states] = limit if limit
         end
+        calls = []
         outcomes = request.fetch("cases").map do |item|
+          before = native_calls
           value = item.fetch("input")
           input = value.is_a?(String) ? value : value.fetch("bytes").pack("C*")
           lexer = klass.new(input.force_encoding(config.encoding), filename: origin)
@@ -44,6 +62,7 @@ module Flexr
           end
           tokens = []
           error = begin
+            native_trace&.enable
             while (token = lexer.next_token(**arguments))
               tokens << token
             end
@@ -55,10 +74,13 @@ module Flexr
             end
             report[:code] = caught.diagnostic&.code if caught.respond_to?(:diagnostic)
             report
+          ensure
+            native_trace&.disable
           end
+          calls << native_calls - before if native_trace
           { tokens: snapshot.encode(tokens), state: lexer.state, byte_pos: lexer.byte_pos, error: error }
         end
-        File.binwrite(result_path, JSON.generate(outcomes))
+        File.binwrite(result_path, JSON.generate(native_trace ? { outcomes: outcomes, native_calls: calls } : outcomes))
       RUBY
 
       def initialize(spec, class_name:, options:, modes: MODES)
@@ -80,11 +102,14 @@ module Flexr
         outcomes = Dir.mktmpdir("flexr-skeleton-verify-") do |directory|
           request = {
             cases: runs,
+            compare_native: @modes.include?(:native),
             runtime_options: @options.slice(:backend, :token_kind, :accel),
             max_dfa_states: @options[:max_dfa_states]
           }
           @modes.to_h { |mode| [mode, run_mode(mode, directory, request)] }
         end
+        native = outcomes[:native]&.fetch("native_calls")
+        outcomes[:native] = outcomes[:native].fetch("outcomes") if native
         mismatches = runs.each_with_index.filter_map do |item, index|
           results = outcomes.transform_values { |entries| entries.fetch(index) }
           next if results.values.uniq.one?
@@ -93,6 +118,10 @@ module Flexr
         end
         result = { modes: @modes, compared: runs.size, matched: runs.size - mismatches.size, mismatches: mismatches }
         result[:parser_states] = contexts.map { |context| context.fetch(:parser_state) } if contexts
+        if native
+          scanned = native.count(&:positive?)
+          result[:native] = { scanned: scanned, fallback: runs.size - scanned, calls: native.sum }
+        end
         result
       end
 
