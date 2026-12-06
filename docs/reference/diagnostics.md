@@ -334,7 +334,6 @@ of the intended byte. See
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
 | `FLEXR-W025` | The parser-state ambiguity check is incomplete | Inspect the reason in the diagnostic |
-| `FLEXR-W026` | An option is removed in v3.0 (reported by 2.x checks) | Delete the option from the `option` call |
 | `FLEXR-W027` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
 
 `FLEXR-E018` also rejects a rule that uses both `after_token:` and
@@ -383,8 +382,8 @@ requirements. See the [v2 migration guide](../migration-v2.md) for the static
 check's limits and opt-in runtime deprecation warnings.
 
 `flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
-runtime ABI requirements. On 2.x it also reports `FLEXR-W026` at each removed
-option; 3.0 rejects those options while reading the specification. See the
+runtime ABI requirements. Flexr 3.0 rejects removed options while reading
+the specification. See the
 [v3 migration guide](../migration-v3.md).
 
 `check --warn all` also reports `FLEXR-I001` when multiple rules match the same
