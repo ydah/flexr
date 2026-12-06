@@ -133,7 +133,6 @@ module Flexr
           end
         end
       end
-      Interpreter.include(Candidates)
 
       module Specification
         def rule(*arguments, **options, &action)
@@ -144,7 +143,7 @@ module Flexr
           super.tap { __flexr_enable_reject! if Reject.calls_reject?(action) }
         end
 
-        def option(*values)
+        def option(*values, **options)
           super.tap { __flexr_enable_reject! if @__flexr_config.options[:reject] }
         end
 
@@ -322,6 +321,7 @@ module Flexr
           Configuration.expected_tokens!(expect).to_h { |type| [type, true] }
         end
         interpreter = (@interpreter ||= Interpreter.new(self))
+        interpreter.extend(Candidates) unless interpreter.is_a?(Candidates)
         bound = interpreter.reject_bound(rule, @match_end)
         interpreter.reject_candidates(@match_start, bound, expected, @max_reject_candidates)
       end
