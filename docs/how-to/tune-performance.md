@@ -33,3 +33,58 @@ choosing `:strscan`; `:auto` keeps its region-selection policy.
 The [performance log](../perf-log.md) records reproducible local observations,
 and the [backend explanation](../explanation/backends.md) describes the memory
 and compatibility trade-offs.
+
+## Try the optional native scanner
+
+`flexr-native` is a separate gem with a C scanner for generated DFA lexers.
+The `flexr` gem stays pure Ruby unless an application loads the native gem.
+With a compatible version of Flexr installed, build and install the add-on
+from a checkout with CRuby 3.4 or later and a C compiler:
+
+```sh
+cd native
+gem build flexr-native.gemspec
+gem install ./flexr-native-0.1.0.gem
+cd ..
+```
+
+Generate the JSON example with the native action encoder. It lets
+`Lexer.new(input).tokens` scan a whole input in C when the actions are simple:
+
+```sh
+ruby -rflexr/native/generator -S flexr generate examples/json/lexer.flexr.rb -o json_lexer.rb
+```
+
+Save this script as `compare.rb`:
+
+```ruby
+require "benchmark"
+require "json"
+require "flexr/native"
+require_relative "json_lexer"
+
+input = JSON.generate(Array.new(20_000) { |i| { "id" => i, "name" => "item #{i}", "ok" => i.even?, "price" => i * 1.5 } }).freeze
+results = [true, false].map do |native|
+  Flexr.native = native
+  time = Array.new(5) { Benchmark.realtime { JsonExample::Lexer.new(input).tokens } }.min
+  [JsonExample::Lexer.new(input).tokens, time]
+end
+puts "tokens: #{results[0][0].size} same tokens: #{results[0][0] == results[1][0]}"
+puts format("native %.3fs Ruby %.3fs", results[0][1], results[1][1])
+```
+
+```sh
+ruby compare.rb
+```
+
+```text
+tokens: 360001 same tokens: true
+native 0.022s Ruby 0.141s
+```
+
+Times vary by machine and Flexr version. A lexer generated without the
+encoder can still use the native scanner on eligible inputs to find token
+boundaries. Ruby runs every action on that path. That can be slower than the Ruby scanner, so measure it
+with `Flexr.native = false` as above. See the
+[flexr-native README](../../native/README.md) for the inputs and lexers that
+use the native path.
