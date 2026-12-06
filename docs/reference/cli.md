@@ -67,6 +67,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
 | `--profile GLOB` | Paths to representative input files. Repeat to include multiple globs. | Static DFA generation |
 | `--standalone` | Flag | Generation |
+| `--recognizer` | Generate a standalone byte recognizer | Static generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
 | `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
@@ -117,6 +118,7 @@ Options:
       --accel MODE            auto | strscan | regexp | none
       --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
       --standalone
+      --recognizer            Generate a standalone byte recognizer
       --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
       --eval
       --table-compression VALUE  none | rows | full
@@ -476,6 +478,44 @@ Write Ruby code in the specification that the target version accepts. The
 generator reports unsupported syntax, Unicode property escapes, incremental
 and parallel lexing, Ractor sharing, and `firstmatch` for these targets. Use
 the ordinary standalone mode for those features.
+
+## Generate a standalone recognizer
+
+Use a recognizer when an existing lexer already creates tokens and tracks
+source locations. For example, save these rules in `words.flexr.rb`:
+
+```ruby
+class Words < Flexr::Lexer
+  encoding Encoding::BINARY
+  rule("if", emit: :IF)
+  rule(/[a-z]+/, emit: :WORD)
+end
+```
+
+```sh
+flexr generate --recognizer words.flexr.rb -o words.rb
+```
+
+The generated Ruby file runs without Flexr. Pass a string and a byte offset
+to `match`. It returns the kind and the exclusive end of the longest match,
+or `nil` if no rule matches at that offset.
+
+```ruby
+require_relative "words"
+
+Words.match("if iffy", 0) # => [:IF, 2]
+Words.match("if iffy", 2) # => nil
+Words.match("if iffy", 3) # => [:WORD, 7]
+```
+
+If you pass a block, `match` yields the kind and end offset and returns the
+block's result. An unmatched offset returns `nil` without calling the block.
+
+Write rules in the initial state with `encoding Encoding::BINARY` and a
+static `emit:` token kind. Rules that need Ruby actions, skips, anchors, or
+trailing context require the full lexer. For a namespaced matcher, nest the
+specification inside the enclosing `module` and `class` declarations so the
+generated file can create them when loaded on its own.
 
 ## New parser project
 

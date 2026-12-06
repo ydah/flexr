@@ -6,7 +6,7 @@ module Flexr
   Options = Struct.new(
     :backend, :token_kind, :accel, :standalone, :eval_mode, :table_compression, :target_ruby,
     :table_format, :max_dfa_states, :warn_level, :warn_as_error, :color, :format, :overrides, :grammar, :target,
-    :dry_run, :import_format, :lrama_grammar, :racc_grammar, :rbs, :profile, :portable,
+    :dry_run, :import_format, :lrama_grammar, :racc_grammar, :rbs, :profile, :portable, :recognizer,
     keyword_init: true
   ) do
     def self.default

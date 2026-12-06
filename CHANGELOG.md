@@ -3,6 +3,10 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+- Use `flexr generate --recognizer` to generate a Ruby matcher that returns the matching token kind and ending byte offset. The generated file runs without the Flexr gem.
+
 ## [3.0.0](https://github.com/ydah/flexr/compare/v2.3.0...v3.0.0) - 2026-12-06
 
 ### Upgrade from 2.x

@@ -125,6 +125,10 @@ module Flexr
           options.set(:profile, Array(options.profile) << required_argument!(args, argument))
         when "--standalone"
           options.set(:standalone, true)
+        when "--recognizer"
+          raise ArgumentError, "--recognizer is only valid for generation" unless command == :generate
+
+          options.set(:recognizer, true)
         when "--target-ruby"
           raise ArgumentError, "--target-ruby is only valid for generation" unless command == :generate
 
@@ -986,6 +990,7 @@ module Flexr
               --accel MODE            auto | strscan | regexp | none
               --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
               --standalone
+              --recognizer            Generate a standalone byte recognizer
               --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
               --eval
               --table-compression VALUE  none | rows | full
