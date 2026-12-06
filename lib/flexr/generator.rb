@@ -29,6 +29,7 @@ module Flexr
 
     DFA_ERROR_RUNTIME_SOURCES = %w[automaton/utf8.rb runtime/error_continuation.rb].freeze
     INCREMENTAL_RUNTIME_SOURCES = %w[runtime/boundary.rb runtime/relex_scanner.rb runtime/incremental.rb].freeze
+    TOKEN_TAPE_RUNTIME_SOURCES = %w[token_tape.rb].freeze
     PARALLEL_RUNTIME_SOURCES = %w[runtime/parallel_plan.rb runtime/parallel.rb].freeze
 
     MATCHER_RUNTIME_SOURCES = %w[
@@ -47,9 +48,15 @@ module Flexr
 
     def generate
       raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
+      raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
+        @options[:lrama_grammar] && @options[:racc_grammar]
+      raise ArgumentError, "--racc-grammar requires static generation; remove --eval" if @eval_mode && @options[:racc_grammar]
+      raise ArgumentError, "--rbs requires static generation; remove --eval" if @eval_mode && @options[:rbs]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      ArtifactWriter.ensure_distinct!(@options[:lrama_grammar], @output) if @output && @options[:lrama_grammar]
+      grammar = @options[:lrama_grammar] || @options[:racc_grammar]
+      ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
+      ensure_distinct_signature!(grammar)
       @legacy_ruby = legacy_target
       # Keep generated source stable when a checkout presents the spec with
       # Windows line endings. All offsets consumed by the parser and
@@ -64,10 +71,24 @@ module Flexr
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      write_signature(parsed) if @options[:rbs]
       result
     end
 
     private
+
+    def ensure_distinct_signature!(grammar)
+      return unless (signature = @options[:rbs])
+
+      [@path, grammar].compact.each { |input| ArtifactWriter.ensure_distinct!(input, signature) }
+      raise ArgumentError, "--rbs and the generated lexer must use different paths" if
+        @output && File.expand_path(signature) == File.expand_path(@output)
+    end
+
+    def write_signature(parsed)
+      require_relative "source/signature"
+      ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
+    end
 
     def legacy_target
       target = @options[:target_ruby]
@@ -259,7 +280,7 @@ module Flexr
     end
 
     def parser_contexts(compiled)
-      rows = lrama_terminal_rows
+      rows = parser_terminal_rows
       return unless rows
 
       terminal_sets = []
@@ -284,11 +305,14 @@ module Flexr
       {states: states, terminal_sets: terminal_sets, rule_masks: rule_masks}
     end
 
-    def lrama_terminal_rows
-      return unless (path = @options[:lrama_grammar])
-
-      require_relative "grammar/lrama"
-      Grammar::Lrama.read(path)
+    def parser_terminal_rows
+      if (path = @options[:lrama_grammar])
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read(path)
+      elsif (path = @options[:racc_grammar])
+        require_relative "grammar/racc"
+        Grammar::Racc.read(path)
+      end
     end
 
     def generated_payload(parsed, compiled)
@@ -481,7 +505,7 @@ module Flexr
     end
 
     def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil)
-      sources = RUNTIME_SOURCES + INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
+      sources = RUNTIME_SOURCES + INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES + TOKEN_TAPE_RUNTIME_SOURCES
       sources << "automaton/end_context.rb" if regexp_end_context?(compiled) || compiled.rules.any?(&:contextual_patterns)
       sources << "automaton/left_context.rb" if regexp_left_context?(compiled)
       sources << "runtime/lookbehind.rb" if regexp_lookbehind?(compiled)

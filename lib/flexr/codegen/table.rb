@@ -465,8 +465,16 @@ module Flexr
           profile.whole_tokens.each do |name, plans|
             lines << "#{indent}    #{name.inspect} => Array.new(256).tap do |plans|"
             plans.group_by { |_, plan| plan }.each do |plan, entries|
-              lines << "#{indent}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{plan.regexp.inspect}, rule_index: #{plan.rule_index}).freeze"
-              lines << "#{indent}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              regexp = plan.regexp.inspect
+              verified = plan.regexp.encoding == Encoding::UTF_8
+              if verified
+                regexp = "#{regexp}u"
+                lines << "#{indent}      if defined?(::Flexr::Runtime::VERIFIED_OFFLOAD)"
+              end
+              scope = verified ? "#{indent}  " : indent
+              lines << "#{scope}      plan = ::Flexr::Automaton::WholeToken.new(regexp: #{regexp}, rule_index: #{plan.rule_index}).freeze"
+              lines << "#{scope}      #{entries.map(&:first).inspect}.each { |byte| plans[byte] = plan }"
+              lines << "#{indent}      end" if verified
             end
             lines << "#{indent}    end.freeze,"
           end

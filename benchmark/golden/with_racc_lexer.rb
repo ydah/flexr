@@ -4,7 +4,7 @@
 # spec-digest: <normalized>
 # artifact-schema: 2
 # runtime-abi: 2
-# unicode: 15.1.0
+# unicode: 17.0.0
 # backend: table
 # compiled: true
 # eval: false
@@ -15,7 +15,7 @@ require "flexr"
 
 module WithRacc
   class RaccLexer < Flexr::Lexer
-    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 2, compiler_version: "<compiler-version>", runtime_abi_version: 2, unicode_version: "15.1.0"}, rules: [{ index: 0, patterns: [/[ \t\r\n]+/], pattern_conditions: [[0, 0, false, false]], trailing: nil, action: :skip, states: [:initial], bol_only: false, end_anchor: nil }, { index: 1, patterns: [/[0-9]+/], pattern_conditions: [[1, 0, false, false]], trailing: nil, action: [:emit, :INTEGER], states: [:initial], bol_only: false, end_anchor: nil }, { index: 2, patterns: [/\+/], pattern_conditions: [[2, 0, false, false]], trailing: nil, action: [:emit, :PLUS], states: [:initial], bol_only: false, end_anchor: nil }], backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [:INTEGER, :PLUS], options: {}, eof_rules: {  }, states: [], inclusive_states: {initial: true}, compiled: { machines: { :initial => { state_name: :initial, dfa: {accepts: [[], [[0, 0, false, false]], [[2, 0, false, false]], [[1, 0, false, false]]], ec: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10], class_count: 11, state_count: 4, start: 0, rule_ids: [0, 1, 2], packed: {base: [0, 1, 0, 1], default: [nil, nil, nil, nil], next: [nil, 1, 1, 1, 1, 1, 1, 2, nil, 3, 3], check: [nil, 0, 1, 0, 1, 0, 1, 0, nil, 0, 3]}} } }, states: [:initial], stats: {initial: {states: 4, classes: 11, accepting_states: 3}}, diagnostics: [] } })
+    Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 2, compiler_version: "<compiler-version>", runtime_abi_version: 2, unicode_version: "17.0.0"}, rules: [{ index: 0, patterns: [/[ \t\r\n]+/], pattern_conditions: [[0, 0, false, false]], trailing: nil, action: :skip, states: [:initial], bol_only: false, end_anchor: nil }, { index: 1, patterns: [/-?[0-9]+/], pattern_conditions: [[1, 0, false, false]], trailing: nil, action: [:emit, :INTEGER], states: [:initial], bol_only: false, end_anchor: nil }, { index: 2, patterns: [/\+/], pattern_conditions: [[2, 0, false, false]], trailing: nil, action: [:emit, :PLUS], states: [:initial], bol_only: false, end_anchor: nil }, { index: 3, patterns: [/-/], pattern_conditions: [[3, 0, false, false]], trailing: nil, action: [:emit, :MINUS], states: [:initial], bol_only: false, end_anchor: nil }], backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [:INTEGER, :PLUS, :MINUS], options: {}, eof_rules: {  }, states: [], inclusive_states: {initial: true}, compiled: { machines: { :initial => { state_name: :initial, dfa: {accepts: [[], [[0, 0, false, false]], [[2, 0, false, false]], [[3, 0, false, false]], [[1, 0, false, false]]], ec: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 8, 9, 10, 10, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12], class_count: 13, state_count: 5, start: 0, rule_ids: [0, 1, 2, 3], packed: {base: [0, 1, 0, 1, 2], default: [nil, nil, nil, nil, nil], next: [nil, 1, 1, 1, 1, 1, 1, 2, nil, 3, nil, 4, 4, 4], check: [nil, 0, 1, 0, 1, 0, 1, 0, nil, 0, nil, 0, 3, 4]}} } }, states: [:initial], stats: {initial: {states: 5, classes: 13, accepting_states: 4}}, diagnostics: [] } })
     def scan_one
       if @__flexr_generated_scan_state != @state
         machine = self.class.__flexr_compiled.machines.fetch(@state)
@@ -236,12 +236,17 @@ module WithRacc
         emit(:INTEGER, text)
       when 2
         emit(:PLUS, text)
+      when 3
+        emit(:MINUS, text)
       else
         instance_exec(&rule.action)
       end
     end
 
 
+
+    # A leading minus is part of a number only where the parser expects an
+    # operand. Generate with --racc-grammar to apply that parser context.
 
 
 

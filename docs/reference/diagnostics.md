@@ -162,6 +162,8 @@ without a readable caller file still report the regeneration guidance.
 | `FLEXR-E027` | An error callback returned an unknown action | Return `:skip`, `:raise`, `:token`, or `:halt` |
 | `FLEXR-E028` | A keyword spelling or declaration is invalid, or the default-channel base rule cannot consume the full spelling | Correct the spelling or widen a default-channel rule declared with the base `emit:` type |
 | `FLEXR-E029` | A pattern operation has an empty language | Review the operands or the terminator |
+| `FLEXR-E037` | The generator cannot load the optional parser gem for a legacy Ruby target | Add `gem "parser", "~> 3.3"` to the generator's Gemfile and run `bundle install` |
+| `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
 
 ### Pattern operations
 
@@ -259,12 +261,12 @@ For an unknown escape such as `\q`, use `rule(/q/)` only if `q` is the
 intended literal character. Keep the original action and regexp options.
 Inside a character class, `\1` matches the same control character as `\x01`.
 
-When raw regexp sources contain control or meta escapes, their help gives
-hexadecimal alternatives: `rule(/\cA/)` and `rule(/\C-A/)` become
-`rule(/\x01/)`, while `rule(/\M-a/n)` becomes `rule(/\xE1/n)` for binary input.
-Keep the action and use the corresponding hexadecimal value for other
-characters. Ruby may already normalize these escapes in regexp literals;
-the diagnostics apply when the escape reaches the parser unchanged.
+A `Regexp.new` source such as `\c?` or `\c\x41`, without a fixed encoding,
+changes meaning after Ruby matches a non-ASCII subject. For the DEL that the
+regexp literal `/\c?/` means, the help rewrites `rule(Regexp.new('\c?'))` as
+`rule(/\x7F/)`. Keep the action. For other escapes, write the hexadecimal code
+of the intended byte. See
+[control and meta escapes](regexp.md#control-and-meta-escapes).
 
 ## Warnings
 

@@ -157,11 +157,6 @@ module Flexr
     def tokens(channels: :default)
       raise ArgumentError, "channels must be :default or :all" unless %i[default all].include?(channels)
 
-      if channels == :default && defined?(__flexr_generated_token_batch)
-        batch = __flexr_generated_token_batch
-        return batch if batch
-      end
-
       result = []
       while (token = next_token)
         result << token

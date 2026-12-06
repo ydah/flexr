@@ -12,6 +12,15 @@ module Flexr
       STRING_METHODS = %i[byteslice getbyte to_f to_i].freeze
       private_constant :HOOKS, :BUFFER_BYTESLICE, :STRING_METHODS
 
+      def tokens(channels: :default)
+        if channels == :default && defined?(__flexr_generated_token_batch)
+          batch = __flexr_generated_token_batch
+          return batch if batch
+        end
+
+        super
+      end
+
       def self.default_hooks?(lexer)
         singleton = lexer.singleton_class
         return false unless singleton.ancestors[1].equal?(lexer.class) && singleton.instance_methods(false).empty? &&
@@ -32,5 +41,7 @@ module Flexr
         end
       end
     end
+
+    prepend TokenBatch
   end
 end

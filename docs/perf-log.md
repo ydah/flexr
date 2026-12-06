@@ -1094,3 +1094,116 @@ a storage index before the exposed backing string ran its `bytesize` method.
 If that method discarded more input, the variant returned a discarded byte.
 The two alternatives preserved the public string and IO callbacks. Both had
 overlapping CPU time ranges with the original implementation.
+
+## 2026-12-05: Scanner throughput and cold require baselines
+
+Flexr `33b2604` on Ruby 4.0.10 (`a704b7cd95`, arm64-darwin25) ran on an Apple
+M4 Pro MacBook Pro with 12 cores, 48 GB of memory, and macOS 26.3 (25D125).
+On this shared host, the one-minute load average was 4.77 at setup and
+5.83 after the run.
+
+```sh
+ruby -Ilib benchmark/workload_baseline.rb > workload-baseline.json
+```
+
+The driver starts each process with `--disable=yjit,zjit`, `--yjit`, or
+`--zjit` and clears `RUBYOPT` and `RUBYLIB`. It uses the fixed inputs from
+`benchmark/run.rb`. Each workload uses identical bytes for the frozen and
+mutable cases. The driver confirmed token kinds, values, byte ranges, and
+positions across the runtime, generated, and standalone scanners in all 30
+cells before timing. For JSON, it also compared
+all token kinds and values with the handwritten `StringScanner` lexer.
+
+### Scanner throughput
+
+Each cell ran five groups in fresh Ruby processes and reversed the scanner
+order in every other group. Each process ran three warmup scans, then three
+timed scans. Each timed scan checked its returned token count. Time includes
+lexer construction and token iteration. The driver resets GC before each
+timed scan.
+
+Throughput is the input bytes divided by elapsed time in decimal MB/s.
+Numbers show the median of the five process medians, with the range of
+process medians in parentheses. Each ratio uses the two process
+medians from the same group. The table shows the median and range of the
+five ratios. Allocations are the change in Ruby's total allocated objects
+divided by the number of tokens.
+
+| Workload | Input | Engine | Runtime MB/s | Generated MB/s | Generated/runtime | Generated alloc/token |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| json | frozen | Interpreter | 1.94 (1.92–1.96) | 2.48 (2.47–2.50) | 1.282 (1.263–1.292) | 2.20 (2.20–2.20) |
+| json | frozen | YJIT | 7.92 (7.85–8.02) | 10.31 (10.25–10.45) | 1.301 (1.294–1.332) | 2.20 (2.20–2.20) |
+| json | frozen | ZJIT | 2.28 (2.25–2.31) | 2.80 (2.78–2.80) | 1.227 (1.204–1.240) | 2.20 (2.20–2.20) |
+| json | mutable | Interpreter | 1.92 (1.90–1.95) | 2.47 (2.44–2.48) | 1.279 (1.274–1.295) | 2.20 (2.20–2.20) |
+| json | mutable | YJIT | 7.91 (7.75–8.17) | 9.99 (9.87–10.25) | 1.253 (1.237–1.302) | 2.20 (2.20–2.20) |
+| json | mutable | ZJIT | 2.27 (2.25–2.30) | 2.80 (2.79–2.81) | 1.231 (1.216–1.247) | 2.20 (2.20–2.20) |
+| toml | frozen | Interpreter | 2.36 (2.23–2.41) | 3.14 (3.10–3.16) | 1.326 (1.288–1.416) | 2.00 (2.00–2.00) |
+| toml | frozen | YJIT | 11.42 (11.26–11.57) | 13.42 (13.33–13.61) | 1.174 (1.155–1.197) | 2.00 (2.00–2.00) |
+| toml | frozen | ZJIT | 2.71 (2.62–2.72) | 3.53 (3.49–3.54) | 1.306 (1.298–1.345) | 2.00 (2.00–2.00) |
+| toml | mutable | Interpreter | 2.38 (2.26–2.39) | 3.15 (2.98–3.22) | 1.321 (1.317–1.346) | 2.00 (2.00–2.00) |
+| toml | mutable | YJIT | 11.49 (9.86–11.77) | 13.38 (13.36–13.65) | 1.172 (1.135–1.379) | 2.00 (2.00–2.00) |
+| toml | mutable | ZJIT | 2.73 (2.71–2.75) | 3.52 (3.50–3.55) | 1.291 (1.275–1.302) | 2.00 (2.00–2.00) |
+| graphql | frozen | Interpreter | 1.51 (1.50–1.52) | 1.96 (1.95–1.98) | 1.295 (1.292–1.305) | 2.00 (2.00–2.00) |
+| graphql | frozen | YJIT | 6.78 (6.58–6.90) | 8.02 (7.61–8.10) | 1.172 (1.156–1.183) | 2.00 (2.00–2.00) |
+| graphql | frozen | ZJIT | 1.77 (1.74–1.79) | 2.24 (2.23–2.25) | 1.261 (1.253–1.291) | 2.00 (2.00–2.00) |
+| graphql | mutable | Interpreter | 1.50 (1.48–1.51) | 1.95 (1.86–1.97) | 1.296 (1.234–1.332) | 2.00 (2.00–2.00) |
+| graphql | mutable | YJIT | 6.76 (6.59–6.95) | 8.00 (7.72–8.05) | 1.168 (1.158–1.215) | 2.00 (2.00–2.00) |
+| graphql | mutable | ZJIT | 1.77 (1.74–1.77) | 2.18 (1.33–2.21) | 1.249 (0.752–1.260) | 2.00 (2.00–2.00) |
+| sql | frozen | Interpreter | 2.03 (1.99–2.05) | 2.54 (2.52–2.56) | 1.259 (1.230–1.276) | 2.67 (2.67–2.67) |
+| sql | frozen | YJIT | 8.80 (8.44–8.96) | 10.15 (9.62–10.39) | 1.158 (1.131–1.183) | 2.67 (2.67–2.67) |
+| sql | frozen | ZJIT | 2.38 (2.35–2.38) | 2.88 (2.88–2.89) | 1.214 (1.212–1.223) | 2.67 (2.67–2.67) |
+| sql | mutable | Interpreter | 2.02 (2.00–2.05) | 2.58 (2.50–2.58) | 1.270 (1.250–1.277) | 2.67 (2.67–2.67) |
+| sql | mutable | YJIT | 8.60 (8.46–8.82) | 9.87 (9.58–10.10) | 1.152 (1.086–1.175) | 2.67 (2.67–2.67) |
+| sql | mutable | ZJIT | 2.31 (2.29–2.40) | 2.89 (2.73–2.91) | 1.206 (1.183–1.251) | 2.67 (2.67–2.67) |
+| ruby_subset | frozen | Interpreter | 2.03 (2.02–2.11) | 2.63 (2.59–2.69) | 1.278 (1.270–1.295) | 4.00 (4.00–4.00) |
+| ruby_subset | frozen | YJIT | 8.34 (8.11–8.46) | 9.53 (9.24–9.93) | 1.144 (1.103–1.192) | 4.00 (4.00–4.00) |
+| ruby_subset | frozen | ZJIT | 2.31 (2.28–2.36) | 2.93 (2.92–3.04) | 1.268 (1.266–1.292) | 4.00 (4.00–4.00) |
+| ruby_subset | mutable | Interpreter | 2.03 (2.00–2.07) | 2.58 (2.43–2.63) | 1.275 (1.188–1.297) | 4.00 (4.00–4.00) |
+| ruby_subset | mutable | YJIT | 8.29 (7.95–8.32) | 9.46 (9.32–9.57) | 1.146 (1.121–1.176) | 4.00 (4.00–4.00) |
+| ruby_subset | mutable | ZJIT | 2.35 (2.34–2.37) | 2.99 (2.96–3.01) | 1.275 (1.250–1.282) | 4.00 (4.00–4.00) |
+
+Generated throughput had a higher median in all 30 cells. GraphQL with mutable
+input on ZJIT had a generated/runtime ratio below 1.0 in one of the five pairs.
+The JSON lexer allocated 2.20 objects per token across all six generated cells.
+
+The JSON workload contains 140,000 bytes and emits 50,000 tokens. The handwritten
+`StringScanner` reference ran in an additional fresh process in each group.
+
+| Input | Engine | Handwritten MB/s | Runtime/handwritten | Generated/handwritten |
+| --- | --- | ---: | ---: | ---: |
+| frozen | Interpreter | 8.39 (8.30–9.09) | 0.229 (0.214–0.235) | 0.295 (0.271–0.301) |
+| frozen | YJIT | 10.63 (10.47–10.85) | 0.747 (0.724–0.756) | 0.970 (0.957–0.985) |
+| frozen | ZJIT | 11.05 (10.31–11.14) | 0.206 (0.204–0.220) | 0.253 (0.251–0.271) |
+| mutable | Interpreter | 8.35 (8.22–8.93) | 0.230 (0.213–0.235) | 0.295 (0.273–0.300) |
+| mutable | YJIT | 10.62 (10.30–11.55) | 0.741 (0.685–0.774) | 0.958 (0.854–0.965) |
+| mutable | ZJIT | 10.89 (10.76–11.24) | 0.209 (0.200–0.211) | 0.256 (0.250–0.260) |
+
+A separate interpreter TracePoint run put most of the instrumented JSON
+time in scanner and token methods. Both lexers returned 50,000 tokens.
+
+```sh
+ruby --disable=yjit,zjit -Ilib benchmark/profile.rb --input-mode frozen --iterations 1
+```
+
+### Cold require
+
+Each engine ran five pairs of fresh processes and alternated which target
+loaded first. The clock brackets the first `require` in each process.
+The generated target is a 25,929-byte non-standalone artifact from
+`examples/json/lexer.flexr.rb`. Its load includes its dependencies. Artifact
+generation, Ruby process startup, and the post-load JSON token check are
+outside the timed interval. The operating system file cache was left in place.
+
+The elapsed column gives the median and range across five processes per
+target. Loaded features count the new entries in `$LOADED_FEATURES` during
+the timed require. Compared with the runtime entrypoint, the generated
+target adds `lib/flexr.rb` and the artifact itself.
+
+| Engine | Require target | Elapsed ms | Loaded features |
+| --- | --- | ---: | ---: |
+| Interpreter | `flexr/runtime` | 22.84 (22.45–24.14) | 85 |
+| Interpreter | Generated JSON lexer | 23.85 (23.48–24.10) | 87 |
+| YJIT | `flexr/runtime` | 23.72 (23.17–24.26) | 85 |
+| YJIT | Generated JSON lexer | 25.71 (25.09–26.27) | 87 |
+| ZJIT | `flexr/runtime` | 25.20 (23.64–27.07) | 85 |
+| ZJIT | Generated JSON lexer | 27.41 (25.11–27.94) | 87 |

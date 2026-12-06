@@ -1,67 +1,68 @@
 # regexp_parser scanner experiment
 
 The [experimental Flexr scanner](../../benchmark/regexp_parser_scanner.rb)
-uses exclusive states and the state stack for nested character sets, named
-captures to classify POSIX classes and quantifier suffixes, and `upto` to read
-inline group comments. It recognizes absence group prefixes and tracks their
-nesting. The experiment asks how much of the existing scanner contract can be
-expressed with those facilities.
+uses lexical states for nested sets and scoped spacing. It tracks capture
+counts for numeric escape classification and conditional depths for branch
+separators. The comparator reads the property alias data from the released
+`regexp_parser` gem. Flexr still handles token boundaries, normalization of
+alias spelling, negation, and token emission.
 
-The comparator targets `Regexp::Scanner.scan` from the released
-[`regexp_parser` 2.13.4 gem](https://rubygems.org/gems/regexp_parser/versions/2.13.4).
-It compares every token's type, name, text, encoding, and zero-based half-open
-character offsets. The prototype covers literal runs, anchors, groups and
-assertion prefixes, common escapes, quantifiers, nested sets, and global
-extended spacing.
+The comparator targets `Regexp::Scanner.scan` from
+[`regexp_parser` 2.13.4](https://rubygems.org/gems/regexp_parser/versions/2.13.4).
+It compares each token's type, name, text, encoding, and half-open character
+offsets.
 
 ## Reproduce
 
 Download the [v2.13.4 tag](https://github.com/ammar/regexp_parser/tree/v2.13.4)
-for its specs. The published gem supplies the Ragel-generated reference scanner.
-Run the comparator from a Flexr checkout with the active Ruby's gem environment.
+for its specs. The released gem supplies the Ragel-generated scanner.
 
 ```sh
 curl -fL https://codeload.github.com/ammar/regexp_parser/tar.gz/refs/tags/v2.13.4 -o /tmp/regexp_parser-v2.13.4.tar.gz
+shasum -a 256 /tmp/regexp_parser-v2.13.4.tar.gz
 tar -xzf /tmp/regexp_parser-v2.13.4.tar.gz -C /tmp
 gem install 'regexp_parser:2.13.4' 'leto:2.4.0' 'regexp_property_values:1.5.2' 'rspec:3.13.2' 'warning:1.6.0'
 ruby -Ilib benchmark/regexp_parser_parity.rb /tmp/regexp_parser-2.13.4 spec/scanner
 ruby -Ilib benchmark/regexp_parser_parity.rb /tmp/regexp_parser-2.13.4
 ```
 
-RSpec runs upstream's examples with the released scanner. The observer
-records main-Ractor scanner requests, including those sent by lexer and parser
-examples. After RSpec passes, the comparator replays distinct requests based on
-source bytes, encoding, Regexp flags, and the `options:` argument. The JSON
-report lists counts and a small reproducer for each gap. The replay compares
-returned arrays and tracks upstream errors separately. Callback behavior,
-reentrant calls, other Ractors, and exact error classes and messages would need
-separate prototype coverage.
+The archive SHA-256 is
+`90f1a11bede6126b21d052ff16c89548a006fa9a2f50b124a7035f26d419d12b`.
+
+RSpec runs the upstream examples with the released scanner. An observer
+records main-Ractor requests, including requests from the upstream lexer
+and parser specs. The comparator replays requests keyed by source bytes,
+encoding, Regexp flags, and the `options:` argument.
 
 ## Results
 
-Ruby 4.0.9, `regexp_parser` 2.13.4.
+Ruby 4.0.10, `regexp_parser` 2.13.4.
 
-| Upstream specs | Passing RSpec examples | Unique requests | Exact tokens | Unsupported | Different tokens | Upstream errors |
+| Upstream suite | Passing RSpec examples | Unique requests | Exact before | Exact now | Token differences | Upstream errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `spec/scanner` | 821 | 552 | 239 | 221 | 0 | 92 |
-| `spec` | 2,116 | 1,617 | 520 | 1,005 | 0 | 92 |
+| `spec/scanner` | 821 | 552 | 239 | 460 | 0 | 92 |
+| `spec` | 2,116 | 1,617 | 520 | 1,525 | 0 | 92 |
 
-The prototype rejected all 92 requests for which the published scanner raised.
-For requests that returned tokens upstream, the largest gap was Unicode
-property handling. Each row below counts the first unsupported construct per
-request.
+Every previously exact request remains exact. The prototype also rejects
+all requests for which the released scanner raises. Error classes and
+messages, callbacks, reentrant calls, and other Ractors remain outside
+the comparison.
 
-| First unsupported construct | `spec/scanner` | `spec` | Example |
-| --- | ---: | ---: | --- |
-| Unicode property escapes | 115 | 793 | `\p{Greek}` |
-| Backreferences, subexpression calls, and numeric escape ambiguity | 39 | 85 | `(a)\1` |
-| Inline option switches and scoped options | 24 | 58 | `(?x:a b)` |
-| Conditional groups | 18 | 34 | `(a)(?(1)b)` |
-| Control and meta escapes | 22 | 29 | `\cA` |
-| High-byte hex escapes and encoding | 3 | 6 | `\x94\x95` with `Regexp::NOENCODING` |
+## Scanner timing
 
-A replacement would need to preserve property alias validation, group and
-option state, capture-dependent numeric escape classification, and the
-scanner's error and callback contracts. These require work beyond token
-recognition. This experiment measured token parity on its subset and left
-performance unmeasured.
+The full batch contains 1,525 successful requests and 23,446 tokens. The
+shared subset contains the 520 requests that the prototype at `33b2604`
+handled. Each cell reports the median on Apple Silicon macOS across five
+alternating groups with three warm scans per group. Every timed run returned the same tokens.
+
+| Ruby 4.0.10 engine | Released scanner, full batch | Flexr, full batch | Previous Flexr, shared subset | Current Flexr, shared subset |
+| --- | ---: | ---: | ---: | ---: |
+| Interpreter | 29.1 ms | 759.8 ms | 374.2 ms | 497.5 ms |
+| YJIT | 4.6 ms | 354.0 ms | 229.7 ms | 301.2 ms |
+| ZJIT | 16.9 ms | 542.9 ms | 367.9 ms | 455.6 ms |
+
+The current prototype recognizes more inputs and takes longer on the
+shared subset. On the interpreter, the released scanner allocates
+38 objects per request across the full batch. Flexr allocates 318.
+The corresponding process CPU medians are 23.7 ms and 709.2 ms.
+The experiment establishes token coverage for the pinned requests.
