@@ -20,8 +20,8 @@ RSpec.describe "v3 migration checks" do
       expect(status).to eq(0), errors
       items = JSON.parse(output)
       expect(items.map { |item| item.fetch("code") }).to eq(["FLEXR-I006"])
-      expect(items.first.fetch("message")).to include("schema 3", "ABI 3", "regenerate")
-      expect(items.first.fetch("help")).to include("migration-v3.md")
+      expect(items.first.fetch("message")).to include("schema 3", "ABI 3", "regenerate gem-backed lexers")
+      expect(items.first.fetch("help")).to include("standalone lexers embed their runtime", "migration-v3.md")
     end
   end
 
