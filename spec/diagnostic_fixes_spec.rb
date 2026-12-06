@@ -150,9 +150,9 @@ RSpec.describe "diagnostic fixes" do
     end
   end
 
-  it "requires approval when the original lazy quoted patterns cannot compile" do
+  it "leaves lazy quoted patterns unchanged because they compile" do
     source = <<~RUBY
-      class RepairAbsenceLexer < Flexr::Lexer
+      class LazyQuoteLexer < Flexr::Lexer
         rule(/".*?"/m, emit: :STRING)
         rule(/'.*?'/, emit: :SINGLE)
         rule(" ", skip: true)
@@ -162,15 +162,9 @@ RSpec.describe "diagnostic fixes" do
       path = File.join(directory, "lexer.flexr.rb")
       File.binwrite(path, source)
       errors = StringIO.new
-      expect(Flexr::CLI.run(["fix", path], out: StringIO.new, err: errors)).to eq(2), errors.string
+      expect(Flexr::CLI.run(["fix", path, "--accept-changes"], out: StringIO.new, err: errors)).to eq(0), errors.string
       expect(File.binread(path)).to eq(source)
-      expect(errors.string).to include("FLEXR-E014", "--accept-changes")
-
-      expect(Flexr::CLI.run(["fix", path, "--accept-changes"], out: StringIO.new, err: StringIO.new)).to eq(0)
-      fixed = File.binread(path)
-      expect(fixed).to include('rule(/"(?~")"/m,')
-      expect(fixed).to include("rule(/'(?~['\\n])'/,")
-      lexer = Module.new.tap { |scope| scope.module_eval(fixed, path) }.const_get(:RepairAbsenceLexer)
+      lexer = Module.new.tap { |scope| scope.module_eval(source, path) }.const_get(:LazyQuoteLexer)
       expect(lexer.new(%("a\n" "b")).tokens).to eq([[:STRING, %("a\n")], [:STRING, '"b"']])
       expect(lexer.new("'c'").tokens).to eq([[:SINGLE, "'c'"]])
     end

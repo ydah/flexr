@@ -200,7 +200,7 @@ RSpec.describe "single scan kernel" do
     {
       { backend: :table } => %i[rows dfa],
       { backend: :direct } => %i[direct direct_value],
-      { backend: :table, table_format: :packed } => %i[dfa dfa]
+      { backend: :table, table_format: :packed } => %i[rows dfa]
     }.each do |options, (layout, buffer_layout)|
       generated = Flexr::Generator.new(path, options: options).generate
       fixed = kernel.loop_source(layout: layout, winners: layout != :dfa, indent: "")

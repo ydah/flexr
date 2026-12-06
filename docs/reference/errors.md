@@ -22,6 +22,12 @@ the input `filename` and `byte_pos`, with a diagnostic point range at the
 current cursor. During a rule action this is after the matched input, unless
 the action moved the cursor with `less`. EOF actions point to the end of input.
 Static `reject` diagnostics still highlight the rule in the specification.
+`reject!` outside a rule action or in a `match: :shortest` state raises
+`Flexr::Runtime::RejectError`, a `Flexr::LexError` with code `FLEXR-E013`.
+`reject!` after an action effect raises its subclass
+`Flexr::RejectAfterEffectError`, whose `effect` names the effect. Ranking
+more than `max_reject_candidates` candidates raises
+`Flexr::Runtime::RejectLimitError`, a `ResourceLimitError` with the same code.
 
 Guard diagnostics include a point range at `byte_pos` when it is known. This
 is the guard's reported input position, which may be the start of a token or

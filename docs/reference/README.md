@@ -18,6 +18,8 @@ consuming tokens, or the [CLI](cli.md) when validating and generating files.
 - [CLI](cli.md) — commands, options, output, and exit statuses.
 - [Diagnostics](diagnostics.md) — diagnostic code catalog.
 - [Ruby LSP](ruby-lsp.md) — editor diagnostics, navigation, and completion.
+- [Language server](language-server.md) — semantic highlighting and lexical
+  diagnostics for files written in a lexer's language.
 - [Generated artifacts](generated-artifacts.md) — static evaluation, output
   headers, dependencies, and standalone files.
 - [Public API](public-api.md) — stable, experimental, and internal boundaries.

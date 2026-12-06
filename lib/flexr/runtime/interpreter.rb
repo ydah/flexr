@@ -1,15 +1,7 @@
 # frozen_string_literal: true
 
-begin
-  require "strscan"
-rescue LoadError
-  # StringScanner is an optional accelerator; the regexp path remains valid.
-end
-
 module Flexr
   module Runtime
-    Match = Struct.new(:rule, :start_pos, :end_pos, :total_end_pos, :capture, keyword_init: true)
-
     class Interpreter
       include Firstmatch if defined?(Firstmatch)
 
@@ -102,7 +94,7 @@ module Flexr
       def trailing_dfa(pattern)
         @trailing_dfas ||= {}
         @trailing_dfas[pattern] ||= Flexr.compile_pattern(
-          pattern, encoding: @config.encoding, options: { unicode: @config.options[:unicode] == true }
+          pattern, encoding: @config.encoding, options: @config.options.slice(:unicode, :max_backreference_expansion)
         )
       end
 
@@ -167,7 +159,8 @@ module Flexr
           segment = segment.b unless segment.encoding == Encoding::BINARY
           regexp = region.regexp
         end
-        if %i[strscan auto].include?(mode) && defined?(::StringScanner)
+        if %i[strscan auto].include?(mode) &&
+            (defined?(::StringScanner) || (defined?(StringScannerSupport) && StringScannerSupport.available?))
           @acceleration_scanner ||= ::StringScanner.new("".b)
           @acceleration_scanner.string = segment
           @acceleration_scanner.pos = position

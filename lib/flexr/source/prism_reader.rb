@@ -7,12 +7,12 @@ module Flexr
       RuleDefinition = Struct.new(
       :index, :patterns, :trailing, :action_source, :action, :states, :bol_only, :end_anchor,
       :pattern_conditions, :bind_action, :reads_locals, :channel, :dynamic_channel, :priority, :emit_shorthand, :emits,
-      :span, :action_steps, keyword_init: true
+      :span, :action_steps, :after_token, :not_after_token, :rejects, keyword_init: true
     )
       SpecSource = Struct.new(
         :source, :path, :class_name, :rules, :config, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
-      :uses_dynamic_delimiters, :capability_locations, keyword_init: true
+      :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span, keyword_init: true
     )
 
     class PrismReader
@@ -36,6 +36,7 @@ module Flexr
         @rule_set_modules = {}
         @resolved_constant_definitions = {}
         @rules = []
+        @rule_reject_calls = {}
         @spans = []
         @edits = []
         @states = { initial: { inclusive: true } }
@@ -79,6 +80,7 @@ module Flexr
         uses_delegation = false
         uses_input_stack = false
         uses_dynamic_delimiters = false
+        uses_reject = rejects_outside_rules = false
         each_node(prism.value) do |node|
           next unless node.is_a?(::Prism::CallNode)
 
@@ -87,17 +89,35 @@ module Flexr
           uses_delegation ||= node.name == :delegate
           uses_input_stack ||= node.name == :push_input
           uses_dynamic_delimiters ||= %i[scan_until scan_until_line].include?(node.name)
+          next unless node.name == :reject!
+
+          uses_reject = true
+          rejects_outside_rules ||= !@rule_reject_calls.key?(node.location.start_offset)
         end
+        reject_states = reject_states(rejects_outside_rules) if uses_reject || @config.dig(:options, :reject)
         SpecSource.new(source: @source, path: @path, class_name: class_name, rules: @rules,
                        config: @config, dsl_spans: @spans.uniq(&:first),
                        first_dsl_offset: first_dsl_offset, constants: @constants, states: @states,
                        flexr_require_spans: require_spans, dsl_edits: @edits, uses_patterns: uses_patterns,
                        uses_rule_sets: uses_rule_sets,
                        uses_input_stack: uses_input_stack, uses_delegation: uses_delegation,
-                       uses_dynamic_delimiters: uses_dynamic_delimiters, capability_locations: @capability_locations)
+                       uses_dynamic_delimiters: uses_dynamic_delimiters, uses_reject: uses_reject,
+                       reject_states: reject_states, capability_locations: @capability_locations,
+                       declarative_require_span: declarative_require_span(prism.value, klass, require_spans))
       end
 
       private
+
+      # Lexical states whose rules can run reject!. A call outside rule
+      # actions, such as in a helper method, can reach any state.
+      def reject_states(outside_rules)
+        return @states.keys if outside_rules || @config.dig(:options, :reject)
+
+        inclusive = @states.filter_map { |name, state| name if state[:inclusive] }
+        @rules.select(&:rejects).flat_map do |rule|
+          rule.states.include?(:initial) ? rule.states | inclusive : rule.states
+        end.uniq
+      end
 
       def find_lexer_class(node, namespace = [])
         candidates = lexer_class_candidates(node, namespace)
@@ -260,6 +280,8 @@ module Flexr
             @config[:options][option] = true
             record_capability(OPTION_CAPABILITIES[option], item) if OPTION_CAPABILITIES.key?(option)
           end
+          limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
+          @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
         when :accel
           @config[:options] ||= {}
           @config[:options][:accel] = Configuration.accelerator!(static(positional(node).first))
@@ -473,7 +495,7 @@ module Flexr
           raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
         end
         options = keywords(node)
-        validate_keywords!(node, %i[skip emit followed_by channel priority emits])
+        validate_keywords!(node, %i[skip emit followed_by channel priority emits after_token not_after_token])
         action_source = node.block && source_slice(node.block)
         if action_source && reject_action?(node.block)
           diagnostic = Diagnostics.error(
@@ -491,6 +513,16 @@ module Flexr
           static(options[:emits], scope: scope), emit: emit,
           location: [options[:emits].location.start_offset, options[:emits].location.end_offset]
         )
+        after_token, not_after_token = %i[after_token not_after_token].map do |name|
+          next unless (option = options[name])
+
+          value = static(option, scope: scope)
+          next if @allow_dynamic && value.nil?
+
+          Runtime::TokenFilters.types!(value, name, location: [option.location.start_offset, option.location.end_offset])
+        end
+        Runtime::TokenFilters.exclusive!(after_token, not_after_token,
+                                         location: [node.location.start_offset, node.location.end_offset])
         priority = options.key?(:priority) ? static(options[:priority], scope: scope) : 0
         Configuration.rule_priority!(priority) unless @allow_dynamic && priority.nil?
         channel = options.key?(:channel) ? static(options[:channel], scope: scope) : :default
@@ -502,10 +534,12 @@ module Flexr
           skip: skip, emit: emit, block: block_action, default: channel ? [:emit, channel] : "proc { emit(nil, text) }"
         )
         bind_action = !block_action.nil? && action.equal?(block_action)
-        reads_locals = false
+        reads_locals = rejects = false
         if node.block
           each_node_including_self(node.block) do |child|
             reads_locals = true if child.is_a?(Prism::LocalVariableReadNode)
+            rejects = @rule_reject_calls[child.location.start_offset] = true if
+              child.is_a?(Prism::CallNode) && child.name == :reject!
           end
         end
         rule_index = @rules.length
@@ -520,10 +554,10 @@ module Flexr
           index: rule_index, patterns: patterns,
           trailing: options[:followed_by] && static(options[:followed_by], scope: scope),
           action_source: action_source, action: action, states: states.dup, channel: channel, dynamic_channel: dynamic_channel,
-          emits: emits,
+          emits: emits, after_token: after_token, not_after_token: not_after_token,
           bol_only: false, end_anchor: nil, priority: priority, emit_shorthand: bind_action && !emits && emit_shorthand(node.block),
           span: [node.location.start_offset, node.location.end_offset], bind_action: bind_action, reads_locals: reads_locals,
-          action_steps: (ActionEffects.steps(node.block) if bind_action)
+          action_steps: (ActionEffects.steps(node.block) if bind_action), rejects: rejects
         )
       end
 
@@ -664,6 +698,26 @@ module Flexr
           block.call(child)
           each_node(child, &block)
         end
+      end
+
+      def declarative_require_span(program, lexer, require_spans)
+        loader, namespace, extra = program.statements&.body
+        return unless loader && namespace && !extra && require_spans == [[loader.start_offset, loader.end_offset]]
+
+        while namespace.is_a?(::Prism::ModuleNode)
+          return unless namespace.constant_path.is_a?(::Prism::ConstantReadNode)
+
+          children = namespace.body&.body
+          return unless children&.one?
+
+          namespace = children.first
+        end
+        return unless namespace.equal?(lexer)
+        return unless lexer.body&.body&.all? do |node|
+          node.is_a?(::Prism::CallNode) && node.receiver.nil? && %i[backend emits rule token_kind].include?(node.name)
+        end
+
+        require_spans.first
       end
 
       def flexr_require_spans(node)

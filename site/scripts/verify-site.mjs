@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
+const japaneseGuide = 'src/content/docs/learn/getting-started-ja.md';
 const required = [
   'astro.config.mjs',
   'src/pages/index.astro',
@@ -15,7 +16,7 @@ const required = [
   'ruby/playground.rb'
 ];
 
-const missing = required.filter((file) => !existsSync(resolve(root, file)));
+const missing = [...required, japaneseGuide].filter((file) => !existsSync(resolve(root, file)));
 if (missing.length) {
   console.error(`Missing site files: ${missing.join(', ')}`);
   process.exit(1);
@@ -24,7 +25,7 @@ if (missing.length) {
 const sourceFiles = required.map((file) => readFileSync(resolve(root, file), 'utf8'));
 const source = sourceFiles.join('\n');
 if (/[\u3040-\u30ff\u3400-\u9fff]/u.test(source)) {
-  console.error('Site content must remain English-only.');
+  console.error('English pages and navigation must use English copy.');
   process.exit(1);
 }
 
@@ -41,4 +42,4 @@ if (missingPhrases.length) {
   process.exit(1);
 }
 
-console.log(`Site verification passed (${required.length} required files, English-only copy, product boundary checks).`);
+console.log(`Site verification passed (${required.length + 1} required files and product boundary checks).`);

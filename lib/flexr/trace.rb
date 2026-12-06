@@ -209,7 +209,8 @@ module Flexr
             regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(::Regexp.escape(pattern))
             reference = Regexp::Matcher.reference?(regexp, encoding: @config.encoding, unicode: @config.options[:unicode] == true)
             Regexp::Matcher.match(regexp, subject, encoding: @config.encoding,
-                                 unicode: @config.options[:unicode] == true, reference: reference)
+                                 unicode: @config.options[:unicode] == true, reference: reference,
+                                 max_backreference_expansion: @config.options[:max_backreference_expansion])
           end
           [match[0].bytesize, condition] if match && (context || match.begin(0).zero?)
         end
@@ -224,7 +225,7 @@ module Flexr
     def candidate_for(rule, start, ending, scalar_rows: nil)
       trailing = if rule.trailing
         dfa = rule.trailing_dfa || (@trailing_dfas ||= {})[rule.index] ||= Flexr.compile_pattern(
-          rule.trailing, encoding: @config.encoding, options: { unicode: @config.options[:unicode] == true }
+          rule.trailing, encoding: @config.encoding, options: @config.options.slice(:unicode, :max_backreference_expansion)
         )
         longest = nil
         walk(dfa, ending, scan_start: start, scalar_rows: scalar_rows) do |_acceptance, cursor|

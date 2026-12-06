@@ -1,0 +1,23 @@
+name: Flexr lexer diff
+description: Compare lexer specifications with a Git revision and list witnesses in the job summary
+inputs:
+  base:
+    description: Base commit or ref available in the local Git checkout
+    required: true
+  specs:
+    description: Newline-separated repository-relative Ruby glob patterns
+    required: false
+    default: "**/*.flexr.rb"
+outputs:
+  changed:
+    description: Whether a specification was added, removed, or selects different tokens
+    value: ${{ steps.compare.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - id: compare
+      shell: bash
+      env:
+        FLEXR_BASE: ${{ inputs.base }}
+        FLEXR_SPECS: ${{ inputs.specs }}
+      run: ruby "$GITHUB_ACTION_PATH/compare.rb"

@@ -35,21 +35,17 @@ module Flexr
       def self.after(byte)
         byte == 0x0a ? AFTER_LF : OTHER
       end
-    end
 
-    class DFA
-      def start_at(input, position, bol)
-        return start unless starts
-
-        graph = left_context
+      def self.start_at(dfa, input, position, bol)
+        graph = dfa.left_context
         context = if graph && input.respond_to?(:left_state_at)
           input.left_state_at(graph, position)
         elsif graph
           graph.advance(input, 0, 0, position)
         else
-          LeftContext.at(position, bol)
+          at(position, bol)
         end
-        start_for(context)
+        dfa.start_for(context)
       end
     end
   end

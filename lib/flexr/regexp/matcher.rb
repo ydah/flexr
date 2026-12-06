@@ -12,9 +12,10 @@ module Flexr
         unicode && encoding == Encoding::UTF_8 && pattern.source.match?(/\\[dDwWsS]/)
       end
 
-      def match(pattern, subject, encoding:, unicode:, reference:)
+      def match(pattern, subject, encoding:, unicode:, reference:, max_backreference_expansion: nil)
         if reference
-          Unicode::ReferenceRegexp.match(pattern, subject, encoding: encoding, options: pattern.options, unicode: unicode)
+          Unicode::ReferenceRegexp.match(pattern, subject, encoding: encoding, options: pattern.options, unicode: unicode,
+                                                           max_backreference_expansion: max_backreference_expansion)
         else
           pattern.match(subject, 0)
         end

@@ -38,9 +38,13 @@ module Flexr
         fields[:@__flexr_compiled] = copy
         fields[:@__flexr_rules] = rules
         original.dup.tap do |substitute|
-          Ractor.make_shareable(fields, copy: true).each do |name, value|
+          shared = Ractor.make_shareable(fields, copy: true)
+          shared.each do |name, value|
             substitute.instance_variable_set(name, value)
           end
+          filters = original.__flexr_token_filters
+          substitute.instance_variable_set(:@__flexr_token_filters,
+                                           filters&.shareable(shared.fetch(:@__flexr_compiled).machines))
         end
       end
 

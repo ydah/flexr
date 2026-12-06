@@ -48,7 +48,8 @@ RSpec.describe "adversarial boundary coverage" do
 
       {
         "(?>a)" => "DFA-compatible",
-        "a*?" => "negated character class",
+        "a*?" => "terminators of one length",
+        "a??" => "negated character class",
         "\\1" => "state",
         "\\k<name>" => "split the rule"
       }.each do |pattern, help|
@@ -297,7 +298,7 @@ RSpec.describe "adversarial boundary coverage" do
     klass = Class.new(Flexr::Lexer)
     payload = {
       rules: [], backend: :table, token_kind: :array, encoding: Encoding::UTF_8,
-      declared_tokens: [], options: { accel: :none, experimental: true }, states: [:state],
+      declared_tokens: [], options: { accel: :none, unicode: true }, states: [:state],
       inclusive_states: { state: false }, eof_rules: { initial: proc {} }
     }
     expect(Flexr::Generated.install!(klass, payload)).to eq(klass)
@@ -442,7 +443,7 @@ RSpec.describe "adversarial boundary coverage" do
     lexer_class.emits(:A, :A)
     lexer_class.backend(:auto)
     lexer_class.accel(:regexp)
-    lexer_class.option(:experimental)
+    lexer_class.option(:eager_columns)
     lexer_class.state(:word) { rule(/a/, emit: :A) }
     lexer_class.all_states { rule(/b/, skip: true) }
     lexer_class.on_eof { emit :EOF }

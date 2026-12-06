@@ -1,6 +1,6 @@
 # ADR: Run lexers with Ruby and its standard library
 
-- Status: Accepted
+- Status: Superseded by `20261205_optional_native_dfa_scanning.md`
 - Decision date: 2026-08-09
 - Related: [Original decisions](https://github.com/ydah/flexr/commit/5a4b46ae670376c4373e4b92e8cc80d4079ee691)
 
