@@ -21,3 +21,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Derive lexer capabilities](20261205_derive_runtime_composition_from_capabilities.md)
 - [Match Unicode identifier and word classes](20261205_match_unicode_identifier_and_word_classes.md)
 - [Specialize direct scanning for stable input](20261205_specialize_direct_scanning_for_stable_input.md)
+- [JavaScript target and conformance results](20261205_javascript_target.md)

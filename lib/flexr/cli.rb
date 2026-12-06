@@ -156,8 +156,26 @@ module Flexr
           raise ArgumentError, "--base is only valid for diff" unless command == :diff
           command_args[:base] = required_argument!(args, argument)
         when "--target"
-          raise ArgumentError, "--target is only valid for the check command" unless command == :check
-          options.target = required_argument!(args, argument)
+          raise ArgumentError, "--target is only valid for check or generation" unless %i[check generate].include?(command)
+
+          value = required_argument!(args, argument)
+          if command == :generate
+            raise ArgumentError, "unsupported generation target: #{value.inspect}" unless value == "js"
+
+            options.set(:target, value)
+          else
+            raise ArgumentError, "--target js is only valid for generation" if value == "js"
+
+            options.target = value
+          end
+        when "--targets"
+          raise ArgumentError, "--targets is only valid for the skeleton command" unless command == :skeleton
+
+          targets = required_argument!(args, argument).split(",").map(&:strip).uniq
+          raise ArgumentError, "unsupported skeleton targets: #{targets.join(',')}" if
+            targets.empty? || !(targets - %w[ruby js]).empty?
+
+          command_args[:targets] = targets.map(&:to_sym)
         when "--from"
           raise ArgumentError, "--from is only valid for import" unless command == :import
           options.import_format = required_argument!(args, argument).to_sym
@@ -230,6 +248,7 @@ module Flexr
 
       options.validate!
       raise ArgumentError, "skeleton requires static compilation; remove --eval" if command == :skeleton && options.eval_mode
+      raise ArgumentError, "--targets requires --verify" if command_args[:targets] && !command_args[:verify]
       raise ArgumentError, "--lrama-grammar requires static check; remove --eval" if
         command == :check && options.lrama_grammar && options.eval_mode
       raise ArgumentError, "--racc-grammar requires static check; remove --eval" if
@@ -278,7 +297,7 @@ module Flexr
           print_trace(spec, options, out, residuals: command_args[:residuals])
         end
       when :skeleton
-        print_skeleton(spec, options, out, verify: command_args[:verify])
+        print_skeleton(spec, options, out, verify: command_args[:verify], targets: command_args.fetch(:targets, [:ruby]))
       when :bench
         run_benchmark(spec, options, benchmark_args, out)
       when :export
@@ -295,7 +314,11 @@ module Flexr
         end
         EXIT_OK
       when :generate
-        target = output || ArtifactWriter.default_generated_path(spec)
+        target = output || if options.overrides[:target] == "js"
+          ArtifactWriter.default_javascript_path(spec)
+        else
+          ArtifactWriter.default_generated_path(spec)
+        end
         Generator.new(spec, output: target, eval_mode: options.eval_mode,
                       options: options.generator_options).generate
         EXIT_OK
@@ -836,19 +859,25 @@ module Flexr
       EXIT_OK
     end
 
-    def print_skeleton(spec, options, out, verify:)
+    def print_skeleton(spec, options, out, verify:, targets: [:ruby])
       require_relative "skeleton"
       parsed = read_spec(spec)
       compiled = compile(parsed, overrides: options.overrides)
       report = Skeleton.new(compiled, encoding: parsed.config.fetch(:encoding)).report
-      if verify
+      if verify && targets.include?(:ruby)
         require_relative "skeleton/verification"
         report[:verification] = Skeleton::Verification.new(
           spec, class_name: parsed.class_name, options: options.generator_options
         ).compare(report.fetch(:cases))
       end
+      if verify && targets.include?(:js)
+        require_relative "javascript/conformance"
+        report[:target_verification] = JavaScript::Conformance.new(spec, options: options.generator_options)
+                                                              .compare(report.fetch(:cases))
+      end
       out.puts(options.format == :json ? JSON.pretty_generate(report) : Skeleton.human(report))
-      report.dig(:verification, :mismatches)&.any? ? EXIT_FAILURE : EXIT_OK
+      mismatches = report.dig(:verification, :mismatches).to_a + report.dig(:target_verification, :mismatches).to_a
+      mismatches.any? ? EXIT_FAILURE : EXIT_OK
     end
 
     def run_benchmark(spec, options, benchmark_args, out)
@@ -979,6 +1008,8 @@ module Flexr
               --capabilities          show lexer capabilities and their source locations (explain only)
               --residuals             show remaining DFA expressions (explain or trace)
               --verify                verify skeleton across all modes (executes SPEC actions)
+              --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
+              --target js             generate an ECMAScript module (generation only)
               --target 2.0            report migration requirements (static check only)
               --portable              list constructs that non-Ruby targets cannot reproduce (check only)
               --dry-run               print the fixed spec without writing (fix only)

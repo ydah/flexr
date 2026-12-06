@@ -15,6 +15,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Generate Racc parser-state token masks with `flexr generate --racc-grammar`. Include `Flexr::RaccIntegration` in the parser to pass its LR state to `next_token(parser_state:)`. `flexr check --racc-grammar` reports tied terminals as it does for Lrama.
 - Write an RBS signature for a generated lexer with `flexr generate --rbs PATH`. Token kinds are a union of Symbol literals, so Steep can check the kinds that callers pass and compare.
 - Run `flexr check --portable` to list the constructs a non-Ruby target cannot reproduce. Each finding has a source location and a reason. Blockers report `FLEXR-E038` and fail the check.
+- Generate a portable ECMAScript lexer with `flexr generate --target js`. Use `flexr skeleton --verify --targets ruby,js` to compare its tokens with Ruby.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 

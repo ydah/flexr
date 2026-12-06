@@ -78,6 +78,8 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target 2.0` | none | Static check migration requirements and structured-token declarations |
+| `--target js` | ECMAScript module | Generation |
+| `--targets ruby,js` | Verification targets | Skeleton verification |
 | `--portable` | Flag | Static check of the [portable subset](#check-portability) |
 | `--dry-run` | Flag | Preview fixes on stdout |
 | `--accept-changes` | Flag | Approve changed or unverified fixes |
@@ -131,6 +133,8 @@ Options:
       --capabilities          show lexer capabilities and their source locations (explain only)
       --residuals             show remaining DFA expressions (explain or trace)
       --verify                verify skeleton across all modes (executes SPEC actions)
+      --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
+      --target js             generate an ECMAScript module (generation only)
       --target 2.0            report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --dry-run               print the fixed spec without writing (fix only)
@@ -219,6 +223,17 @@ Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,
 indentation, previous-token filters, and candidate rejection are outside
 this subset.
+
+## Generate JavaScript
+
+```sh
+flexr generate examples/json/lexer.flexr.rb --target js -o lexer.mjs
+flexr skeleton examples/json/lexer.flexr.rb --verify --targets ruby,js
+```
+
+Use the emitted module in Node.js or a browser. See
+[Generate a JavaScript lexer](../how-to/generate-a-javascript-lexer.md)
+for token values, error modes, and resource limits.
 
 ## Automatic fixes
 
