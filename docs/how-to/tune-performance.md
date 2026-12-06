@@ -34,6 +34,125 @@ The [performance log](../perf-log.md) records reproducible local observations,
 and the [backend explanation](../explanation/backends.md) describes the memory
 and compatibility trade-offs.
 
+## Read token kinds and byte ranges
+
+A highlighter or an indexer often needs only each token's kind and position.
+`Lexer.tape` stores those as integer rows. With simple `emit:` and `skip:` rules,
+it retains the input and builds text, values, and locations on demand. Save
+this script as `tape.rb` in a Flexr checkout:
+
+```ruby
+load "examples/graphql/lexer.flexr.rb"
+
+input = "query { user(id: 12) { name } }"
+tape = GraphqlExample::Lexer.tape(input)
+puts tape.size
+tape.each.first(4).each do |type_id, byte_begin, byte_end|
+  p [tape.token_types.fetch(type_id), byte_begin, byte_end]
+end
+p tape.text(4)
+p tape.to_tokens == GraphqlExample::Lexer.new(input).tokens
+
+big = "#{input}\n" * 10_000
+GraphqlExample::Lexer.tape(big)
+GraphqlExample::Lexer.new(big).tokens
+GC.disable
+before = GC.stat(:total_allocated_objects)
+GraphqlExample::Lexer.tape(big)
+puts "tape allocations: #{GC.stat(:total_allocated_objects) - before}"
+before = GC.stat(:total_allocated_objects)
+GraphqlExample::Lexer.new(big).tokens
+puts "tokens allocations: #{GC.stat(:total_allocated_objects) - before}"
+```
+
+```sh
+ruby -Ilib tape.rb
+```
+
+```text
+12
+[:NAME, 0, 5]
+[:LBRACE, 6, 7]
+[:NAME, 8, 12]
+[:LPAREN, 12, 13]
+"id"
+true
+tape allocations: 107
+tokens allocations: 540019
+```
+
+The allocation counts come from Ruby 4.0.10 and vary with the Ruby version.
+Both scans cover the same 120,000 tokens. Lexers that use only `emit:` and
+`skip:` rules get this saving; keyword tables, channels, and action blocks
+can still build tokens during the scan. See
+[Token tapes](../reference/tokens-and-locations.md#token-tapes) for the row
+accessors.
+
+## Generate from a representative corpus
+
+`flexr generate --profile` measures how a corpus drives the DFA. For starting
+bytes of long tokens, it can replace the DFA loop with a Ruby regexp scan
+after proving that the scan ends at the same byte and selects the same rule.
+Save this markup lexer as `markup.flexr.rb`:
+
+```ruby
+require "flexr"
+
+class Markup < Flexr::Lexer
+  rule(%r{</?[a-z]+>}, emit: :TAG)
+  rule(/&[a-z]+;/, emit: :ENTITY)
+  rule(/[^<&]+/, emit: :TEXT)
+end
+```
+
+Create a small corpus with long runs of UTF-8 text, then generate the lexer
+with and without the profile:
+
+```sh
+mkdir -p corpus
+ruby -e '3.times { |i| File.write("corpus/page#{i}.html", "<p>" + "Ünïcödé text runs " * 40 + "</p>\n<p>" + "naïve café résumé " * 40 + "</p>\n") }'
+flexr generate markup.flexr.rb --profile 'corpus/*.html' -o markup_profiled.rb
+flexr generate markup.flexr.rb -o markup_plain.rb
+grep '^# profile-strategies' markup_profiled.rb
+```
+
+```text
+# profile-strategies: {"loops":{},"whole_tokens":{"initial":[110,195]}}
+```
+
+`whole_tokens` lists the starting bytes that use a verified regexp scan:
+110 is `n`, and 195 is the first byte of `Ü` in UTF-8. To compare both lexers
+on a larger input, save this script as `compare.rb`:
+
+```ruby
+require "benchmark"
+
+input = (File.read("corpus/page0.html") * 2000).freeze
+results = %w[markup_plain.rb markup_profiled.rb].map do |path|
+  Object.send(:remove_const, :Markup) if defined?(Markup)
+  load "./#{path}"
+  time = Array.new(5) { Benchmark.realtime { 10.times { Markup.new(input).tokens } } }.min
+  [path, Markup.new(input).tokens, time]
+end
+puts "same tokens: #{results[0][1] == results[1][1]}"
+results.each { |path, _, time| puts format("%-20s %.3fs", path, time) }
+```
+
+```sh
+ruby compare.rb
+```
+
+```text
+same tokens: true
+markup_plain.rb      2.914s
+markup_profiled.rb   0.602s
+```
+
+Times vary by machine. An empty `whole_tokens` object means the profile found
+no region that qualifies for whole-token regexp scanning. See
+[Profile-selected whole-token expressions](../explanation/backends.md#profile-selected-whole-token-expressions)
+for the conditions.
+
 ## Try the optional native scanner
 
 `flexr-native` is a separate gem with a C scanner for generated DFA lexers.
