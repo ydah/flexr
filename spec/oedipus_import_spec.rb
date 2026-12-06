@@ -82,6 +82,7 @@ RSpec.describe "oedipus_lex import" do
         /a*/ { [:X, text] }
         /a(?=b)/ { [:X, text] }
         /a/n { [:X, text] }
+        /".*?"/ { [:X, text] }
       end
     REX
 
@@ -89,6 +90,6 @@ RSpec.describe "oedipus_lex import" do
 
     expect(status).to eq(1)
     expect(source).to be_empty
-    expect(errors).to include("MISSING", "interpolation", "anchor", "empty", "lookahead", "flag")
+    expect(errors).to include("MISSING", "interpolation", "anchor", "empty", "lookahead", "flag", "lazy quantifiers")
   end
 end

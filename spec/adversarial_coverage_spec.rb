@@ -48,7 +48,8 @@ RSpec.describe "adversarial boundary coverage" do
 
       {
         "(?>a)" => "DFA-compatible",
-        "a*?" => "negated character class",
+        "a*?" => "terminators of one length",
+        "a??" => "negated character class",
         "\\1" => "state",
         "\\k<name>" => "split the rule"
       }.each do |pattern, help|

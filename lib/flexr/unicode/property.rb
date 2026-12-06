@@ -60,8 +60,6 @@ module Flexr
         case canonical
         when "Alnum"
           merge_ranges(Data::PROPERTIES.fetch("Alnum") + Data::PROPERTIES.fetch("Other_Alphabetic"))
-        when "Word"
-          merge_ranges(Data::PROPERTIES.fetch("Alnum") + Data::PROPERTIES.fetch("Other_Alphabetic") + [[0x5f, 0x5f]])
         else
           Data::PROPERTIES.fetch(canonical)
         end
@@ -96,6 +94,7 @@ module Flexr
         when "punct" then Data::PROPERTIES.fetch("P")
         when "space" then Data::PROPERTIES.fetch("Space")
         when "upper" then merge_ranges(Data::PROPERTIES.fetch("Lu") + Data::PROPERTIES.fetch("Uppercase"))
+        when "word" then Data::PROPERTIES.fetch("Word")
         when "xdigit" then [[0x30, 0x39], [0x41, 0x46], [0x61, 0x66]]
         else raise CompileError, "unknown POSIX character class: #{name}"
         end

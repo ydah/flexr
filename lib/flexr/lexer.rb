@@ -15,6 +15,12 @@ module Flexr
       Runtime::Incremental.new(self, input, **)
     end
 
+    def self.tape(input, channels: :default, filename: nil)
+      TokenTape.scan(self, input, channels: channels, filename: filename)
+    end
+
+    def self.token_types = TokenTape.types(self)
+
     def self.parallel_tokens(input, workers: 2, min_bytes: 1_048_576, filename: nil)
       Runtime::Parallel.tokens(self, input, workers: workers, min_bytes: min_bytes, filename: filename)
     end

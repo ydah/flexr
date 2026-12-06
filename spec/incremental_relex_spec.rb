@@ -30,6 +30,33 @@ RSpec.describe "incremental lexing" do
     expect(original.tokens[1]).to eq([:WORD, "beta"])
   end
 
+  it "retains exact located tokens across width and line changes" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/[ \n]+/, skip: true)
+    end
+    current = Flexr::Runtime::PositionedIncremental.new(lexer, "a bb ccc\nd eee\nf")
+    original = current.tokens
+    [[0, 1, "zzzz"], [5, 5, "x\n"], [0, 4, "q"], [5, 6, "a"]].each do |first, last, replacement|
+      current = current.relex(Flexr::Runtime::Edit.new(start_byte: first, end_byte: last, replacement: replacement))
+      expect(current.tokens.to_a).to eq(Flexr::Runtime::PositionedIncremental.new(lexer, current.input).tokens.to_a)
+      expect(current.tokens).to be_frozen
+    end
+    expect(original.map(&:value)).to eq(%w[a bb ccc d eee f])
+  end
+
+  it "handles a located restart with no compatible boundary at the old EOF" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/"[^"]*"/, emit: :STRING)
+      rule(/[\r\n]+/, skip: true)
+    end
+    snapshot = Flexr::Runtime::PositionedIncremental.new(lexer, "\r\"\"\n")
+    edited = snapshot.relex(Flexr::Runtime::Edit.new(start_byte: 0, end_byte: 3, replacement: ""))
+
+    expect(edited.input).to eq("\n")
+    expect(edited.tokens).to be_empty
+  end
+
   it "restarts before tokens whose longest match depended on the previous EOF" do
     lexer = Class.new(Flexr::Lexer) do
       rule("a", emit: :ATOM)

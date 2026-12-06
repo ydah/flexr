@@ -63,13 +63,13 @@ RSpec.describe "compiler diagnostic locations" do
 
   it "preserves regexp rewrite examples in check JSON and generator errors" do
     {
-      '/".*?"/' => 'rule(/"[^"\n]*"/)',
+      '/x.*?(?:end|n)/' => 'rule(/x(?:(?!end|n).)*(?:end|n)/)',
       '/"[^"\n]*+"/' => 'rule(/"[^"\n]*"/)',
       '/\q/' => 'rule(/q/)',
       '/"(?>[^"\n]*)"/' => 'rule(/"[^"\n]*"/)',
-      '/(a|b)\1/' => 'rule(/(?:aa|bb)/)',
-      '/(a|b)\k<1>/' => 'rule(/(?:aa|bb)/)',
-      '/(?<word>a|b)\k<word>/' => 'rule(/(?:aa|bb)/)',
+      '/(a|b)+\1/' => 'rule(/(?:aa|bb)/)',
+      '/(a|b)+\k<1>/' => 'rule(/(?:aa|bb)/)',
+      '/(?<word>a|b)+\k<word>/' => 'rule(/(?:aa|bb)/)',
       '/(a)?(?(1)b|c)/' => 'rule(/(?:ab|c)/)',
       '/\Ga/' => 'rule(/a/)',
       '/[\A]/' => 'rule(/[A]/)',

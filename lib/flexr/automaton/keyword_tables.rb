@@ -37,7 +37,8 @@ module Flexr
 
       def full_firstmatch?(rule, spelling, spec)
         spec.backend != :firstmatch ||
-          Analysis.firstmatch_length(rule, spelling, encoding: spec.encoding, unicode: spec.options[:unicode] == true) == spelling.bytesize
+          Analysis.firstmatch_length(rule, spelling, encoding: spec.encoding, unicode: spec.options[:unicode] == true,
+                                                     max_backreference_expansion: spec.options[:max_backreference_expansion]) == spelling.bytesize
       end
 
       def shadowed?(compiled, accepted, candidates)
