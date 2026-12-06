@@ -247,7 +247,9 @@ compilation error or could not establish equality.
 flexr generate lexer.flexr.rb --standalone --target-ruby 2.5 -o lexer.rb
 ```
 
-Run the generator on Ruby 3.4 or later. It embeds the compatible runtime and
+Add `gem "parser", "~> 3.3"` to the generator project's Gemfile and run
+`bundle install` before using `--target-ruby`. Run the generator on Ruby
+3.4 or later. It embeds the compatible runtime and
 checks the artifact against the chosen Ruby grammar. The generated DFA lexer
 can load without the Flexr gem on the target Ruby.
 
