@@ -31,6 +31,7 @@ pages explain how to use those specifications.
 - [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md)
 - [Use states](how-to/use-states.md)
 - [Use trailing context](how-to/use-trailing-context.md)
+- [Choose rules by the previous token](how-to/choose-rules-by-previous-token.md)
 - [Reject a match from an action](how-to/reject-a-match.md)
 - [Handle errors](how-to/handle-errors.md)
 - [Track token locations](how-to/track-token-locations.md)
