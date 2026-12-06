@@ -62,7 +62,8 @@ module Flexr
         entries = []
         ordered_rules.each do |rule|
           collect(found) do
-            unsupported!("#{label} export cannot represent previous-token filters", rule.span) if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+            unsupported!("#{label} export cannot represent previous-token filters (after_token: or not_after_token:)", rule.span) if
+              rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
             effect = action_effect(rule)
             check_effect!(rule, effect)
             unsupported!("#{label} export cannot represent trailing context", rule.span) if rule.trailing
