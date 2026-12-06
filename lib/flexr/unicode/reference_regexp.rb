@@ -45,23 +45,26 @@ module Flexr
 
       module_function
 
-      def match(pattern, subject, encoding:, options: 0, unicode: false)
-        regexp = compiled(pattern, encoding: encoding, options: options, unicode: unicode)
+      def match(pattern, subject, encoding:, options: 0, unicode: false, max_backreference_expansion: nil)
+        regexp = compiled(pattern, encoding: encoding, options: options, unicode: unicode,
+                                   max_backreference_expansion: max_backreference_expansion)
         subject = subject.dup.force_encoding(regexp.encoding)
         regexp.match(subject, 0)
       rescue RegexpError, ArgumentError, EncodingError
         nil
       end
 
-      def compiled(pattern, encoding:, options: nil, unicode: false, anchored: false, following_lf: false, invalid_eof: false, invalid_left: false, invalid_tail_marker: false)
+      def compiled(pattern, encoding:, options: nil, unicode: false, anchored: false, following_lf: false, invalid_eof: false, invalid_left: false, invalid_tail_marker: false,
+                   max_backreference_expansion: nil)
         effective_options = options.nil? ? pattern.options : options
-        key = [pattern.source, effective_options, encoding, unicode, anchored, following_lf, invalid_eof, invalid_left, invalid_tail_marker]
+        key = [pattern.source, effective_options, encoding, unicode, anchored, following_lf, invalid_eof, invalid_left, invalid_tail_marker,
+               max_backreference_expansion]
         return CACHE[key] if CACHE.key?(key)
 
         captures = !pattern.names.empty?
         binary = captures && encoding == Encoding::BINARY
         parser = Regexp::Parser.new(pattern.source, options: effective_options, encoding: encoding, unicode: unicode,
-                                   preserve_captures: captures)
+                                   preserve_captures: captures, max_backreference_expansion: max_backreference_expansion)
         ast = parser.parse
         if invalid_eof && !invalid_tail_marker
           Regexp::AST.anchors(ast).each do |anchor|

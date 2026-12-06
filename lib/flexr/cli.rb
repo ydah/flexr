@@ -9,7 +9,7 @@ require_relative "migration"
 
 module Flexr
   module CLI
-    COMMANDS = %w[generate check fix diff stats tokens dot explain trace skeleton bench import new].freeze
+    COMMANDS = %w[generate check fix diff certify stats tokens dot explain trace skeleton bench import new lsp].freeze
     EXIT_OK = 0
     EXIT_FAILURE = 1
     EXIT_USAGE = 2
@@ -19,17 +19,28 @@ module Flexr
     def run(argv, out: $stdout, err: $stderr, input: $stdin)
       args = argv.dup
       command = args.first == "export" || COMMANDS.include?(args.first) ? args.shift.to_sym : :generate
+      if command == :lsp
+        require_relative "lsp"
+        return LSP.usage(out) if args.intersect?(%w[--help -h])
+
+        return LSP.command(args, input: input, out: out, err: err)
+      end
       if args.include?("--help") || args.include?("-h")
         return command == :new ? new_project_usage(out) : usage(out)
       end
       return version(out) if args.delete("--version")
       return new_project(args, out) if command == :new
+      if command == :certify
+        require_relative "certificate"
+        return Certificate.run(args, out)
+      end
 
       options, output, rule_number, benchmark_args, positionals, command_args = parse(args, command)
       raise ArgumentError, "lrama format is only valid for tokens" if options.format == :lrama && command != :tokens
+      raise ArgumentError, "markdown format is only valid for diff" if options.format == :markdown && command != :diff
       spec = positionals.shift
       raise ArgumentError, "a SPEC.rb path is required" unless spec
-      if command == :diff
+      if command == :diff && !command_args[:base]
         command_args[:comparison] = positionals.shift
         raise ArgumentError, "a second SPEC.rb path is required for diff" unless command_args[:comparison]
       end
@@ -38,6 +49,8 @@ module Flexr
       execute(command, spec, options, output, rule_number, benchmark_args, out, err, command_args: command_args, input: input)
     rescue ArgumentError => e
       err.puts "error: #{e.message}"
+      return LSP.usage(err, status: EXIT_USAGE) if command == :lsp
+
       command == :new ? new_project_usage(err, status: EXIT_USAGE) : usage(err, status: EXIT_USAGE)
     rescue Flexr::Error, Errno::ENOENT, Errno::EACCES, SyntaxError => e
       err.puts render_error(e, options: options, path: spec,
@@ -139,9 +152,30 @@ module Flexr
           options.color = required_argument!(args, argument).to_sym
         when "--format"
           options.format = required_argument!(args, argument).to_sym
+        when "--base"
+          raise ArgumentError, "--base is only valid for diff" unless command == :diff
+          command_args[:base] = required_argument!(args, argument)
         when "--target"
-          raise ArgumentError, "--target is only valid for the check command" unless command == :check
-          options.target = required_argument!(args, argument)
+          raise ArgumentError, "--target is only valid for check or generation" unless %i[check generate].include?(command)
+
+          value = required_argument!(args, argument)
+          if command == :generate
+            raise ArgumentError, "unsupported generation target: #{value.inspect}" unless value == "js"
+
+            options.set(:target, value)
+          else
+            raise ArgumentError, "--target js is only valid for generation" if value == "js"
+
+            options.target = value
+          end
+        when "--targets"
+          raise ArgumentError, "--targets is only valid for the skeleton command" unless command == :skeleton
+
+          targets = required_argument!(args, argument).split(",").map(&:strip).uniq
+          raise ArgumentError, "unsupported skeleton targets: #{targets.join(',')}" if
+            targets.empty? || !(targets - %w[ruby js]).empty?
+
+          command_args[:targets] = targets.map(&:to_sym)
         when "--from"
           raise ArgumentError, "--from is only valid for import" unless command == :import
           options.import_format = required_argument!(args, argument).to_sym
@@ -149,7 +183,8 @@ module Flexr
           raise ArgumentError, "--to is only valid for export" unless command == :export
 
           format = required_argument!(args, argument)
-          raise ArgumentError, "unsupported export format: #{format.inspect}" unless format == "rouge"
+          Export.target(format)
+          command_args[:export_target] = format
         when "--token-map"
           raise ArgumentError, "--token-map is only valid for export" unless command == :export
 
@@ -157,16 +192,33 @@ module Flexr
         when "--rule"
           rule_number = Integer(required_argument!(args, argument), 10)
           raise ArgumentError, "--rule must be non-negative" if rule_number.negative?
+        when "--portable"
+          raise ArgumentError, "--portable is only valid for check" unless command == :check
+
+          options.portable = true
         when "--grammar"
           raise ArgumentError, "--grammar is only valid for check" unless command == :check
           options.grammar = required_argument!(args, argument)
         when "--lrama-grammar"
-          raise ArgumentError, "--lrama-grammar is only valid for generation or check" unless %i[generate check].include?(command)
+          raise ArgumentError, "--lrama-grammar is only valid for generate, check, explain, or stats" unless
+            %i[generate check explain stats].include?(command)
 
           options.set(:lrama_grammar, required_argument!(args, argument))
+        when "--racc-grammar"
+          raise ArgumentError, "--racc-grammar is only valid for generation or check" unless %i[generate check].include?(command)
+
+          options.set(:racc_grammar, required_argument!(args, argument))
+        when "--rbs"
+          raise ArgumentError, "--rbs is only valid for generation" unless command == :generate
+
+          options.set(:rbs, required_argument!(args, argument))
         when "--verify"
           raise ArgumentError, "--verify is only valid for the skeleton command" unless command == :skeleton
           command_args[:verify] = true
+        when "--capabilities"
+          raise ArgumentError, "--capabilities is only valid for explain" unless command == :explain
+
+          command_args[:capabilities] = true
         when "--residuals"
           raise ArgumentError, "--residuals is only valid for explain or trace" unless %i[explain trace].include?(command)
 
@@ -197,8 +249,13 @@ module Flexr
 
       options.validate!
       raise ArgumentError, "skeleton requires static compilation; remove --eval" if command == :skeleton && options.eval_mode
+      raise ArgumentError, "--targets requires --verify" if command_args[:targets] && !command_args[:verify]
       raise ArgumentError, "--lrama-grammar requires static check; remove --eval" if
         command == :check && options.lrama_grammar && options.eval_mode
+      raise ArgumentError, "--racc-grammar requires static check; remove --eval" if
+        command == :check && options.racc_grammar && options.eval_mode
+      raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
+        options.lrama_grammar && options.racc_grammar
       raise ArgumentError, "choose --input or --input-file" if command_args.key?(:input) && command_args[:input_file]
       raise ArgumentError, "--generated requires --input or --input-file" if
         command_args[:generated] && !command_args.key?(:input) && !command_args[:input_file]
@@ -216,7 +273,7 @@ module Flexr
       when :fix
         fix(spec, options, out, err, input: input, accept_changes: command_args[:accept_changes])
       when :diff
-        print_diff(spec, command_args.fetch(:comparison), options, out, err)
+        print_diff(spec, command_args.fetch(:comparison, spec), options, out, err, base: command_args[:base])
       when :stats
         print_stats(spec, options, out)
       when :tokens
@@ -232,7 +289,8 @@ module Flexr
       when :dot
         print_dot(spec, options, out)
       when :explain
-        print_explanation(spec, options, rule_number, out, residuals: command_args[:residuals])
+        print_explanation(spec, options, rule_number, out, residuals: command_args[:residuals],
+                          capabilities: command_args[:capabilities] || options.lrama_grammar)
       when :trace
         if command_args.key?(:input) || command_args[:input_file]
           print_input_trace(spec, options, command_args, out)
@@ -240,11 +298,11 @@ module Flexr
           print_trace(spec, options, out, residuals: command_args[:residuals])
         end
       when :skeleton
-        print_skeleton(spec, options, out, verify: command_args[:verify])
+        print_skeleton(spec, options, out, verify: command_args[:verify], targets: command_args.fetch(:targets, [:ruby]))
       when :bench
         run_benchmark(spec, options, benchmark_args, out)
       when :export
-        export_rouge(spec, options, output, command_args[:token_map], out)
+        export_spec(spec, options, output, command_args.fetch(:export_target, "rouge"), command_args[:token_map], out)
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
@@ -257,23 +315,26 @@ module Flexr
         end
         EXIT_OK
       when :generate
-        target = output || ArtifactWriter.default_generated_path(spec)
+        target = output || if options.overrides[:target] == "js"
+          ArtifactWriter.default_javascript_path(spec)
+        else
+          ArtifactWriter.default_generated_path(spec)
+        end
         Generator.new(spec, output: target, eval_mode: options.eval_mode,
                       options: options.generator_options).generate
         EXIT_OK
       end
     end
 
-    def export_rouge(spec, options, output, mapping_path, out)
-      require_relative "source/rouge_exporter"
-
+    def export_spec(spec, options, output, target_name, mapping_path, out)
+      target = Export.target(target_name)
       ArtifactWriter.ensure_distinct!(spec, output) if output
       ArtifactWriter.ensure_distinct!(mapping_path, output) if output && mapping_path
       token_map = mapping_path ? JSON.parse(File.binread(mapping_path)) : {}
       parsed = read_spec(spec)
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: backend == :firstmatch)
-      source = Source::RougeExporter.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states).generate
+      source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states).generate
       if output
         ArtifactWriter.write!(output, source, source_path: spec)
       else
@@ -281,19 +342,37 @@ module Flexr
       end
       EXIT_OK
     rescue JSON::ParserError => e
-      raise ArgumentError, "invalid Rouge token map: #{e.message}"
+      raise ArgumentError, "invalid token map: #{e.message}"
     end
 
-    def print_diff(left_path, right_path, options, out, err)
+    def print_diff(left_path, right_path, options, out, err, base: nil)
       require_relative "source/semantic_diff"
 
-      path = left_path
-      left = diff_input(path, options)
+      path = base ? "#{base}:#{left_path}" : left_path
+      require_relative "source/git_revision" if base
+      previous = base ? Source::PrismReader.new(Source::GitRevision.read(left_path, base).source, path: path).read : read_spec(path)
+      left = diff_input(previous, options)
       path = right_path
-      right = diff_input(path, options)
+      current = read_spec(path)
+      right = diff_input(current, options)
       states = Source::SemanticDiff.new(left, right, limit: options.max_dfa_states).states
       if options.format == :json
         out.puts JSON.generate(states: states.map { |entry| diff_state_json(entry) })
+      elsif options.format == :markdown
+        require "stringio"
+        out.puts "### Lexer behavior", ""
+        states.each do |entry|
+          report = StringIO.new
+          print_diff_state(entry, report)
+          result = entry.result
+          [[result.left, previous, "left"], [result.right, current, "right"]].each do |match, spec, side|
+            next unless match
+
+            offset = spec.rules.fetch(match.rule_index).span.first
+            report.puts "  #{side} rule at line #{spec.source.byteslice(0, offset).count("\n") + 1}"
+          end
+          report.string.each_line { |line| out.print "    ", line }
+        end
       else
         states.each { |entry| print_diff_state(entry, out) }
       end
@@ -310,8 +389,7 @@ module Flexr
       EXIT_OK
     end
 
-    def diff_input(path, options)
-      parsed = read_spec(path)
+    def diff_input(parsed, options)
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: backend == :firstmatch)
       Source::SemanticDiff::Input.from_source(parsed: parsed, compiled: compiled, backend: backend)
@@ -320,6 +398,10 @@ module Flexr
     def diff_state_json(entry)
       result = entry.result
       values = { state: diff_json_name(entry.state), status: result.status }
+      if (previous = entry.previous_token)
+        values[:previous_token] = { kind: previous.kind }
+        values[:previous_token][:token] = diff_json_name(previous.token) if previous.token
+      end
       values[:reason] = result.reason if result.reason
       if result.input
         input = result.input.dup.force_encoding(Encoding::UTF_8)
@@ -355,7 +437,12 @@ module Flexr
       result = entry.result
       name = entry.state.to_s
       name = name.inspect unless name.ascii_only? && /\A[a-zA-Z0-9_]+\z/.match?(name)
-      out.puts "state #{name}:"
+      previous = case entry.previous_token&.kind
+      when :start then " at the start of input"
+      when :token then " after #{entry.previous_token.token.inspect}"
+      when :other then " after other tokens"
+      end
+      out.puts "state #{name}#{previous}:"
       if result.input
         out.puts "  #{result.input.inspect} at byte #{result.offset}"
         out.puts "  left  #{diff_match_description(result.left, result)}"
@@ -390,43 +477,17 @@ module Flexr
       require_relative "source/fixes"
       path = File.realpath(spec)
       parsed = read_spec(path)
-      original = parsed
-      begin
-        compiled = compile(parsed, overrides: { warn_level: :all })
-      rescue CompileError => e
-        repairs = Source::Fixes.regexp_edits(parsed, e.diagnostic)
-        if repairs.empty?
-          index = parsed.rules.index { |rule| rule.span == e.diagnostic&.location }
-          e.diagnostic.location = original.rules.fetch(index).span if index
-          raise
-        end
-
-        original_error ||= e
-        repaired = Source::Fixes.apply(parsed.source, repairs)
-        parsed = Source::PrismReader.new(repaired, path: path).read
-        retry
-      end
+      compiled = compile(parsed, overrides: { warn_level: :all })
       edits = Source::Fixes.edits(parsed, compiled)
       fixed = Source::Fixes.apply(parsed.source, edits)
-      if fixed != original.source
-        proposed = parsed
-        proposed_compiled = compiled
-        if fixed != parsed.source
-          proposed = Source::PrismReader.new(fixed, path: path).read
-          proposed_compiled = compile(proposed)
-        end
-        status = if original_error
-          err.puts "Could not verify fixes because the original spec does not compile."
-          err.puts render_error(original_error, options: options, path: path)
-          EXIT_USAGE
-        else
-          verify_fix(original, compiled, proposed, proposed_compiled, options.max_dfa_states, err)
-        end
+      if fixed != parsed.source
+        proposed = Source::PrismReader.new(fixed, path: path).read
+        status = verify_fix(parsed, compiled, proposed, compile(proposed), options.max_dfa_states, err)
 
         unless options.dry_run
           return status unless status == EXIT_OK || accept_changes || confirm_fix?(input, err)
 
-          unchanged = File.realpath(spec) == path && File.binread(path) == original.source.b
+          unchanged = File.realpath(spec) == path && File.binread(path) == parsed.source.b
           raise CompileError, "spec changed while preparing fixes: #{spec}" unless unchanged
 
           ArtifactWriter.write!(path, fixed)
@@ -475,7 +536,7 @@ module Flexr
         require_relative "grammar"
         diagnostics.concat(Grammar.diagnostics(read_spec(spec), options.grammar))
       end
-      diagnostics.concat(parser_context_diagnostics(parsed, compiled, options)) if options.lrama_grammar
+      diagnostics.concat(parser_context_diagnostics(parsed, compiled, options)) if options.lrama_grammar || options.racc_grammar
       diagnostics.select! do |diagnostic|
         options.warn_level == :all ||
           (options.warn_level == :default && diagnostic.severity != :info && diagnostic.code != "FLEXR-W016")
@@ -485,7 +546,9 @@ module Flexr
         tables = parsed.config.dig(:options, :keyword_tables)
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
       end
-      diagnostics.concat(Migration.diagnostics(parsed)) if options.target
+      diagnostics.concat(Migration.diagnostics(parsed, target: options.target)) if options.target
+      portable = portability_diagnostics(parsed, compiled, options) if options.portable
+      diagnostics.concat(portable) if portable
       set = DiagnosticSet.new
       diagnostics.each { |diagnostic| set << diagnostic }
       if options.format == :json
@@ -495,17 +558,31 @@ module Flexr
                             source: diagnostic_source(spec, normalize: options.eval_mode))
       end
       return EXIT_FAILURE if options.warn_as_error && diagnostics.any?(&:warning?)
+      return EXIT_FAILURE if portable&.any?(&:error?)
 
       EXIT_OK
     end
 
+    def portability_diagnostics(parsed, compiled, options)
+      require_relative "portability"
+
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend)).to_sym
+      diagnostics = Portability.new(parsed, compiled, backend: backend).diagnostics
+      options.warn_level == :none ? diagnostics.select(&:error?) : diagnostics
+    end
+
     def parser_context_diagnostics(parsed, compiled, options)
-      require_relative "grammar/lrama"
       require_relative "grammar/context_ambiguity"
 
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       input = Source::SemanticDiff::Input.from_source(parsed: parsed, compiled: compiled, backend: backend)
-      rows, paths = Grammar::Lrama.read_with_paths(options.lrama_grammar)
+      rows, paths = if options.racc_grammar
+        require_relative "grammar/racc"
+        Grammar::Racc.read_with_paths(options.racc_grammar)
+      else
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read_with_paths(options.lrama_grammar)
+      end
       Grammar::ContextAmbiguity.diagnostics(input, rows, paths, limit: options.max_dfa_states)
     end
 
@@ -522,7 +599,8 @@ module Flexr
     end
 
     def print_stats(spec, options, out)
-      compiled = compile(read_spec(spec), overrides: options.overrides)
+      parsed = read_spec(spec)
+      compiled = compile(parsed, overrides: options.overrides)
       stats = compiled.stats.transform_keys(&:to_s).transform_values do |stat|
         stat.merge(table_cells: stat[:states] * stat[:classes])
       end
@@ -532,6 +610,8 @@ module Flexr
         stat[:table_entries] = dfa.transitions.sum { |row| row.compact.length }
         stat[:acceleration_regions] = Automaton::Accel.extract(dfa).length
       end
+      stats = { states: stats } if stats.key?("capabilities")
+      stats[:capabilities] = lexer_capabilities(parsed, compiled, options).names.to_a
       stats[:diagnostics] = Array(compiled.diagnostics).map(&:to_h) if options.format == :json
       out.puts JSON.pretty_generate(stats)
       EXIT_OK
@@ -635,22 +715,57 @@ module Flexr
       EXIT_OK
     end
 
-    def print_explanation(spec, options, rule_number, out, residuals: false)
+    def print_explanation(spec, options, rule_number, out, residuals: false, capabilities: false)
       parsed = read_spec(spec)
       rules = parsed.rules
       rules = rules.select { |rule| rule.index == rule_number } if rule_number
       raise ArgumentError, "rule not found: #{rule_number}" if rules.empty? && rule_number
 
       compiled = compile(parsed, overrides: options.overrides, residuals: residuals) if
-        residuals || (!rule_number && dfa_backend?(parsed, options))
-      out.puts(rules.map { |rule| "rule #{rule.index}#{channel_label(rule)}#{priority_label(rule)}: #{rule.patterns.inspect}" })
+        capabilities || residuals || (!rule_number && dfa_backend?(parsed, options))
+      out.puts(rules.flat_map do |rule|
+        ["rule #{rule.index}#{channel_label(rule)}#{priority_label(rule)}: #{rule.patterns.inspect}", *lazy_lowering_labels(rule)]
+      end)
       emitted = rules.filter_map do |rule|
         rule.action[1] if !rule.channel && rule.action.is_a?(Array) && rule.action.first == :emit
       end
       out.puts keyword_table_labels(parsed.config, among: emitted)
       out.puts backup_labels(compiled) if compiled && !rule_number && dfa_backend?(parsed, options)
       print_residuals(compiled, rule_number, out) if residuals && compiled
+      print_capabilities(parsed, compiled, options, out) if capabilities
       EXIT_OK
+    end
+
+    def lexer_capabilities(parsed, compiled, options)
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
+      if options.lrama_grammar
+        require_relative "grammar/lrama"
+        Grammar::Lrama.read(options.lrama_grammar)
+      end
+      Capabilities.derive(parsed, compiled, backend: backend, parser_contexts: !options.lrama_grammar.nil?)
+    end
+
+    def print_capabilities(parsed, compiled, options, out)
+      capabilities = lexer_capabilities(parsed, compiled, options)
+      backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
+      out.puts "Capabilities"
+      capabilities.evidence.each do |name, locations|
+        if locations.empty?
+          detail = if %i[longest firstmatch].include?(name)
+            "backend #{backend.inspect}"
+          elsif name == :parser_contexts
+            options.lrama_grammar
+          end
+          out.puts [name, detail].compact.join("  ")
+          next
+        end
+        locations.each do |starting, ending|
+          line = parsed.source.byteslice(0, starting).count("\n") + 1
+          excerpt = parsed.source.byteslice(starting...ending).lines.first&.strip
+          out.puts "#{name}  #{parsed.path}:#{line}  #{excerpt}"
+        end
+        out.puts "  incremental reuse needs `pure_actions: true`; parallel_tokens scans serially" if name == :opaque_actions
+      end
     end
 
     def dfa_backend?(parsed, options)
@@ -680,6 +795,17 @@ module Flexr
 
           out.puts "state #{state_name} DFA #{state}: #{Automaton::DerivativeResiduals.render(entries)}"
         end
+      end
+    end
+
+    def lazy_lowering_labels(rule)
+      rule.patterns.grep(::Regexp).filter_map do |regexp|
+        encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : Encoding::UTF_8
+        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding).parse
+        lowering = Regexp::AST.lazy_lowering(ast)
+        "  #{regexp.inspect} lowered to #{lowering}" if lowering
+      rescue CompileError
+        nil
       end
     end
 
@@ -729,19 +855,25 @@ module Flexr
       EXIT_OK
     end
 
-    def print_skeleton(spec, options, out, verify:)
+    def print_skeleton(spec, options, out, verify:, targets: [:ruby])
       require_relative "skeleton"
       parsed = read_spec(spec)
       compiled = compile(parsed, overrides: options.overrides)
       report = Skeleton.new(compiled, encoding: parsed.config.fetch(:encoding)).report
-      if verify
+      if verify && targets.include?(:ruby)
         require_relative "skeleton/verification"
         report[:verification] = Skeleton::Verification.new(
           spec, class_name: parsed.class_name, options: options.generator_options
         ).compare(report.fetch(:cases))
       end
+      if verify && targets.include?(:js)
+        require_relative "javascript/conformance"
+        report[:target_verification] = JavaScript::Conformance.new(spec, options: options.generator_options)
+                                                              .compare(report.fetch(:cases))
+      end
       out.puts(options.format == :json ? JSON.pretty_generate(report) : Skeleton.human(report))
-      report.dig(:verification, :mismatches)&.any? ? EXIT_FAILURE : EXIT_OK
+      mismatches = report.dig(:verification, :mismatches).to_a + report.dig(:target_verification, :mismatches).to_a
+      mismatches.any? ? EXIT_FAILURE : EXIT_OK
     end
 
     def run_benchmark(spec, options, benchmark_args, out)
@@ -767,8 +899,8 @@ module Flexr
       klass.token_kind(overrides.fetch(:token_kind, config.fetch(:token_kind, :array)))
       klass.encoding(config.fetch(:encoding, Encoding::UTF_8))
       Array(config[:declared_tokens]).each { |token| klass.emits(token) }
-      config_options = config.fetch(:options, {}).merge(overrides.slice(:experimental, :allow_empty_match))
-      klass.__flexr_config.options.merge!(config_options.slice(:keyword_tables, :shortest_states))
+      config_options = config.fetch(:options, {}).merge(overrides.slice(:allow_empty_match))
+      klass.__flexr_config.options.merge!(config_options.slice(:keyword_tables, :shortest_states, :max_backreference_expansion))
       klass.indentation(**config_options[:indentation]) if config_options[:indentation]
       config_options.slice(*Configuration::BOOLEAN_OPTIONS).each do |name, value|
         klass.option(name) if value
@@ -817,7 +949,8 @@ module Flexr
         end
         source = diagnostic_source(path, normalize: normalize_source, max_bytes: max_bytes) if
           error.diagnostic.location && options&.format != :json
-        return DiagnosticSet.new.tap { |set| set << error.diagnostic }.render(
+        diagnostics = error.respond_to?(:diagnostics) ? error.diagnostics : [error.diagnostic]
+        return DiagnosticSet.new.tap { |set| diagnostics.each { |diagnostic| set << diagnostic } }.render(
           format: options&.format || :human, color: options&.color || :auto, source: source, path: path
         )
       end
@@ -838,10 +971,14 @@ module Flexr
       out.puts <<~USAGE
         Usage: flexr [COMMAND] SPEC.rb [options]
                flexr diff LEFT.rb RIGHT.rb [options]
+               flexr diff --base REF SPEC.rb [--format markdown]
+               flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
+               flexr certify --verify FILE
                flexr new NAME --parser lrama|racc
-               flexr export SPEC.rb --to rouge [options]
+               flexr export SPEC.rb --to rouge|textmate|monarch [options]
+               flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 
-        Commands: generate, check, fix, diff, stats, tokens, dot, explain, trace, skeleton, bench, import, new
+        Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
         Options:
           -o, --output PATH          generated output path
           -b, --backend NAME         table | direct | firstmatch | auto
@@ -857,19 +994,25 @@ module Flexr
           -W, --warn LEVEL           all | default | none
               --warn-as-error
               --color WHEN            auto | always | never
-              --format FMT            human | json | lrama (tokens only)
+              --format FMT            human | json | lrama (tokens only) | markdown (diff only)
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
+              --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
+              --rbs PATH              write an RBS signature for the lexer (generate only)
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input
               --generated             trace generated scanner
+              --capabilities          show lexer capabilities and their source locations (explain only)
               --residuals             show remaining DFA expressions (explain or trace)
               --verify                verify skeleton across all modes (executes SPEC actions)
-              --target 2.0            report migration requirements (static check only)
+              --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
+              --target js             generate an ECMAScript module (generation only)
+              --target 2.0|3.0        report migration requirements (static check only)
+              --portable              list constructs that non-Ruby targets cannot reproduce (check only)
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
-              --to rouge             write a Rouge RegexLexer (export only)
+              --to TARGET             rouge | textmate | monarch (export only)
               --token-map PATH       JSON mapping of token kinds and channels (export only)
       USAGE
       status

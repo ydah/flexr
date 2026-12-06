@@ -352,10 +352,12 @@ RSpec.describe "runtime and generated parity" do
           puts error.diagnostic.note
         end
       RUBY
-      ["explicit rule priority", "token channels", "regexp source-end assertions"].each do |capability|
-        output, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, generated, capability)
+      {
+        "explicit rule priority" => "priority", "token channels" => "channels", "regexp source-end assertions" => "end_anchors"
+      }.each do |feature, capability|
+        output, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, generated, feature)
         expect(status).to be_success, stderr
-        expect(output).to include("FLEXR-E020", "runtime does not support #{capability}")
+        expect(output).to include("FLEXR-E020", "missing capabilities: #{capability}\n")
       end
     end
   end
@@ -425,7 +427,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class TrailingGuardParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a/, followed_by: /b+/, skip: true)
         end
       RUBY
@@ -442,7 +443,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class TrailingMatchParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a/, followed_by: /b+/, emit: :A)
           rule(/ab/, emit: :AB)
           rule(/b+/, emit: :B)
@@ -463,7 +463,6 @@ RSpec.describe "runtime and generated parity" do
         require "flexr"
         class GuardPatternParityLexer < Flexr::Lexer
           backend :#{backend}
-          option :experimental
           rule(/a+/i, skip: true)
         end
       RUBY

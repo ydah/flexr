@@ -12,10 +12,12 @@ module Flexr
   autoload :Diagnostic, File.expand_path("diagnostics", __dir__)
   autoload :Diagnostics, File.expand_path("diagnostics", __dir__)
   autoload :DiagnosticSet, File.expand_path("diagnostics", __dir__)
+  autoload :Export, File.expand_path("export", __dir__)
   autoload :Generator, File.expand_path("generator", __dir__)
   autoload :Importer, File.expand_path("importer", __dir__)
   autoload :Options, File.expand_path("options", __dir__)
   autoload :Pattern, File.expand_path("pattern", __dir__)
+  autoload :TokenTape, File.expand_path("token_tape", __dir__)
   autoload :RakeTask, File.expand_path("rake_task", __dir__)
   autoload :Recognizer, File.expand_path("runtime/interpreted", __dir__)
   autoload :Source, File.expand_path("source", __dir__)
@@ -76,7 +78,10 @@ module Flexr
     autoload :ParserContexts, File.expand_path("runtime/parser_contexts", __dir__)
     autoload :Push, File.expand_path("runtime/push", __dir__)
     autoload :Record, File.expand_path("runtime/record", __dir__)
+    autoload :RejectLimitError, File.expand_path("runtime/reject_limit_error", __dir__)
     autoload :RelexScanner, File.expand_path("runtime/relex_scanner", __dir__)
+    autoload :PositionedIncremental, File.expand_path("runtime/positioned_incremental", __dir__)
+    autoload :RelexSequence, File.expand_path("runtime/relex_sequence", __dir__)
     autoload :ShortestMatch, File.expand_path("runtime/interpreted", __dir__)
     autoload :StringScannerSupport, File.expand_path("runtime/string_scanner_support", __dir__)
     autoload :TaggedCaptures, File.expand_path("runtime/tagged_captures", __dir__)
@@ -132,7 +137,8 @@ module Flexr
       regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(pattern.to_s)
       encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : Encoding::UTF_8
       ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
-                               unicode: options[:unicode] == true).parse
+                               unicode: options[:unicode] == true,
+                               max_backreference_expansion: options[:max_backreference_expansion]).parse
       Regexp::Normalizer.new(ast, encoding: encoding, options: regexp.options).normalize
     end
   end

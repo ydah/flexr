@@ -70,7 +70,7 @@ module Flexr
           left_context = @buffer.relex_left_context(@position) if @buffer.respond_to?(:relex_left_context)
           Boundary.new(position: @position, line: @line, column: @column, state: @state, stack: @state_stack.dup.freeze,
                        dfa_start: __flexr_dfa_start(dfa, @position), bol: @bol, left_context: left_context,
-                       layout: relex_layout)
+                       layout: relex_layout, token_context: @__flexr_token_context)
         end
 
         def __flexr_relex_restore(boundary)
@@ -81,6 +81,7 @@ module Flexr
           @state = boundary.state
           @state_stack = boundary.stack.dup
           @buffer.restore_relex_left_context(@position, boundary.left_context.first) if boundary.left_context
+          @__flexr_token_context = boundary.token_context
           boundary.layout&.zip(LAYOUT_FIELDS)&.each do |value, field|
             instance_variable_set(field, copy_cursor_value(value, freeze_copy: false))
           end

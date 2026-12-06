@@ -49,7 +49,7 @@ module Flexr
       raise ArgumentError, "unknown delegated capture #{capture.inspect}"
     end
 
-    def delegated_tokens(lexer_class, source, origin)
+    def delegated_tokens(lexer_class, source, origin, capture_tape: nil)
       depth = @__flexr_delegation_depth.to_i + 1
       if depth > MAX_DELEGATION_DEPTH
         raise LexError.new("lexer delegation exceeds #{MAX_DELEGATION_DEPTH} levels of nesting",
@@ -61,9 +61,12 @@ module Flexr
                               max_state_stack: @max_state_stack, max_steps: @max_steps && (@max_steps - @steps),
                               cancellation: @cancellation && -> { cancelled? })
       child.instance_variable_set(:@__flexr_delegation_depth, depth)
+      capture_tape&.__flexr_prepare_delegated_child(child)
       tokens = []
       while (token = child.next_token)
-        tokens << (@token_kind == :struct ? rebase_delegated_token(token, origin) : [token[0], token[1]])
+        rebased = @token_kind == :struct ? rebase_delegated_token(token, origin) : [token[0], token[1]]
+        capture_tape&.__flexr_capture_delegated_token(child, token, rebased, origin)
+        tokens << rebased
       end
       tokens
     rescue LexError => e
@@ -77,18 +80,20 @@ module Flexr
     def rebase_delegated_token(token, origin)
       raise ArgumentError, "delegation requires positioned child tokens" unless token.is_a?(Token) && token.location
 
-      source = token.location
+      changes = { location: rebase_delegated_location(token.location, origin) }
+      changes[:leading_trivia] = token.leading_trivia.map { |item| rebase_delegated_token(item, origin) } unless token.leading_trivia.empty?
+      token.with(**changes)
+    end
+
+    def rebase_delegated_location(source, origin)
       byte, line, column, size = origin
       raise ArgumentError, "delegated token location is outside the captured input" unless
         source.filename == @filename && source.byte_begin.between?(0, size) && source.byte_end.between?(source.byte_begin, size)
 
-      location = Location.new(filename: @filename, byte_begin: byte + source.byte_begin, byte_end: byte + source.byte_end,
-                              line_begin: line + source.line_begin - 1, line_end: line + source.line_end - 1,
-                              column_begin: source.column_begin + (source.line_begin == 1 ? column - 1 : 0),
-                              column_end: source.column_end + (source.line_end == 1 ? column - 1 : 0))
-      changes = { location: location }
-      changes[:leading_trivia] = token.leading_trivia.map { |item| rebase_delegated_token(item, origin) } unless token.leading_trivia.empty?
-      token.with(**changes)
+      Location.new(filename: @filename, byte_begin: byte + source.byte_begin, byte_end: byte + source.byte_end,
+                   line_begin: line + source.line_begin - 1, line_end: line + source.line_end - 1,
+                   column_begin: source.column_begin + (source.line_begin == 1 ? column - 1 : 0),
+                   column_end: source.column_end + (source.line_end == 1 ? column - 1 : 0))
     end
 
     def rebase_delegated_error(error, origin)
