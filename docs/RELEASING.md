@@ -20,6 +20,8 @@ Then:
 
 1. Review the commits since the previous release, add a dated version section
    to [the changelog](../CHANGELOG.md), and update `lib/flexr/version.rb`.
+   Describe only changes users can observe or need to act on. Omit
+   documentation-only changes and internal work with no user-visible effect.
 2. Verify the gemspec metadata URLs.
 3. Build and inspect the package with `gem build flexr.gemspec`.
 4. Confirm generated golden files and the Unicode snapshot are intentional.
