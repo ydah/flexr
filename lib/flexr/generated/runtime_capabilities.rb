@@ -9,7 +9,7 @@ module Flexr
       NAMES = %i[
         longest firstmatch shortest_states priority trailing_context start_anchors end_anchors lookahead lookbehind
         word_boundary captures tagged_captures keywords channels indentation delegation input_stack delimiters
-        eof_actions parser_contexts opaque_actions more_less
+        eof_actions parser_contexts opaque_actions more_less token_filters reject
       ].freeze
       # Probes for capabilities whose runtime code can be absent or replaced.
       # They use defined? and Module#autoload? so that checking an artifact
@@ -30,7 +30,9 @@ module Flexr
         channels: -> { defined?(Runtime::Channels) },
         indentation: -> { defined?(Runtime::Indentation) },
         delegation: -> { defined?(Runtime::DelegatedTokens) },
-        parser_contexts: -> { defined?(Runtime::ParserContexts) }
+        parser_contexts: -> { defined?(Runtime::ParserContexts) },
+        token_filters: -> { defined?(Runtime::TokenFilters) },
+        reject: -> { defined?(Runtime::Reject) }
       }.freeze
 
       module_function

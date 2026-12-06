@@ -86,11 +86,28 @@ RSpec.describe "artifact schema 3" do
     with_spec(capture_lexer) do |path, directory|
       output = File.join(directory, "lexer.rb")
       generated = Flexr::Generator.new(path, output: output).generate
-      File.write(output, generated.sub("capabilities: [:captures,", "capabilities: [:reject, :captures,"))
+      File.write(output, generated.sub("capabilities: [:captures,", "capabilities: [:unknown_test_capability, :captures,"))
 
       code, message, = load_failure(output).lines.map(&:chomp)
       expect(code).to eq("FLEXR-E020")
-      expect(message).to include("reject")
+      expect(message).to include("unknown_test_capability")
+    end
+  end
+
+  it "reports missing optional rule-selection capabilities" do
+    with_spec(capture_lexer) do |path, directory|
+      output = File.join(directory, "lexer.rb")
+      generated = Flexr::Generator.new(path, output: output).generate
+      File.write(output, generated.sub("capabilities: [:captures,", "capabilities: [:token_filters, :reject, :captures,"))
+      prelude = <<~RUBY
+        [:TokenFilters, :Reject].each do |name|
+          Flexr::Runtime.send(:remove_const, name) if Flexr::Runtime.const_defined?(name, false)
+        end
+      RUBY
+
+      code, message, = load_failure(output, prelude).lines.map(&:chomp)
+      expect(code).to eq("FLEXR-E020")
+      expect(message).to include("token_filters, reject")
     end
   end
 

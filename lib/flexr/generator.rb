@@ -33,7 +33,7 @@ module Flexr
 
     RULE_COLUMNS = %i[
       index patterns pattern_conditions trailing trailing_dfa priority action states channel emits capture_patterns
-      tagged_capture_program_data contextual_patterns bol_only end_anchor
+      tagged_capture_program_data contextual_patterns bol_only end_anchor after_token not_after_token
     ].freeze
     REQUIRED_RULE_COLUMNS = %i[index patterns pattern_conditions trailing action states bol_only end_anchor].freeze
     private_constant :RULE_COLUMNS, :REQUIRED_RULE_COLUMNS
@@ -198,6 +198,8 @@ module Flexr
           priority: (rule.priority.to_s unless rule.priority.to_i.zero?), action: generated_rule_action(rule),
           states: rule.states.inspect, channel: (ruby_literal(rule.channel) if rule.channel),
           emits: (ruby_literal(rule.emits) if rule.emits),
+          after_token: (ruby_literal(rule.after_token) if rule.respond_to?(:after_token) && rule.after_token),
+          not_after_token: (ruby_literal(rule.not_after_token) if rule.respond_to?(:not_after_token) && rule.not_after_token),
           capture_patterns: (ruby_literal(compiled_rule.capture_patterns) if compiled_rule.capture_patterns),
           tagged_capture_program_data: tagged,
           contextual_patterns: (ruby_literal(compiled_rule.contextual_patterns) if compiled_rule.contextual_patterns),
