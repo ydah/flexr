@@ -425,6 +425,14 @@ RSpec.describe "single scan kernel" do
       end
     end
 
+    it "scans after an eagerly compiled lexer class is frozen" do
+      lexer = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
+      lexer.compile!
+      lexer.freeze
+
+      expect(lexer.new("a").tokens).to eq([[:A, "a"]])
+    end
+
     it "keeps the general scanners for generated lexers and interpreter subclasses" do
       path = examples.find { |example| example.end_with?("/json/lexer.flexr.rb") }
       generated = load_lexer(Flexr::Generator.new(path).generate)
@@ -462,9 +470,12 @@ RSpec.describe "single scan kernel" do
         rule(/c/) { return }
         rule(/d/) { %w[x y].each { |item| break item if item == "x" } && emit(:BREAK, text) }
         rule(/e/) { emit :E, text }
+        rule(/f/) { emit :CALLEE, __callee__ }
+        rule(/g/) { emit :EVAL, eval("__method__", nil, __FILE__, __LINE__) }
+        rule(/h/) { emit :DISPATCH, send(:__callee__) }
       end
 
-      expect(lexer.new("abd").tokens).to eq([[:ARITY, nil], [:METHOD, nil], [:BREAK, "d"]])
+      expect(lexer.new("abdfgh").tokens).to eq([[:ARITY, nil], [:METHOD, nil], [:BREAK, "d"], [:CALLEE, nil], [:EVAL, nil], [:DISPATCH, nil]])
       expect { lexer.new("c").tokens }.to raise_error(LocalJumpError)
       expect((0..3).map { |index| lexer.private_method_defined?(action(index)) }).to all(be(false))
       expect(lexer.private_method_defined?(action(4))).to be(true)

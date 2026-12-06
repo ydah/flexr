@@ -17,7 +17,7 @@ module Flexr
     # subclasses or the instance goes back to instance_exec for good.
     module ActionMethods
       UNBOUND_INSTRUCTIONS = %i[throw definemethod definesmethod invokesuper invokesuperforward invokeblock].freeze
-      UNBOUND_CALLS = %i[__method__ binding].freeze
+      UNBOUND_CALLS = %i[__method__ __callee__ binding eval send __send__ public_send method public_method].freeze
       private_constant :UNBOUND_INSTRUCTIONS, :UNBOUND_CALLS
 
       module_function

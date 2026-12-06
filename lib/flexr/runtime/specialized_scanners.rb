@@ -32,7 +32,7 @@ module Flexr
 
       module Construction
         def new(lexer, ...)
-          return super unless equal?(Interpreter) && Ractor.main? && !lexer.class.__flexr_generated?
+          return super unless equal?(Interpreter) && Ractor.main? && !lexer.class.frozen? && !lexer.class.__flexr_generated?
 
           lexer.class.__flexr_interpreter.new(lexer, ...)
         end

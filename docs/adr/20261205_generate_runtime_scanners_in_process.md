@@ -64,7 +64,8 @@ acceptances of a state.
 Runtime lexers bind block actions to methods with `define_method` and dispatch
 them by rule index, the call form of generated lexers. A block is bound only if
 binding cannot be observed. It takes no parameters. Its instruction sequence
-has no `throw`, method definition, `super`, `yield`, `__method__`, or `binding`.
+has no `throw`, method definition, `super`, or `yield`. Blocks that inspect their
+method or binding, call `eval`, or dispatch by method name keep their Proc context.
 Other blocks still run with `instance_exec`. All actions still run through
 `execute`, so prepended hooks and `Flexr::Trace` see every call. The methods
 live in a module that each class includes, so the class defines no methods of

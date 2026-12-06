@@ -105,7 +105,7 @@ the method with `case rule.index`, and its `else` branch runs
 rejects these instructions: `throw`, which `return` and `break` compile to
 when they leave a block, `definemethod`, `definesmethod`, `invokesuper`,
 `invokesuperforward`, and `invokeblock`. It also rejects calls to
-`__method__` and `binding`. On a Ruby without `RubyVM::InstructionSequence`,
+`__method__`, `__callee__`, `binding`, `eval`, and dynamic dispatch by method name. On a Ruby without `RubyVM::InstructionSequence`,
 no action is bound.
 
 `ActionMethods.plain_instance_exec?` decides whether a class binds at all. The
