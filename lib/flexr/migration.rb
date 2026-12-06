@@ -30,11 +30,10 @@ module Flexr
       result
     end
 
-    # Removed options fail while the specification is read; 2.x reports them as FLEXR-W026.
     def v3_diagnostics(_parsed)
       [Diagnostics.info(
-        "FLEXR-I006", "v3.0 uses artifact schema 3 and runtime ABI 3; regenerate all generated lexers after upgrading",
-        help: "review docs/migration-v3.md; standalone lexers embed their runtime and must be regenerated too"
+        "FLEXR-I006", "v3.0 uses artifact schema 3 and runtime ABI 3; regenerate gem-backed lexers after upgrading",
+        help: "standalone lexers embed their runtime; regenerate them to adopt v3.0 behavior (see docs/migration-v3.md)"
       )]
     end
 

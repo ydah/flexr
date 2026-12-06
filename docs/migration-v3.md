@@ -1,30 +1,22 @@
 # Migrating to flexr 3.0
 
-This guide covers the upgrade from flexr 2.x to 3.0. Flexr 2.x keeps its
-artifact format and runtime behavior. It provides a static check and opt-in
-deprecation warnings so that you can prepare a lexer before you upgrade.
-
-Run the checks on the 2.x release you use today:
+Remove `:experimental` from your specifications before upgrading from 2.x.
+After installing flexr 3.0, run its static migration check:
 
 ```sh
 flexr check lexer.flexr.rb --target 3.0
 flexr check lexer.flexr.rb --target 3.0 --format json
-RUBYOPT=-W:deprecated ruby application.rb
 ```
 
-`--target 3.0` reports `FLEXR-I006` with the artifact requirements and
-`FLEXR-W026` for each removed option. It reports migration diagnostics even
-when ordinary compiler warnings are disabled with `--warn none`.
-`--warn-as-error` fails on migration warnings. The mode uses the static reader
-and cannot be combined with `--eval`. It does not execute the specification or
-scan consumer files, dependencies, or metaprogramming. A clean result does not
-prove that the application is ready. On 3.0, `--target 3.0` reports only
-`FLEXR-I006`, because a removed option fails while the specification is read.
+The check reports the artifact requirements with `FLEXR-I006`. It reads the
+specification without executing it and rejects removed options. Regenerate
+the lexers your application loads and test them with the new runtime.
 
 ## Generated artifacts
 
-Flexr 3.0 uses artifact schema 3 and runtime ABI 3. Regenerate every generated
-lexer after upgrading, including standalone lexers, which bundle their runtime.
+Flexr 3.0 uses artifact schema 3 and runtime ABI 3. Regenerate gem-backed
+lexers when upgrading. Existing standalone lexers bundle their own runtime.
+Regenerate them to pick up 3.0 behavior.
 A 3.0 runtime rejects a schema 2 artifact with `FLEXR-E020`, and a 2.x runtime
 rejects a schema 3 artifact the same way. Do not edit artifact metadata by hand
 to bypass the check.
@@ -55,10 +47,6 @@ option :unicode, :experimental
 # After upgrading to v3
 option :unicode
 ```
-
-With deprecation warnings enabled, 2.x reports each `option :experimental`
-call at its source location. Flexr 3.0 raises `ArgumentError` with a pointer to
-this guide.
 
 ## Internal interfaces
 
