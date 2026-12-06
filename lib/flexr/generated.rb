@@ -18,16 +18,17 @@ module Flexr
     end
 
     def install!(klass, payload)
-      rules = payload.fetch(:rules)
-      # Schema 3 stores rule fields in columns
-      rules = Array.new(rules[:index].length) { |row| rules.transform_values { |column| column[row] } } if rules.is_a?(Hash)
-      config = payload
+      columns = payload[:rules]
+      indices = columns[:index] if columns.is_a?(Hash)
+      valid = indices.is_a?(Array) && columns.each_value.all? { |column| column.is_a?(Array) && column.size == indices.size }
+      incompatible_artifact!("rule columns must match :index") unless valid
+
       klass.__flexr_reset!
-      klass.backend(config.fetch(:backend, :table))
-      klass.token_kind(config.fetch(:token_kind, :array))
-      klass.encoding(config.fetch(:encoding, Encoding::UTF_8))
-      Array(config[:declared_tokens]).each { |token| klass.emits(token) }
-      config.fetch(:options, {}).each do |option, value|
+      klass.backend(payload.fetch(:backend, :table))
+      klass.token_kind(payload.fetch(:token_kind, :array))
+      klass.encoding(payload.fetch(:encoding, Encoding::UTF_8))
+      Array(payload[:declared_tokens]).each { |token| klass.emits(token) }
+      payload.fetch(:options, {}).each do |option, value|
         if option == :accel
           klass.accel(value)
         elsif option == :indentation
@@ -38,13 +39,13 @@ module Flexr
           klass.__flexr_config.options[option] = value
         end
       end
-      Array(config[:states]).each do |state|
-        klass.state(state, inclusive: config.fetch(:inclusive_states, {}).fetch(state.to_sym, false)) { nil }
+      Array(payload[:states]).each do |state|
+        klass.state(state, inclusive: payload.fetch(:inclusive_states, {}).fetch(state.to_sym, false)) { nil }
       end
-      rules.each do |definition|
-        klass.__flexr_add_generated_rule(definition)
+      indices.each_index do |row|
+        klass.__flexr_add_generated_rule(columns.transform_values { |column| column[row] })
       end
-      config.fetch(:eof_rules, {}).each do |state, action|
+      payload.fetch(:eof_rules, {}).each do |state, action|
         klass.__flexr_add_generated_eof(state, action)
       end
       klass
@@ -176,14 +177,13 @@ module Flexr
   module DSL
     def __flexr_add_generated_rule(definition)
       __flexr_mutate! do
-        action = definition.fetch(:action)
         channel = definition[:channel]
         @__flexr_rules << IR::Rule.new(
           index: definition.fetch(:index), patterns: Array(definition.fetch(:patterns)),
-          trailing: normalize_trailing(definition[:trailing]), action: action,
+          trailing: normalize_trailing(definition[:trailing]), action: definition.fetch(:action),
           states: Array(definition.fetch(:states)).map(&:to_sym),
           bol_only: definition.fetch(:bol_only, false), end_anchor: definition[:end_anchor],
-          location: definition[:span] || definition[:location], channel: channel,
+          location: definition[:span], channel: channel,
           emits: Configuration.rule_emits!(definition[:emits]),
           priority: definition[:priority],
           capture_patterns: definition[:capture_patterns], contextual_patterns: definition[:contextual_patterns],
@@ -199,7 +199,7 @@ module Flexr
         include Runtime::Channels if channel
       end
     rescue CompileError => e
-      e.diagnostic.location ||= definition[:span] || definition[:location] if e.diagnostic
+      e.diagnostic.location ||= definition[:span] if e.diagnostic
       raise
     end
   end

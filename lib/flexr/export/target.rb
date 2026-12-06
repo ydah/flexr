@@ -63,7 +63,7 @@ module Flexr
         ordered_rules.each do |rule|
           collect(found) do
             unsupported!("#{label} export cannot represent previous-token filters (after_token: or not_after_token:)", rule.span) if
-              rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+              rule.after_token || rule.not_after_token
             effect = action_effect(rule)
             check_effect!(rule, effect)
             unsupported!("#{label} export cannot represent trailing context", rule.span) if rule.trailing
@@ -116,8 +116,8 @@ module Flexr
       def validate_spec!
         unsupported!("#{label} export requires UTF-8 input") unless @encoding == Encoding::UTF_8
         reject_runtime_overrides!
-        if @options[:reject] || (@parsed.respond_to?(:uses_reject) && @parsed.uses_reject)
-          rejected_rule = @parsed.rules.find { |rule| rule.respond_to?(:rejects) && rule.rejects }
+        if @options[:reject] || @parsed.uses_reject
+          rejected_rule = @parsed.rules.find(&:rejects)
           unsupported!("#{label} export cannot represent candidate rejection", rejected_rule&.span)
         end
         if (option = UNSUPPORTED_OPTIONS.find { |name| @options[name] })
@@ -168,12 +168,8 @@ module Flexr
         unsupported!("#{label} export cannot represent Flexr Unicode property matching", rule.span) if
           Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
 
-        parser_options = { options: regexp.options, encoding: @encoding }
-        if @options.key?(:max_backreference_expansion) &&
-           Regexp::Parser.instance_method(:initialize).parameters.include?(%i[key max_backreference_expansion])
-          parser_options[:max_backreference_expansion] = @options[:max_backreference_expansion]
-        end
-        ast = Regexp::Parser.new(regexp.source, **parser_options).parse
+        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding,
+                                 **@options.slice(:max_backreference_expansion)).parse
         unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
           Regexp::AST.contextual?(ast) || Regexp::AST.anchors(ast).any?
         ast

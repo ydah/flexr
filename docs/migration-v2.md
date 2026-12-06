@@ -5,7 +5,7 @@ This guide covers the upgrade to flexr 2.0. The
 existing runtime behavior and provides opt-in deprecation warnings. Flexr 2.0
 enforces the contracts below.
 
-Run static checks before upgrading:
+Run these commands with Flexr 2.x to check an upgrade from 1.x:
 
 ```sh
 flexr check lexer.flexr.rb --target 2.0

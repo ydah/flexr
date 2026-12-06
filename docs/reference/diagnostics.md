@@ -329,7 +329,6 @@ of the intended byte. See
 | `FLEXR-W016` | DFA construction took more than 0.5 seconds | Use generated mode for startup |
 | `FLEXR-W017` | Grammar token is missing from `emits` | Declare and emit it, or remove it from the grammar |
 | `FLEXR-W018` | Token in `emits` is missing from the grammar | Add a `%token` declaration or remove it from `emits` |
-| `FLEXR-W020` | Structured records become immutable in v2.0 | Review consumer mutations; use `record.with(...)` in v2 |
 | `FLEXR-W022` | A competing rule shadows a spelling in a keyword table | Remove the redundant spelling or change the competing rule |
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
@@ -376,10 +375,6 @@ prefix, repeated character, and terminator taken from the regexp:
 info[FLEXR-I007]: lazy quantifier in /'.+?'/ stops at the first terminator
   note: lowered to `'` · `.` · ((`.`* · `'`) ∩ upto(`'`))
 ```
-
-`flexr check --target 2.0` includes `FLEXR-I002` with Ruby and artifact
-requirements. See the [v2 migration guide](../migration-v2.md) for the static
-check's limits and opt-in runtime deprecation warnings.
 
 `flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
 runtime ABI requirements. Flexr 3.0 rejects removed options while reading

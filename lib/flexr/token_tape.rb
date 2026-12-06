@@ -160,7 +160,7 @@ module Flexr
         return false unless spec.eof_rules.empty? && !spec.options[:indentation] && !spec.options[:keyword_tables] && !spec.options[:reject]
         return false unless spec.rules.all? do |rule|
           !rule.channel && (rule.emit? || rule.skip?) &&
-            (!rule.respond_to?(:after_token) || (!rule.after_token && !rule.not_after_token))
+            !rule.after_token && !rule.not_after_token
         end
 
         spec.encoding != Encoding::UTF_8 || source.ascii_only? || source.b.force_encoding(Encoding::UTF_8).valid_encoding?

@@ -502,7 +502,7 @@ module Flexr
 
       def validate_rules
         @spec.rules.each do |rule|
-          rule.tagged_capture_programs = nil if rule.respond_to?(:tagged_capture_programs=)
+          rule.tagged_capture_programs = nil
           raise CompileError, "rule #{rule.index} has no pattern" if rule.patterns.empty?
           if @spec.backend == :firstmatch && !rule.priority.zero?
             diagnostic = Diagnostics.error("FLEXR-E018", "explicit priority requires a longest-match backend",
@@ -553,7 +553,7 @@ module Flexr
 
             reject_empty_match!(Diagnostics.rule_label(rule))
           end
-          rule.tagged_capture_programs&.freeze if rule.respond_to?(:tagged_capture_programs)
+          rule.tagged_capture_programs&.freeze
         rescue CompileError => e
           e.diagnostic.location ||= rule.location if e.diagnostic
           raise
@@ -679,8 +679,6 @@ module Flexr
       end
 
       def prepare_tagged_capture_program(rule, index, regexp)
-        return unless rule.respond_to?(:tagged_capture_programs=)
-
         require_relative "tagged_compiler"
 
         result = TaggedCompiler.compile(regexp, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)

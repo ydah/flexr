@@ -33,7 +33,6 @@ jobs:
       - name: Test table bounds, seeded byte inputs, and lexer parity
         run: bundle exec ruby -Ilib -Inative/lib -Itmp/native-build -e 'Dir["native/test/*_test.rb"].sort.each { |path| require_relative path }'
       - name: Test native lexer certificates
-        if: ${{ hashFiles('spec/certificate_native_spec.rb') != '' }}
         env:
           RUBYLIB: ${{ github.workspace }}/lib:${{ github.workspace }}/native/lib:${{ github.workspace }}/tmp/native-build
         run: bundle exec rspec spec/certificate_native_spec.rb

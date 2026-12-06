@@ -51,9 +51,7 @@ module Flexr
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
         captures = compiled.rules.any?(&:capture_patterns)
-        tagged_programs = compiled.rules.filter_map do |rule|
-          rule.tagged_capture_programs if rule.respond_to?(:tagged_capture_programs)
-        end
+        tagged_programs = compiled.rules.filter_map(&:tagged_capture_programs)
         tagged = !tagged_programs.empty?
         track_tags = tagged_programs.any? { |programs| programs.any? { |program| program && !program.whole_capture } }
         tag_argument = track_tags ? ", running_tags" : ""
