@@ -13,6 +13,22 @@ The check prints nothing for the TOML example. Resolve each `FLEXR-E038`
 blocker before generating. See the
 [portable subset](../reference/cli.md#check-portability).
 
+A Ruby value conversion is a blocker. The calculator example converts each
+integer with `text.to_i`:
+
+```sh
+flexr check examples/calculator/lexer.flexr.rb --portable
+```
+
+```text
+error[FLEXR-E038]: token value expression cannot be reproduced outside Ruby
+  --> examples/calculator/lexer.flexr.rb:14:37
+   |
+14 |     rule(/[0-9]+/) { emit :INTEGER, text.to_i }
+   |                                     ^^^^^^^^^
+  help: emit text, a literal, or apply a supported String operation directly to text
+```
+
 ## Generate the module
 
 ```sh
@@ -96,6 +112,19 @@ JavaScript module with Node.js, in each error mode. It compares token kinds,
 byte ranges, text, values, the final state, and the error position. It exits
 with status 1 if any comparison differs. `--targets js` skips the comparison of
 Ruby modes.
+
+Run it on the TOML example:
+
+```sh
+flexr skeleton examples/toml/lexer.flexr.rb --verify --targets ruby,js
+```
+
+The report ends with these lines:
+
+```text
+Parity: 434/434 cases matched in runtime, generated, standalone
+Targets: 1302/1302 runs matched in ruby, js (error modes raise, token, panic)
+```
 
 For malformed UTF-8, the display text uses the replacement character and
 `utf16Offset` counts each byte outside a valid sequence as one UTF-16 unit.
