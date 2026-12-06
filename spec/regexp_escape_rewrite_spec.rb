@@ -8,9 +8,7 @@ RSpec.describe "regexp escape rewrites" do
       'a\Kb' => ['rule(/a/, followed_by: /b/) { begin_state :suffix }',
                   'state(:suffix) { rule(/b/) { begin_state :initial; emit :B } }', "in :initial", "unused state name"],
       '(a|b)\g<1>' => ['rule(/[ab]{2}/)', "non-recursive", "recursive calls need a parser or state stack"],
-      '\cA' => ['rule(/\x01/)', "control-A", "other control characters need their own hexadecimal code"],
-      '\C-A' => ['rule(/\x01/)', "control-A", "other control characters need their own hexadecimal code"],
-      '\M-a' => ['rule(/\xE1/n)', "binary input", "other meta characters need their own byte value"]
+      '\c?' => ['rule(/\x7F/)', "after matching a non-ASCII subject", "hexadecimal code of the intended byte"]
     }.each do |source, expected|
       expect { Flexr::Regexp::Parser.new(source, encoding: Encoding::BINARY).parse }
         .to raise_error(Flexr::UnsupportedRegexpError) do |error|
@@ -29,14 +27,10 @@ RSpec.describe "regexp escape rewrites" do
     expect(/\A(a|b)\1\z/.match?("ab")).to be(false)
   end
 
-  it "preserves control and meta byte values with hexadecimal escapes" do
-    { '\cA' => /\x01/n, '\C-A' => /\x01/n, '\M-a' => /\xE1/n }.each do |source, rewritten|
-      original = Regexp.new(source, Regexp::NOENCODING)
-      dfa = Flexr.compile_pattern(rewritten)
-      (0..255).each do |byte|
-        input = [byte].pack("C")
-        expect(dfa.accept?(input)).to eq(original.match?(input)), "#{source} on byte #{byte}"
-      end
+  it "rewrites the ambiguous control escape as the byte that the regexp literal means" do
+    dfa = Flexr.compile_pattern(/\x7F/)
+    (0..127).each do |byte|
+      expect(dfa.accept?(byte.chr)).to eq(/\A\c?\z/.match?(byte.chr)), "byte #{byte}"
     end
   end
 

@@ -29,6 +29,87 @@ RSpec.describe "load boundaries" do
     expect(status).to be_success, stderr
   end
 
+  it "loads and scans with a compiled lexer before loading compiler or regexp code" do
+    source = <<~RUBY
+      require "flexr"
+      class LoadBoundaryLexer < Flexr::Lexer
+        rule("if", emit: :IF)
+        rule(/[a-z]+/, emit: :WORD)
+      end
+    RUBY
+
+    run_generated(source, <<~'RUBY')
+      load ARGV.fetch(0)
+      forbidden = %r{/flexr/(?:automaton/(?:compiler|dfa_operations)\.rb|regexp/|unicode/(?!version\.rb)|runtime/(?:contextual_regexp|error_continuation)\.rb|trace\.rb)}
+      abort "wrong generated tokens" unless LoadBoundaryLexer.new("if").tokens == [[:IF, "if"]]
+      abort "wrong fallback token" unless LoadBoundaryLexer.new("if").next_token(expect: [:WORD]) == [:WORD, "if"]
+      loaded = $LOADED_FEATURES.grep(forbidden)
+      abort "loaded optional files: #{loaded.join(', ')}" unless loaded.empty?
+    RUBY
+  end
+
+  it "loads error continuation when a compiled lexer encounters unmatched input" do
+    source = <<~RUBY
+      require "flexr/runtime"
+      class LoadBoundaryLexer < Flexr::Lexer
+        rule(/ab[cd]/, emit: :WORD)
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      load ARGV.fetch(0)
+      continuation = "/flexr/runtime/error_continuation.rb"
+      abort "loaded error continuation at startup" if $LOADED_FEATURES.any? { |path| path.end_with?(continuation) }
+      begin
+        LoadBoundaryLexer.new("ab").tokens
+        abort "expected incomplete-token error"
+      rescue Flexr::LexError => error
+        abort "wrong continuation" unless error.continuation.suffix == "c"
+      end
+      abort "missing error continuation" unless $LOADED_FEATURES.any? { |path| path.end_with?(continuation) }
+    RUBY
+  end
+
+  it "loads the Unicode property data at first match for a compiled firstmatch lexer" do
+    source = <<~'RUBY'
+      require "flexr"
+      class LoadBoundaryLexer < Flexr::Lexer
+        backend :firstmatch
+        rule(/\p{Greek}+/, emit: :WORD)
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      load ARGV.fetch(0)
+      properties = "/flexr/unicode/data/properties.rb"
+      abort "loaded Unicode data at startup" if $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
+      abort "wrong Unicode tokens" unless LoadBoundaryLexer.new("αβ").tokens == [[:WORD, "αβ"]]
+      abort "missing Unicode data" unless $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
+    RUBY
+  end
+
+  it "restores nested lookbehind data and replays captures from a compiled lexer" do
+    source = <<~RUBY
+      require "flexr/runtime"
+      class LoadBoundaryLexer < Flexr::Lexer
+        rule(/é/, skip: true)
+        rule(/(?<=(?<prefix>é))(?<body>a)|(?<fallback>a)/) { emit :LETTER, captures }
+      end
+    RUBY
+
+    run_generated(source, <<~'RUBY')
+      require "stringio"
+      load ARGV.fetch(0)
+      tokens = LoadBoundaryLexer.new(StringIO.new("éaa"), chunk_size: 1, retain_input: false).tokens
+      expected = [
+        [:LETTER, {prefix: "é", body: "a", fallback: nil}],
+        [:LETTER, {prefix: nil, body: nil, fallback: "a"}]
+      ]
+      abort "wrong captures: #{tokens.inspect}" unless tokens == expected
+      abort "loaded compiler" if $LOADED_FEATURES.any? { |path| path.end_with?("/flexr/automaton/compiler.rb") }
+    RUBY
+  end
+
   it "provides independent runtime, generator, and CLI entrypoints" do
     scripts = [
       'require "flexr/runtime"; abort unless defined?(Flexr::Lexer)',
@@ -38,6 +119,17 @@ RSpec.describe "load boundaries" do
 
     scripts.each do |script|
       _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+      expect(status).to be_success, stderr
+    end
+  end
+
+  def run_generated(source, script)
+    Dir.mktmpdir do |directory|
+      specification = File.join(directory, "lexer.flexr.rb")
+      artifact = File.join(directory, "lexer.generated.rb")
+      File.write(specification, source)
+      Flexr::Generator.new(specification, output: artifact).generate
+      _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script, artifact)
       expect(status).to be_success, stderr
     end
   end

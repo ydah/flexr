@@ -5,8 +5,15 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- Flexr installs with no runtime gem dependencies. Projects that generate
+  standalone lexers with `--target-ruby 2.5` or `3.0` must add
+  `gem "parser", "~> 3.3"` to the generator's Gemfile.
+
 ### Added
 
+- Regexp sources passed to `Regexp.new` accept the control and meta escapes `\cA`, `\C-a`, and `\M-a`, including combinations such as `\M-\C-a`, inside and outside character classes. In UTF-8, meta escapes combine with neighboring escaped bytes into one character. Without a fixed regexp encoding, `\c?` and control escapes of hexadecimal or octal escapes report `FLEXR-E014` because Ruby changes their meaning after matching a non-ASCII subject.
+- Generate Racc parser-state token masks with `flexr generate --racc-grammar`. Include `Flexr::RaccIntegration` in the parser to pass its LR state to `next_token(parser_state:)`. `flexr check --racc-grammar` reports tied terminals as it does for Lrama.
+- Write an RBS signature for a generated lexer with `flexr generate --rbs PATH`. Token kinds are a union of Symbol literals, so Steep can check the kinds that callers pass and compare.
 - Run `flexr check --portable` to list the constructs a non-Ruby target cannot reproduce. Each finding has a source location and a reason. Blockers report `FLEXR-E038` and fail the check.
 - Generate a portable ECMAScript lexer with `flexr generate --target js`. Use `flexr skeleton --verify --targets ruby,js` to compare its tokens with Ruby.
 

@@ -461,7 +461,26 @@ task "unicode:verify" do
 
   splitter = Flexr::Unicode::Utf8Splitter
   properties = Flexr::Unicode::Data::PROPERTIES
-  abort "unexpected vendored Unicode version" unless Flexr::Unicode::VERSION == "15.1.0"
+  abort "Unicode property tables do not match the snapshot version" unless
+    Flexr::Unicode::Data::VERSION == Flexr::Unicode::VERSION
+
+  if RbConfig::CONFIG["UNICODE_VERSION"] == Flexr::Unicode::VERSION
+    samples = ["\u{16EA0}", "\u{16EBB}", "a", "_", "!", "a\u0897", "\r\n"]
+    [
+      [/\p{Lu}/, /\p{Lu}/],
+      [/\w/, /\p{Word}/],
+      [/\b\w+\b/, /\b\p{Word}+\b/],
+      [/\u{16EA0}/i, /\u{16EA0}/i],
+      [/\X/, /\X/]
+    ].each do |pattern, native|
+      flexr = Flexr.compile_pattern(pattern, options: { unicode: true })
+      anchored = Regexp.new("\\A(?:#{native.source})\\z", native.options)
+      samples.each do |input|
+        abort "Ruby Unicode mismatch for #{pattern.inspect} on #{input.inspect}" unless
+          flexr.accept?(input) == anchored.match?(input)
+      end
+    end
+  end
   properties.each do |name, ranges|
     previous = -1
     ranges.each do |lo, hi|
@@ -476,7 +495,8 @@ task "unicode:verify" do
   )
   abort "vendored Alnum table is stale" unless properties.fetch("Alnum") == expected_alnum
 
-  expected_word = FlexrVerification.merge_ranges(expected_alnum + [[0x5f, 0x5f]])
+  word_groups = %w[Alphabetic M Nd Pc].flat_map { |property| properties.fetch(property) }
+  expected_word = FlexrVerification.merge_ranges(word_groups + [[0x200c, 0x200d]])
   abort "vendored Word table is stale" unless properties.fetch("Word") == expected_word
 
   scalar_count = 0
@@ -671,3 +691,9 @@ namespace :docs do
 end
 
 task default: :spec
+
+desc "Measure regexp acceptance on the pinned migration corpora"
+task "corpus:regexp" do
+  require_relative "tools/regexp_corpus"
+  puts JSON.pretty_generate(RegexpCorpus.run(File.join(FlexrVerification::ROOT, "tmp", "regexp-corpus")))
+end

@@ -6,7 +6,7 @@ module Flexr
   Options = Struct.new(
     :backend, :token_kind, :accel, :standalone, :eval_mode, :table_compression, :target_ruby,
     :table_format, :max_dfa_states, :warn_level, :warn_as_error, :color, :format, :overrides, :grammar, :target,
-    :dry_run, :import_format, :lrama_grammar, :profile, :portable,
+    :dry_run, :import_format, :lrama_grammar, :racc_grammar, :rbs, :profile, :portable,
     keyword_init: true
   ) do
     def self.default
@@ -30,7 +30,7 @@ module Flexr
       validate_value!(table_format, %i[literal packed], :table_format)
       validate_value!(warn_level, %i[all default none], :warn_level)
       validate_value!(color, %i[auto always never], :color)
-      validate_value!(format, %i[human json lrama], :format)
+      validate_value!(format, %i[human json lrama markdown], :format)
       raise ArgumentError, "unsupported import format: #{import_format.inspect}" unless
         import_format.nil? || import_format == :oedipus_lex
       raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || %w[2.0 js].include?(target)
