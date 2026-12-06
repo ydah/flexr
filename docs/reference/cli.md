@@ -77,7 +77,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
 | `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
-| `--target 2.0` | none | Static check migration requirements and structured-token declarations |
+| `--target VERSION` | `2.0` or `3.0` | Static check migration requirements; see the [v2](../migration-v2.md) and [v3](../migration-v3.md) guides |
 | `--target js` | ECMAScript module | Generation |
 | `--targets ruby,js` | Verification targets | Skeleton verification |
 | `--portable` | Flag | Static check of the [portable subset](#check-portability) |
@@ -135,7 +135,7 @@ Options:
       --verify                verify skeleton across all modes (executes SPEC actions)
       --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
       --target js             generate an ECMAScript module (generation only)
-      --target 2.0            report migration requirements (static check only)
+      --target 2.0|3.0        report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --dry-run               print the fixed spec without writing (fix only)
       --accept-changes        apply changed or unverified fixes (fix only)

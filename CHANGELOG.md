@@ -19,6 +19,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Use the Playground’s JavaScript mode to scan the JSON, TOML, GraphQL, and SQL examples in the browser without downloading Ruby.
 - Use `flexr export SPEC --to textmate` or `--to monarch` to write a TextMate grammar or a Monaco Monarch tokenizer as JSON. Each export checks rule selection and match lengths against the specification. It also checks how the editor tokenizes one line at a time. Block comments and delimited strings become begin/end regions or Monarch states. If the editor would highlight differently, export stops with a witness input and the rule location. Monarch export also compares its regexps in Node.js and Onigmo.
 - `flexr export` reports every rule it cannot represent, not only the first.
+- Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) and each removed option (`FLEXR-W026`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
+
+### Deprecated
+
+- `option :experimental` has no effect and is removed in 3.0. With deprecation warnings enabled, flexr reports each use at its call site.
 
 ## [2.3.0](https://github.com/ydah/flexr/compare/v2.2.0...v2.3.0) - 2026-11-25
 

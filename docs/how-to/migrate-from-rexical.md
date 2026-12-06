@@ -18,6 +18,8 @@ flexr check lexer.flexr.rb --warn all
 flexr lexer.flexr.rb -o lexer.rb
 ```
 
-Do not enable `backend :firstmatch` merely to hide a migration difference. It
-is experimental, requires `option :experimental`, and generation performs a
-differential check against the table matcher.
+Do not enable `backend :firstmatch` merely to hide a migration difference.
+Choose it only when the lexer must keep Rexical's rule order. It needs no
+`option`. `flexr check` uses `FLEXR-W010` to report potential differences
+from longest match. See
+[`firstmatch`](../explanation/backends.md#firstmatch).

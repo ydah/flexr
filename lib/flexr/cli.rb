@@ -563,7 +563,7 @@ module Flexr
         tables = parsed.config.dig(:options, :keyword_tables)
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
       end
-      diagnostics.concat(Migration.diagnostics(parsed)) if options.target
+      diagnostics.concat(Migration.diagnostics(parsed, target: options.target)) if options.target
       portable = portability_diagnostics(parsed, compiled, options) if options.portable
       diagnostics.concat(portable) if portable
       set = DiagnosticSet.new
@@ -1011,7 +1011,7 @@ module Flexr
               --verify                verify skeleton across all modes (executes SPEC actions)
               --targets LIST          ruby,js: targets to verify with skeleton --verify (js requires Node.js)
               --target js             generate an ECMAScript module (generation only)
-              --target 2.0            report migration requirements (static check only)
+              --target 2.0|3.0        report migration requirements (static check only)
               --portable              list constructs that non-Ruby targets cannot reproduce (check only)
               --dry-run               print the fixed spec without writing (fix only)
               --accept-changes        apply changed or unverified fixes (fix only)

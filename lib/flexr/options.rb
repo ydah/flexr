@@ -33,7 +33,7 @@ module Flexr
       validate_value!(format, %i[human json lrama markdown], :format)
       raise ArgumentError, "unsupported import format: #{import_format.inspect}" unless
         import_format.nil? || import_format == :oedipus_lex
-      raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || %w[2.0 js].include?(target)
+      raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || %w[2.0 3.0 js].include?(target)
       raise ArgumentError, "--target js requires static generation; remove --eval" if target == "js" && eval_mode
       raise ArgumentError, "--target requires static check; remove --eval" if target && eval_mode
       raise ArgumentError, "--portable requires static check; remove --eval" if portable && eval_mode
