@@ -5,6 +5,7 @@ These records keep the evidence behind implementation choices, performance measu
 - [Measured performance floor for the pure-Ruby backend](20260810_measured_performance_floor.md)
 - [Verify and regenerate the vendored Unicode snapshot](20260810_vendored_unicode_verification.md)
 - [Contextual lexer runtime implementation](20261122_contextual_lexer_runtime.md)
+- [Parse escaped punctuation and regexp intervals](20261205_parse_escaped_punctuation_and_intervals.md)
 - [DFA construction for absence groups](20261122_dfa_absence_groups.md)
 - [Generation for keyword tables, channels, and priority](20261122_generated_rule_annotations.md)
 - [oedipus_lex import validation](20261122_oedipus_lex_import_validation.md)

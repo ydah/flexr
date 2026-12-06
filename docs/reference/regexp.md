@@ -10,7 +10,7 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
 | Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot |
 | `*`, `+`, `?` | Supported | Greedy forms only |
-| `{n}`, `{n,m}`, `{n,}` | Supported | Explicit bounds may not exceed 1000 |
+| `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
 | `$`, `\z`, `\Z` | Supported | See [end anchors](#end-anchors) |
 | `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them |
@@ -37,8 +37,8 @@ Malformed syntax produces `FLEXR-E001`. Unsupported constructs produce
 `FLEXR-E014`; the diagnostic help normally names the supported replacement.
 Several `FLEXR-E014` diagnostics include concrete
 [rule rewrite examples](diagnostics.md#regexp-rewrite-help).
-Unknown alphabetic escapes are rejected rather than silently treated as
-literals; escaped regexp punctuation remains supported.
+Unknown alphabetic escapes produce a diagnostic. A backslash before ASCII
+punctuation matches that punctuation.
 Empty matches are rejected with `FLEXR-E005` unless `option :allow_empty_match`
 is explicitly enabled, in which case flexr advances to guarantee progress.
 
@@ -47,6 +47,7 @@ is explicitly enabled, in which case flexr advances to guarantee progress.
 Repetition remains a symbolic AST node until NFA construction, avoiding large
 intermediate trees. In `{n,m}`, `m` must be at least `n`; explicit bounds may
 not exceed 1000. `{n,}` uses an unbounded loop after the required copies.
+`{,m}` is equivalent to `{0,m}`. Braces outside a valid interval match literally.
 
 ## Octal byte escapes
 
