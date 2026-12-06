@@ -9,6 +9,8 @@ require_relative "skeleton/verification"
 
 module Flexr
   module Certificate
+    SCHEMA_VERSION = 3
+
     # Generator settings that certify can reproduce, in canonical argument order.
     SETTINGS = %i[
       backend token_kind accel table_compression table_format max_dfa_states warn_level standalone target_ruby target
@@ -39,16 +41,17 @@ module Flexr
         raise ArgumentError, "--verify takes only a certificate" if
           args.any? || artifact || baseline || output || generation || selectors.any?
         recorded = JSON.parse(File.binread(verify))
-        raise CompileError, "unsupported certificate format" unless recorded.is_a?(Hash) && [1, 2, 3].include?(recorded["schema"])
-        selectors = recorded["schema"] == 3 ? recorded.fetch("certify_arguments") : []
-        verify_selectors!(selectors) if recorded["schema"] == 3
+        raise CompileError, "unsupported certificate format; regenerate with flexr certify SPEC --artifact FILE" unless
+          recorded.is_a?(Hash) && SCHEMA_VERSION.eql?(recorded["schema"])
+        selectors = recorded.fetch("certify_arguments")
+        verify_selectors!(selectors)
         spec = project_path(recorded.fetch("spec"))
         artifact = project_path(recorded.fetch("artifact"))
         raise CompileError, "specification digest differs" unless spec_digest(spec) == recorded.fetch("spec_digest")
         raise CompileError, "artifact digest differs" unless Digest::SHA256.file(artifact).hexdigest == recorded.fetch("artifact_digest")
-        arguments = recorded["schema"] == 1 ? [] : recorded.fetch("generator_arguments")
+        arguments = recorded.fetch("generator_arguments")
         raise CompileError, "generator arguments must be strings" unless arguments.is_a?(Array) && arguments.all?(String)
-        verify_inputs!(recorded.fetch("generator_inputs")) unless recorded["schema"] == 1
+        verify_inputs!(recorded.fetch("generator_inputs"))
         raise CompileError, "generator arguments are not in canonical form" unless canonical_arguments(arguments) == arguments
         result = build(spec, artifact, recorded.dig("baseline", "commit"), arguments, selectors)
         raise CompileError, "certificate does not match the current inputs and verification results" unless
@@ -153,7 +156,7 @@ module Flexr
       unsupported = selectors - SELECTORS
       raise CompileError, "unsupported certify argument: #{unsupported.first}" if unsupported.any?
       raise CompileError, "certify arguments are not in canonical form" unless
-        selectors.any? && SELECTORS & selectors == selectors
+        SELECTORS & selectors == selectors
     end
 
     def verify_inputs!(inputs)
@@ -216,25 +219,18 @@ module Flexr
                             "flexr-native used the Ruby scanner for every skeleton input"
       end
 
-      schema = if native then 3
-               elsif settings.empty? then 1
-               else 2
-               end
-      result = { schema: schema, spec: spec, artifact: artifact }
-      result[:certify_arguments] = selectors if native
-      if native || settings.any?
-        result[:generator_arguments] = arguments
-        result[:generator_inputs] = input_paths(options).map { |path| { path: path, sha256: Digest::SHA256.file(path).hexdigest } }
-      end
-      result.merge!(
+      result = {
+        schema: SCHEMA_VERSION, spec: spec, artifact: artifact, certify_arguments: selectors,
+        generator_arguments: arguments,
+        generator_inputs: input_paths(options).map { |path| { path: path, sha256: Digest::SHA256.file(path).hexdigest } },
         spec_digest: spec_digest(spec),
         artifact_digest: Digest::SHA256.hexdigest(bytes),
         payload_digest: bytes[%r{^(?:#|//) spec-digest: sha256:([0-9a-f]{64})$}, 1],
         flexr_version: VERSION, unicode_version: Unicode::VERSION,
         capabilities: Capabilities.derive(parsed, compiled, backend: backend, parser_contexts: !contexts.nil?).names.to_a,
         coverage: report.fetch(:coverage), parity: parity
-      )
-      if parsed.respond_to?(:reject_states) && parsed.reject_states&.any?
+      }
+      if parsed.reject_states&.any?
         result[:unverified_states] = parsed.reject_states.sort.map do |state|
           { state: state, reason: "a rule in this state can call reject!" }
         end

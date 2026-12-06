@@ -39,12 +39,11 @@ RSpec.describe "v3 migration checks" do
       .to raise_error(ArgumentError, /option :experimental was removed in flexr 3\.0/)
   end
 
-  it "keeps the v2 target separate from the v3 target" do
+  it "rejects the retired 2.0 migration target" do
     path = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
-
-    _, output, = check(path, "--target", "2.0", "--format", "json", "--warn", "none")
-
-    expect(JSON.parse(output).map { |item| item.fetch("code") }).to eq(["FLEXR-I002"])
+    status, _, errors = check(path, "--target", "2.0")
+    expect(status).to eq(2)
+    expect(errors).to include('unsupported target: "2.0"')
   end
 
   it "rejects unknown targets and evaluation" do

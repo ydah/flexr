@@ -1,8 +1,7 @@
 # flexr-native
 
-`flexr-native` is an optional scanner for CRuby 3.4 and later. It supports
-Flexr versions from 2.3 up to 4.0, exclusive. Load it explicitly in an
-application with both gems installed.
+`flexr-native` is an optional scanner for Flexr 3.x on CRuby 3.4 and later.
+Load it explicitly in an application with both gems installed.
 
 ```ruby
 require "flexr/native"
@@ -18,8 +17,7 @@ The existing Ruby scanner continues to run actions and track source locations.
 
 Generated lexers use the artifact schema and runtime ABI of the installed
 Flexr version. Flexr loads the matching packed artifact before passing the
-DFA table to the extension. Regenerate Flexr 2 lexers with Flexr 3 when
-upgrading to the new artifact schema.
+DFA table to the extension.
 
 The adapter uses fully compiled, single-state DFAs on stable inputs. Streaming
 input, lazy compilation, parser expectations, runtime guards, and recovery
@@ -56,16 +54,12 @@ string operations. Other actions, invalid input, verbose Ruby warnings, and
 calls on a lexer that has consumed part of the input still use the ordinary
 token loop. The generated artifact can also be loaded without the native gem.
 
-## Test packed artifacts across Flexr versions
+## Test packed artifacts
 
-Build the extension with the `native` workflow's commands from the repository
-root. Then supply a Flexr compiler and runtime checkout for each schema. The test
-generates JSON lexers using the `table` and `direct` backends, verifies that
-both native token APIs run, and compares the complete streams with the Ruby
-scanner. Flexr 2 packs the row table and uses a literal direct table. Flexr 3
-packs both formats and decodes them before handing them to the extension.
+Build the extension with the `native` workflow's commands, then run the parity
+tests from the repository root. They compare the generated `table` and `direct`
+lexers with the Ruby scanner through both native token APIs.
 
 ```sh
-FLEXR_NATIVE_TEST_SCHEMA=2 ruby -I/path/to/flexr-v2/lib -Inative/lib -Itmp/native-build native/test/lexer_test.rb
-FLEXR_NATIVE_TEST_SCHEMA=3 ruby -I/path/to/flexr-v3/lib -Inative/lib -Itmp/native-build native/test/lexer_test.rb
+bundle exec ruby -Ilib -Inative/lib -Itmp/native-build native/test/lexer_test.rb
 ```

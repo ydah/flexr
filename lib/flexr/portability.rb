@@ -72,7 +72,7 @@ module Flexr
       when :input_stack then @parsed.uses_input_stack
       when :delegation then @parsed.uses_delegation
       when :dynamic_delimiters then @parsed.uses_dynamic_delimiters
-      when :reject then @parsed.respond_to?(:uses_reject) && @parsed.uses_reject
+      when :reject then @parsed.uses_reject
       else false
       end
     end
@@ -81,7 +81,7 @@ module Flexr
       compiled_rule = @compiled.rules.fetch(rule.index)
       span = rule.span
       blocker("dynamic token channels cannot be reproduced outside Ruby", span) if rule.dynamic_channel
-      blocker("previous-token filters are not supported by portable targets", span) if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+      blocker("previous-token filters are not supported by portable targets", span) if rule.after_token || rule.not_after_token
       unless @backend == :firstmatch
         analyze_compiled_rule(compiled_rule, span)
         if compiled_rule.trailing

@@ -26,7 +26,7 @@ module Flexr
         return if dfa.rule_ids.any? do |rule_id|
           rule = compiled.rules.fetch(rule_id)
           rule.trailing || rule.capture_patterns || rule.contextual_patterns ||
-            (rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token))
+            rule.after_token || rule.not_after_token
         end
 
         transitions = dfa.direct&.fetch(:nxt) || dfa.transitions.flat_map { |row| row.map { |target| target || -1 } }

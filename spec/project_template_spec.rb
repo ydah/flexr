@@ -33,7 +33,8 @@ RSpec.describe "flexr new" do
         ".gitignore", "Gemfile", "README.md", "Rakefile", "calculator.rb",
         "lexer.flexr.rb", "parser.y", "test_calculator.rb"
       )
-      expect(File.read("my-calc/Gemfile")).to include(%(gem "#{parser}"))
+      gemfile = File.read("my-calc/Gemfile")
+      expect(gemfile).to include(%(gem "#{parser}"), %(gem "flexr", "~> #{Flexr::VERSION.split('.').first}.0"))
     end
   end
 

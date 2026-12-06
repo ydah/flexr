@@ -7,7 +7,7 @@ module Flexr
       rules = compiled.rules
       @identities = rules.map { |rule| rule.emit? ? rule.action[1] : rule.index }.freeze
       ranks = Array.new(rules.length)
-      rules.sort_by { |rule| [-(rule.respond_to?(:priority) ? rule.priority : 0), rule.index] }
+      rules.sort_by { |rule| [-rule.priority, rule.index] }
         .each_with_index { |rule, rank| ranks[rule.index] = rank }
       @ranks = ranks.freeze
       trailing = Array.new(rules.length)

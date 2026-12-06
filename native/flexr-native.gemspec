@@ -12,5 +12,5 @@ spec.metadata['rubygems_mfa_required'] = 'true'
   spec.required_ruby_version = ">= 3.4"
   spec.files = Dir["ext/**/*.{c,rb}", "lib/**/*.rb", "README.md", "LICENSE.txt"]
   spec.extensions = ["ext/flexr_native/extconf.rb"]
-  spec.add_dependency "flexr", ">= 2.3", "< 4"
+  spec.add_dependency "flexr", "~> 3.0"
 end

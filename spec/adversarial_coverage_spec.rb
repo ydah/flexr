@@ -297,7 +297,7 @@ RSpec.describe "adversarial boundary coverage" do
   it "covers generated loaders, DFA dispatch, and diagnostics" do
     klass = Class.new(Flexr::Lexer)
     payload = {
-      rules: [], backend: :table, token_kind: :array, encoding: Encoding::UTF_8,
+      rules: { index: [] }, backend: :table, token_kind: :array, encoding: Encoding::UTF_8,
       declared_tokens: [], options: { accel: :none, unicode: true }, states: [:state],
       inclusive_states: { state: false }, eof_rules: { initial: proc {} }
     }

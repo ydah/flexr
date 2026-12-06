@@ -8,7 +8,7 @@ module Flexr
         whole = {}
         dfa.rule_ids.each do |index|
           rule = rules.fetch(index)
-          next unless rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs
+          next unless rule.tagged_capture_programs
 
           cursors = rule.tagged_capture_programs.each_with_index.map do |program, pattern|
             next unless program

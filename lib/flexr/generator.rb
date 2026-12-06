@@ -313,10 +313,10 @@ module Flexr
     end
 
     def lightweight_actions?(parsed)
-      return false if parsed.config.dig(:options, :reject) || (parsed.respond_to?(:uses_reject) && parsed.uses_reject)
+      return false if reject?(parsed)
 
       parsed.rules.all? do |rule|
-        next false if rule.respond_to?(:after_token) && (rule.after_token || rule.not_after_token)
+        next false if rule.after_token || rule.not_after_token
 
         rule.action_source.nil? || inline_simple_action(rule.action_source)
       end
@@ -366,16 +366,15 @@ module Flexr
         conditions = Array(rule.pattern_conditions).map do |condition|
           [condition.rule_index, condition.pattern_index, condition.bol_only, condition.end_anchor]
         end
-        tagged = tagged_capture_expression(compiled_rule.tagged_capture_programs) if
-          compiled_rule.respond_to?(:tagged_capture_programs)
+        tagged = tagged_capture_expression(compiled_rule.tagged_capture_programs)
         {
           index: rule.index.to_s, patterns: ruby_literal(rule.patterns), pattern_conditions: ruby_literal(conditions),
           trailing: ruby_literal(rule.trailing), trailing_dfa: trailing_dfa_expression(rule, parsed, compiled_rule.trailing_dfa),
           priority: (rule.priority.to_s unless rule.priority.to_i.zero?), action: generated_rule_action(rule),
           states: rule.states.inspect, channel: (ruby_literal(rule.channel) if rule.channel),
           emits: (ruby_literal(rule.emits) if rule.emits),
-          after_token: (ruby_literal(rule.after_token) if rule.respond_to?(:after_token) && rule.after_token),
-          not_after_token: (ruby_literal(rule.not_after_token) if rule.respond_to?(:not_after_token) && rule.not_after_token),
+          after_token: (ruby_literal(rule.after_token) if rule.after_token),
+          not_after_token: (ruby_literal(rule.not_after_token) if rule.not_after_token),
           capture_patterns: (ruby_literal(compiled_rule.capture_patterns) if compiled_rule.capture_patterns),
           tagged_capture_program_data: tagged,
           contextual_patterns: (ruby_literal(compiled_rule.contextual_patterns) if compiled_rule.contextual_patterns),
@@ -587,7 +586,7 @@ module Flexr
       sources << "runtime/token_filters.rb" if token_filters?(parsed)
       sources.push("runtime/reject_limit_error.rb", "runtime/reject.rb") if reject?(parsed)
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
-        compiled.rules.any? { |rule| rule.respond_to?(:tagged_capture_programs) && rule.tagged_capture_programs }
+        compiled.rules.any?(&:tagged_capture_programs)
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)
       sources << "runtime/parser_contexts.rb" if parser_contexts
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)

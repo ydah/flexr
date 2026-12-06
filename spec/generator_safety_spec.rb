@@ -393,9 +393,26 @@ RSpec.describe "generated artifact safety" do
     end
   end
 
+  {
+    "row-oriented rules" => [{ index: 0, patterns: ["y"], action: %i[emit Y], states: [:initial] }],
+    "a non-array column" => { index: [0], patterns: nil },
+    "a truncated column" => { index: [0], patterns: [] }
+  }.each do |description, rules|
+    it "rejects #{description} before replacing the existing lexer" do
+      klass = Class.new(Flexr::Lexer) { rule("x", emit: :X) }
+      payload = {
+        artifact: Flexr::Generated.artifact_metadata, rules: rules,
+        compiled: { machines: {}, states: [:initial], stats: {} }
+      }
+      expect { Flexr::Generated.install_compiled!(klass, payload) }
+        .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E020") }
+      expect(klass.new("x").tokens).to eq([[:X, "x"]])
+    end
+  end
+
   it "rejects generated payloads with missing or incompatible metadata" do
     payload = {
-      rules: [], backend: :table, token_kind: :array, encoding: Encoding::UTF_8,
+      rules: { index: [] }, backend: :table, token_kind: :array, encoding: Encoding::UTF_8,
       declared_tokens: [], options: {}, states: [], inclusive_states: {}, eof_rules: {},
       compiled: { machines: {}, states: [], stats: {}, diagnostics: [] }
     }
