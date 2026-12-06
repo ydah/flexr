@@ -14,13 +14,15 @@ module Flexr
         raise ArgumentError, "unsupported Ruby target #{version.inspect}; choose 2.5 or 3.0" unless TARGETS.include?(version)
 
         @version = version
-        if version == "2.5"
-          require "parser/ruby25"
-          @parser_class = ::Parser::Ruby25
-        else
-          require "parser/ruby30"
-          @parser_class = ::Parser::Ruby30
-        end
+        parser_path = "parser/ruby#{version.delete('.')}"
+        require parser_path
+        @parser_class = version == "2.5" ? ::Parser::Ruby25 : ::Parser::Ruby30
+      rescue LoadError => e
+        raise unless e.path == parser_path
+
+        diagnostic = Diagnostics.error("FLEXR-E037", "--target-ruby #{version} requires the parser gem",
+                                       help: 'Add gem "parser", "~> 3.3" to your Gemfile and run bundle install.')
+        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
       def validate_source!(parsed, backend:)
