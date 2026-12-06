@@ -23,3 +23,31 @@ Choose it only when the lexer must keep Rexical's rule order. It needs no
 `option`. `flexr check` uses `FLEXR-W010` to report potential differences
 from longest match. See
 [`firstmatch`](../explanation/backends.md#firstmatch).
+
+## Backreferences in copied regexps
+
+A string rule that must close with its opening quote uses a backreference.
+Flexr expands a backreference when the referenced group can match only a few
+strings, 16 by default. Save this specification as `quotes.flexr.rb`:
+
+```ruby
+require "flexr"
+
+class Quotes < Flexr::Lexer
+  rule(/[ \t\n]+/, skip: true)
+  rule(/(?<quote>["'])[^"'\n]*\k<quote>/, emit: :STRING)
+end
+```
+
+```sh
+flexr check quotes.flexr.rb
+ruby -e 'require "./quotes.flexr"; p Quotes.new(%q{"it" '"'"'x'"'"'}).tokens'
+```
+
+```text
+[[:STRING, "\"it\""], [:STRING, "'x'"]]
+```
+
+The check prints nothing. A string that opens with `"` and ends with `'` is
+unmatched input. See [Backreferences](../reference/regexp.md#backreferences)
+for the expansion limit and the forms that remain unsupported.

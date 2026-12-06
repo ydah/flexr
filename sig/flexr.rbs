@@ -73,7 +73,7 @@ module Flexr
     def backend: (:table | :direct | :auto | :firstmatch | String) -> void
     def token_kind: (:array | :struct | :yield | String) -> void
     def encoding: (Encoding | String) -> void
-    def option: (*(Symbol | String)) -> void
+    def option: (*(Symbol | String), ?max_backreference_expansion: Integer?) -> void
     def accel: (:auto | :strscan | :regexp | :none | String) -> void
     def recognizer: (?state: Symbol) -> Recognizer
   end

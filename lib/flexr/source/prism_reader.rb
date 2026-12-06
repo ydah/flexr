@@ -260,6 +260,8 @@ module Flexr
             @config[:options][option] = true
             record_capability(OPTION_CAPABILITIES[option], item) if OPTION_CAPABILITIES.key?(option)
           end
+          limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
+          @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
         when :accel
           @config[:options] ||= {}
           @config[:options][:accel] = Configuration.accelerator!(static(positional(node).first))

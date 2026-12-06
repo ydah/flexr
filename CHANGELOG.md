@@ -20,6 +20,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Use `flexr export SPEC --to textmate` or `--to monarch` to write a TextMate grammar or a Monaco Monarch tokenizer as JSON. Each export checks rule selection and match lengths against the specification. It also checks how the editor tokenizes one line at a time. Block comments and delimited strings become begin/end regions or Monarch states. If the editor would highlight differently, export stops with a witness input and the rule location. Monarch export also compares its regexps in Node.js and Onigmo.
 - `flexr export` reports every rule it cannot represent, not only the first.
 - Run `flexr check SPEC --target 3.0` to prepare for flexr 3.0. It reports the artifact regeneration requirement (`FLEXR-I006`) and each removed option (`FLEXR-W026`) without executing the specification. See the [v3 migration guide](docs/migration-v3.md).
+- Regexp rules accept backreferences (`\1`, `\k<1>`, `\k<-1>`, and `\k<name>`) to a capture that matches exactly once, such as `/(a|b)\1/` or `/(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>/`. By default each referenced capture can match at most 16 distinct strings of up to 64 bytes each, and `option max_backreference_expansion: n` sets the count from 1 to 256. All referenced captures together are limited to 256 alternatives. The capture and each reference keep their own case-insensitive flag, and named groups keep their values in `captures`. Other backreferences still report `FLEXR-E014`, with a note that names the limit that was reached.
 
 ### Deprecated
 

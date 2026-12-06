@@ -8,7 +8,7 @@ module Flexr
       LIBRARY = File.expand_path("..", __dir__).freeze
       private_constant :LIBRARY
 
-      def option(*values)
+      def option(*values, **)
         if Warning[:deprecated] && values.any? { |value| value.respond_to?(:to_sym) && value.to_sym == :experimental }
           site = caller_locations.find { |frame| !frame.path.start_with?(LIBRARY, "<internal:") }
           location = "#{site.path}:#{site.lineno}: " if site
