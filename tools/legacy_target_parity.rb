@@ -30,7 +30,7 @@ def prepare(directory, target)
   output = File.join(directory, "ruby_regexp")
   FileUtils.mkdir_p(output)
   specification = File.join(output, "words.flexr")
-  File.write(specification, <<~'FLEXR')
+  File.write(specification, <<~FLEXR)
     %%
     (?<word>[a-z]+)/:  emit(:WORD, captures[:word])
     ":"                skip

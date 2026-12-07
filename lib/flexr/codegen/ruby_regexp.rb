@@ -11,6 +11,7 @@ module Flexr
       def initialize(parsed)
         @parsed = parsed
         @encoding = parsed.config.fetch(:encoding)
+        @regexp_slots = {}
       end
 
       def source
@@ -46,11 +47,14 @@ module Flexr
 
       def runtime
         template = File.read(File.join(__dir__, "ruby_regexp_runtime.rb.template"))
-        template.sub("RUBY_REGEXP_ENCODING", @encoding.name.dump)
-          .sub("RUBY_REGEXP_STATES", @parsed.states.keys.inspect)
-          .sub("RUBY_REGEXP_EOF_STATES", @parsed.eof_action_sources.keys.inspect)
-          .sub("RUBY_REGEXP_SCAN") { "case __flexr_state\n#{indent(state_branches, 6)}      end" }
-          .sub("RUBY_REGEXP_EOF") { eof_method }
+        substitutions = {
+          "RUBY_REGEXP_ENCODING" => @encoding.name.dump,
+          "RUBY_REGEXP_STATES" => @parsed.states.keys.inspect,
+          "RUBY_REGEXP_EOF_STATES" => @parsed.eof_action_sources.keys.inspect,
+          "RUBY_REGEXP_SCAN" => "case __flexr_state\n#{indent(state_branches, 6)}      end",
+          "RUBY_REGEXP_EOF" => eof_method
+        }
+        template.gsub(/RUBY_REGEXP_[A-Z_]+/) { |placeholder| substitutions.fetch(placeholder) }
       end
 
       def eof_method
@@ -64,9 +68,7 @@ module Flexr
 
       def state_branches
         branches = @parsed.rules.to_h do |rule|
-          if rule.channel || rule.priority != 0 || rule.emits || rule.after_token || rule.not_after_token
-            unsupported!("does not support channels, priority, emits or token filters", rule.span)
-          end
+          unsupported!("does not support channels, priority, emits or token filters", rule.span) if rule.channel || rule.priority != 0 || rule.emits || rule.after_token || rule.not_after_token
           rows = rule.patterns.map do |pattern|
             regexp = regexp_pattern(pattern)
             condition, action = scan_branch(rule, regexp)
@@ -150,7 +152,7 @@ module Flexr
             [bits | child_bits, can_be_empty || nullable]
           end
         when Regexp::AST::Repeat
-          return [0, true] if node.maximum == 0
+          return [0, true] if node.maximum&.zero?
 
           bits, nullable = first_bytes(node.child)
           [bits, nullable || node.minimum.zero?]
@@ -181,10 +183,10 @@ module Flexr
         end
         names = regexp.names
         unless names.empty?
-          action = +"@__flexr_capture_names = #{names.inspect}\nbegin\n" << indent(action, 2)
+          action = "@__flexr_capture_names = #{names.inspect}\nbegin\n" << indent(action, 2)
           action << "ensure\n  @__flexr_capture_names = @__flexr_captures = nil\nend\n"
         end
-        condition = "(@__flexr_size = __flexr_scanner.skip(#{matcher.inspect}))"
+        condition = "(@__flexr_size = __flexr_scanner.skip(#{regexp_expression(matcher)}))"
         [condition, "@__flexr_position = @__flexr_start + @__flexr_size\n#{action}true\n"]
       end
 
@@ -192,21 +194,29 @@ module Flexr
         context = regexp_pattern(rule.trailing)
         validate_encoding!(context, rule)
         probe = "(?:)|#{context}".force_encoding(@encoding)
-        unless ::Regexp.new(probe, context.options).match("").size == 1
-          unsupported!("trailing context cannot capture", rule.span)
-        end
+        unsupported!("trailing context cannot capture", rule.span) unless ::Regexp.new(probe, context.options).match("").size == 1
 
         source = "#{regexp}(?=#{context})".force_encoding(@encoding)
         encoding_flags = ::Regexp::FIXEDENCODING | ::Regexp::NOENCODING
         ::Regexp.new(source, (regexp.options | context.options) & encoding_flags)
-      rescue RegexpError => error
-        unsupported!(error.message, rule.span)
+      rescue RegexpError => e
+        unsupported!(e.message, rule.span)
       end
 
       def validate_encoding!(regexp, rule)
         return unless regexp.fixed_encoding? && regexp.encoding != @encoding
 
         unsupported!("requires a pattern compatible with #{@encoding}", rule.span)
+      end
+
+      def regexp_expression(regexp)
+        literal = regexp.inspect
+        return literal unless literal.match?(/[\r\n]|#[{@$]/)
+
+        slot = @regexp_slots[regexp] ||= @regexp_slots.size
+        source = regexp.source
+        encoded = "#{source.dump}.dup.force_encoding(#{source.encoding.name.dump})"
+        "(@__flexr_regexp_#{slot} ||= ::Regexp.new(#{encoded}, #{regexp.options}))"
       end
 
       def regexp_pattern(pattern)
@@ -218,9 +228,7 @@ module Flexr
       def action_body(action, location = nil)
         block = ::Prism.parse(action).value.statements.body.first.block
         body = block.body&.slice || "nil"
-        if body.include?("\n") || block.breadth_first_search { |node| node.respond_to?(:opening_loc) && node.opening_loc&.slice&.start_with?("<<") }
-          unsupported!("requires a single-line Ruby action; move multiline Ruby into a helper", location)
-        end
+        unsupported!("requires a single-line Ruby action; move multiline Ruby into a helper", location) if body.include?("\n") || block.breadth_first_search { |node| node.respond_to?(:opening_loc) && node.opening_loc&.slice&.start_with?("<<") }
 
         invalid = block.parameters || block.breadth_first_search do |node|
           CONTROL_FLOW.include?(node.type) || (node.respond_to?(:name) && node.name.to_s.match?(/\A@?__flexr_/))

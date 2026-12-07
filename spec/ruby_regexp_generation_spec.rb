@@ -8,7 +8,7 @@ RSpec.describe "standalone Ruby regexp generation" do
     Dir.mktmpdir do |directory|
       spec = File.join(directory, "ordered.flexr")
       artifact = File.join(directory, "ordered.rb")
-      File.write(spec, <<~'FLEXR')
+      File.write(spec, <<~FLEXR)
         %x INNER
 
         %%
@@ -32,7 +32,7 @@ RSpec.describe "standalone Ruby regexp generation" do
       expect(status.success?).to be(true), "#{output}\n#{stderr}"
 
       environment = { "RUBYOPT" => nil, "RUBYLIB" => nil }
-      stdout, stderr, status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-r", artifact, "-e", <<~'SCRIPT')
+      stdout, stderr, status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-r", artifact, "-e", <<~SCRIPT)
         lexer = OrderedLexer.new("abh:>word!a>")
         p lexer.tokens
         p lexer.next_token
@@ -48,32 +48,35 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
     Dir.mktmpdir do |directory|
       spec = File.join(directory, "ordered.flexr")
       File.write(spec, source)
-      yield described_class.new(spec, options: {standalone: true, ruby_regexp: true, **options}).generate
+      described_class.new(spec, options: {standalone: true, ruby_regexp: true, **options}).generate
     end
   end
 
+  def run(artifact, script)
+    Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", "#{artifact}\n#{script}")
+  end
+
   it "loads rules without EOF actions and diagnoses an unmatched byte" do
-    generate(<<~'FLEXR') do |artifact|
+    artifact = generate(<<~FLEXR)
       %%
       "." emit(:DOT, text)
       %%
       class PlainLexer < Flexr::Lexer
       end
     FLEXR
-      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", artifact + <<~'SCRIPT')
-        lexer = PlainLexer.new(".", filename: "plain")
-        p lexer.tokens
-        p lexer.text
-        PlainLexer.new("x", filename: "plain").next_token
-      SCRIPT
-      expect(stdout.lines).to eq(["[[:DOT, \".\"]]\n", "\".\"\n"])
-      expect(status.success?).to be(false)
-      expect(stderr).to include("plain:byte 0: no lexer rule matched")
-    end
+    stdout, stderr, status = run(artifact, <<~SCRIPT)
+      lexer = PlainLexer.new(".", filename: "plain")
+      p lexer.tokens
+      p lexer.text
+      PlainLexer.new("x", filename: "plain").next_token
+    SCRIPT
+    expect(stdout.lines).to eq(["[[:DOT, \".\"]]\n", "\".\"\n"])
+    expect(status.success?).to be(false)
+    expect(stderr).to include("plain:byte 0: no lexer rule matched")
   end
 
   it "raises on repeated zero-byte state transitions" do
-    generate(<<~'FLEXR') do |artifact|
+    artifact = generate(<<~FLEXR)
       %x INNER
       %%
       "x"          less(0); begin_state(:INNER)
@@ -82,29 +85,29 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
       class CyclingLexer < Flexr::Lexer
       end
     FLEXR
-      _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", artifact + <<~'SCRIPT')
-        require "timeout"
-        Timeout.timeout(1) { CyclingLexer.new("x").next_token }
-      SCRIPT
-      expect(status.success?).to be(false)
-      expect(stderr).to include("lexer did not advance at byte 0")
-    end
+    _stdout, stderr, status = run(artifact, <<~SCRIPT)
+      require "timeout"
+      Timeout.timeout(1) { CyclingLexer.new("x").next_token }
+    SCRIPT
+    expect(status.success?).to be(false)
+    expect(stderr).to include("lexer did not advance at byte 0")
   end
 
   it "rejects captures in slash context and unsupported declarations" do
-    spec = <<~'FLEXR'
+    spec = <<~FLEXR
       %%
       "x"/(?<trailer>y) emit(:X, text)
       %%
       class ContextLexer < Flexr::Lexer
       end
     FLEXR
-    expect { generate(spec) {} }.to raise_error(Flexr::CompileError, /trailing context cannot capture/)
+    expect { generate(spec) }.to raise_error(Flexr::CompileError, /trailing context cannot capture/)
     unsupported = spec.sub('"x"/(?<trailer>y)', '"x"').sub("class ContextLexer < Flexr::Lexer\n", "class ContextLexer < Flexr::Lexer\n  backend :table\n")
-    expect { generate(unsupported) {} }.to raise_error(Flexr::CompileError, /does not support backend/)
+    expect { generate(unsupported) }.to raise_error(Flexr::CompileError, /does not support backend/)
   end
+
   it "preserves order across scoped case-insensitive, byte, and catch-all rules" do
-    generate(<<~'FLEXR') do |artifact|
+    artifact = generate(<<~FLEXR)
       %%
       (?i:a)       emit(:FOLD)
       "A"          emit(:OTHER)
@@ -114,12 +117,11 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
         encoding Encoding::BINARY
       end
     FLEXR
-      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", artifact + <<~'SCRIPT')
-        p BinaryLexer.new("A\xff".b).tokens
-      SCRIPT
-      expect(status.success?).to be(true), stderr
-      expect(stdout).to eq("[[:FOLD, \"A\"], [:FALLBACK, \"\\xFF\"]]\n")
-    end
+    stdout, stderr, status = run(artifact, <<~'SCRIPT')
+      p BinaryLexer.new("A\xff".b).tokens
+    SCRIPT
+    expect(status.success?).to be(true), stderr
+    expect(stdout).to eq("[[:FOLD, \"A\"], [:FALLBACK, \"\\xFF\"]]\n")
   end
 
   it "preserves binary trailing context and rejects patterns fixed to a different encoding" do
@@ -132,19 +134,18 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
         rule(/\xff/n) { emit(:RAW) }
       end
     FLEXR
-    generate(spec) do |artifact|
-      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", artifact + <<~'SCRIPT')
-        p TrailingLexer.new("b\xff".b).tokens
-      SCRIPT
-      expect(status.success?).to be(true), stderr
-      expect(stdout).to eq("[[:TRAIL, \"b\"], [:RAW, \"\\xFF\"]]\n")
-    end
+    artifact = generate(spec)
+    stdout, stderr, status = run(artifact, <<~'SCRIPT')
+      p TrailingLexer.new("b\xff".b).tokens
+    SCRIPT
+    expect(status.success?).to be(true), stderr
+    expect(stdout).to eq("[[:TRAIL, \"b\"], [:RAW, \"\\xFF\"]]\n")
     incompatible = spec.sub("rule(/\\xff/n)", "rule(/(?i:\\u{017f})/)")
-    expect { generate(incompatible) {} }.to raise_error(Flexr::CompileError, /requires a pattern compatible with ASCII-8BIT/)
+    expect { generate(incompatible) }.to raise_error(Flexr::CompileError, /requires a pattern compatible with ASCII-8BIT/)
   end
 
   it "scopes local variables to their own action" do
-    generate(<<~'FLEXR') do |artifact|
+    artifact = generate(<<~FLEXR)
       %%
       "x" word = text.upcase; emit(:WORD, word)
       "y" emit(:HELPER, word)
@@ -155,16 +156,15 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
         end
       end
     FLEXR
-      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-e", artifact + <<~'SCRIPT')
-        p LocalLexer.new("xy").tokens
-      SCRIPT
-      expect(status.success?).to be(true), stderr
-      expect(stdout).to eq("[[:WORD, \"X\"], [:HELPER, :helper]]\n")
-    end
+    stdout, stderr, status = run(artifact, <<~SCRIPT)
+      p LocalLexer.new("xy").tokens
+    SCRIPT
+    expect(status.success?).to be(true), stderr
+    expect(stdout).to eq("[[:WORD, \"X\"], [:HELPER, :helper]]\n")
   end
 
   it "reports source locations for multiline action content" do
-    spec = <<~'FLEXR'
+    spec = <<~FLEXR
       %%
       %%
       class MultilineLexer < Flexr::Lexer
@@ -173,9 +173,26 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
         WORD
       end
     FLEXR
-    expect { generate(spec) {} }.to raise_error(Flexr::CompileError, /single-line Ruby action/) do |error|
+    expect { generate(spec) }.to raise_error(Flexr::CompileError, /single-line Ruby action/) do |error|
       expect(error.diagnostic.location).not_to be_nil
     end
   end
 
+  it "keeps literal interpolation markers and physical newlines in generated regexps" do
+    artifact = generate(<<~'FLEXR')
+      %%
+      a#{1+1} emit(:INTERPOLATION, text)
+      "a2" emit(:LITERAL, "RUBY_REGEXP_EOF")
+      %%
+      class LiteralRegexpLexer < Flexr::Lexer
+        rule(/a
+      b/) { emit(:NEWLINE, text) }
+      end
+    FLEXR
+    stdout, stderr, status = run(artifact, <<~'SCRIPT')
+      p LiteralRegexpLexer.new('a#{11}a2' + "a\nb").tokens
+    SCRIPT
+    expect(status.success?).to be(true), stderr
+    expect(stdout.chomp).to eq([[:INTERPOLATION, "a\#{11}"], [:LITERAL, "RUBY_REGEXP_EOF"], [:NEWLINE, "a\nb"]].inspect)
+  end
 end
