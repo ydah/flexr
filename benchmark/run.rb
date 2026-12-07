@@ -243,7 +243,7 @@ module Flexr
       end
 
       def load_runtime(source_path)
-        return load_rule_file(Source.ruby_source(source_path), source_path) if File.extname(source_path) == ".flexr"
+        return load_rule_file(Source.ruby_source(source_path), source_path) if Source.rule_file?(source_path)
 
         before = lexer_classes
         load source_path
@@ -253,7 +253,7 @@ module Flexr
 
       def load_generated(source_path)
         generated = Flexr::Generator.new(source_path).generate
-        return load_rule_file(generated, source_path) if File.extname(source_path) == ".flexr"
+        return load_rule_file(generated, source_path) if Source.rule_file?(source_path)
 
         remove_constant(@runtime_class.name) if @runtime_class
         before = lexer_classes

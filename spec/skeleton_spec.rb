@@ -50,7 +50,7 @@ RSpec.describe "flexr skeleton" do
 
   it "verifies a rule file with a require relative to the specification" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr")
+      path = File.join(directory, "lexer.l")
       File.write(File.join(directory, "tokens.rb"), "WORD = :WORD")
       File.write(path, <<~RULES)
         %%
