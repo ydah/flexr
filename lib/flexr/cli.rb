@@ -124,6 +124,10 @@ module Flexr
           options.set(:profile, Array(options.profile) << required_argument!(args, argument))
         when "--standalone"
           options.set(:standalone, true)
+        when "--ruby-regexp"
+          raise ArgumentError, "--ruby-regexp is only valid for generation" unless command == :generate
+
+          options.set(:ruby_regexp, true)
         when "--isolate-runtime"
           raise ArgumentError, "--isolate-runtime is only valid for generation" unless command == :generate
 
@@ -1013,6 +1017,7 @@ module Flexr
               --accel MODE            auto | strscan | regexp | none
               --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
               --standalone
+              --ruby-regexp           Generate a standalone first-match StringScanner lexer
               --isolate-runtime       Give a standalone lexer its own runtime namespace
               --recognizer            Generate a standalone byte recognizer
               --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5

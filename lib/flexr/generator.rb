@@ -65,6 +65,7 @@ module Flexr
 
     def generate
       @rule_file = nil
+      validate_ruby_regexp_options! if @options[:ruby_regexp]
       raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
       validate_recognizer_options! if @options[:recognizer]
       return generate_javascript if @options[:target].to_s == "js"
@@ -88,7 +89,12 @@ module Flexr
       else
         parsed = Source::PrismReader.new(source, path: @path).read(recognizer: @options[:recognizer])
         validate_legacy_source!(parsed) if @legacy_ruby
-        generate_static(parsed)
+        if @options[:ruby_regexp]
+          require_relative "codegen/ruby_regexp"
+          Codegen::RubyRegexp.new(parsed).source
+        else
+          generate_static(parsed)
+        end
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
@@ -147,6 +153,20 @@ module Flexr
       result = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed)).source
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
       result
+    end
+
+    def validate_ruby_regexp_options!
+      raise ArgumentError, "--ruby-regexp requires a .flexr file and --standalone" unless
+        File.extname(@path) == ".flexr" && @options[:standalone]
+      raise ArgumentError, "--ruby-regexp requires static generation; remove --eval" if @eval_mode
+
+      compatible = %i[ruby_regexp standalone isolate_runtime target_ruby color]
+      compatible << :warn_as_error unless @options[:warn_as_error]
+      incompatible = @options.keys - compatible
+      return if incompatible.empty?
+
+      flag = incompatible.first == :warn_level ? "warn" : incompatible.first.to_s.tr("_", "-")
+      raise ArgumentError, "--ruby-regexp cannot be combined with --#{flag}"
     end
 
     def validate_recognizer_options!
