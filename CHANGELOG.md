@@ -5,6 +5,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- Generated Ruby lexers now open with the Flexr version and the source file to edit. Generation metadata appears at the end of the Ruby code.
 - `flexr certify` writes and verifies schema 3 certificates. To replace a schema 1 or 2 certificate, regenerate the lexer and rerun the original certification command.
 - The optional `flexr-native` gem now requires Flexr 3.x.
 - `flexr new` creates Racc and Lrama projects with a Flexr 3.x dependency.

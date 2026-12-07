@@ -12,7 +12,8 @@ module Flexr
       SpecSource = Struct.new(
         :source, :path, :class_name, :declarations, :rules, :config, :rule_file, :dsl_spans, :first_dsl_offset, :constants,
       :states, :flexr_require_spans, :dsl_edits, :uses_patterns, :uses_rule_sets, :uses_input_stack, :uses_delegation,
-      :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span, keyword_init: true
+      :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span,
+      :data_bytesize, keyword_init: true
     )
 
     class PrismReader
@@ -101,7 +102,7 @@ module Flexr
         end
         reject_states = reject_states(rejects_outside_rules) if uses_reject || @config.dig(:options, :reject)
         SpecSource.new(source: @source, path: @path, class_name: class_name, declarations: declarations, rules: @rules,
-                       config: @config, dsl_spans: @spans.uniq(&:first),
+                       config: @config, dsl_spans: @spans.uniq(&:first), data_bytesize: prism.data_loc&.length || 0,
                        first_dsl_offset: first_dsl_offset, constants: @constants, states: @states,
                        flexr_require_spans: require_spans, dsl_edits: @edits, uses_patterns: uses_patterns,
                        uses_rule_sets: uses_rule_sets,

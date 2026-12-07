@@ -198,7 +198,7 @@ assume the action leaves the scan position and lexer state unchanged. Use
 training data that this projection can scan. The generated lexer executes its
 actions normally.
 
-The generated header records a digest of the corpus bytes, aggregate counts,
+The comments at the end of the generated Ruby code record a digest of the corpus bytes, aggregate counts,
 and chosen strategies. Use the same specification, options, and corpus contents
 to reproduce the profile.
 
@@ -376,7 +376,7 @@ change or inconclusive state is recorded with its comparison result.
 
 Certification requires a reproducible static Ruby artifact. Without
 generator options, it uses the specification's settings, or their standalone
-equivalent when the artifact header says `standalone: true`.
+equivalent when the artifact metadata says `standalone: true`.
 Verification checks the recorded digests, regenerates the artifact, and
 repeats the comparisons. Both commands execute the specification's Ruby
 actions on skeleton inputs. Review input code and verify any external

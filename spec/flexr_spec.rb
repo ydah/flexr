@@ -491,7 +491,7 @@ RSpec.describe Flexr do
     source = File.binread(path).gsub(/\r\n?/, "\n")
     File.binwrite(crlf_path, source.gsub("\n", "\r\n"))
 
-    normalize_source_path = ->(source) { source.sub(/^# source: .*\n/, "# source: <path>\n") }
+    normalize_source_path = ->(source) { source.sub(/^# from lexer specification .*$/, "# from lexer specification <path>.") }
     expect(normalize_source_path.call(Flexr::Generator.new(crlf_path).generate))
       .to eq(normalize_source_path.call(Flexr::Generator.new(path).generate))
   ensure

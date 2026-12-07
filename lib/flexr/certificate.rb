@@ -182,6 +182,17 @@ module Flexr
       end
     end
 
+    def artifact_metadata(bytes, target)
+      return bytes[%r{\A(?://[^\n]*\n)+}].to_s if target == "js"
+
+      if bytes.include?("\n__END__")
+        require "prism"
+        data = Prism.parse(bytes).data_loc
+        bytes = bytes.byteslice(0, data.start_offset) if data
+      end
+      bytes.rpartition("\n\n").last
+    end
+
     def build(spec, artifact, baseline, arguments = [], selectors = [])
       options = generator_options(arguments)
       settings = options.overrides
@@ -189,7 +200,8 @@ module Flexr
       spec = project_path(spec)
       artifact = project_path(artifact)
       bytes = File.binread(artifact)
-      standalone = bytes[/^# standalone: (true|false)$/, 1] == "true"
+      metadata = artifact_metadata(bytes, settings[:target])
+      standalone = metadata.include?("\n# standalone: true\n")
       generation = standalone ? { standalone: true }.merge(settings) : settings
       # A standalone artifact carries its own runtime, which flexr-native does not extend.
       raise ArgumentError, "certify --native requires an artifact that loads the flexr gem; remove --standalone" if
@@ -225,7 +237,7 @@ module Flexr
         generator_inputs: input_paths(options).map { |path| { path: path, sha256: Digest::SHA256.file(path).hexdigest } },
         spec_digest: spec_digest(spec),
         artifact_digest: Digest::SHA256.hexdigest(bytes),
-        payload_digest: bytes[%r{^(?:#|//) spec-digest: sha256:([0-9a-f]{64})$}, 1],
+        payload_digest: metadata[%r{^(?:#|//) spec-digest: sha256:([0-9a-f]{64})$}, 1],
         flexr_version: VERSION, unicode_version: Unicode::VERSION,
         capabilities: Capabilities.derive(parsed, compiled, backend: backend, parser_contexts: !contexts.nil?).names.to_a,
         coverage: report.fetch(:coverage), parity: parity

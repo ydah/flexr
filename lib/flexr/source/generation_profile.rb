@@ -52,7 +52,7 @@ module Flexr
         select_strategies(parsed.config.fetch(:encoding), options) if optimize
       end
 
-      def header_lines
+      def metadata_lines
         states = @states.sort.to_h.transform_values do |visits|
           visits.sort.to_h.transform_values { |stats| stats.to_h.except(:first_bytes) }
         end

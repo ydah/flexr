@@ -17,7 +17,7 @@ leftmost-longest behavior.
 
 The stable selection policy. At compile time it compares estimated dense bytes,
 packed bytes, and lookup cost for each lexical-state machine. The effective
-backend is recorded in generated headers.
+backend is recorded in the generated metadata.
 
 ## `firstmatch`
 
