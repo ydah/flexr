@@ -50,7 +50,7 @@ module Flexr
 
     def load_lexer(path)
       before = ObjectSpace.each_object(Class).select { |klass| klass < Lexer }
-      if File.extname(path) == ".flexr"
+      if Source.rule_file?(path)
         Module.new.module_eval(Source.ruby_source(path), File.expand_path(path), 1)
       else
         load File.expand_path(path)

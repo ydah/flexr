@@ -489,7 +489,7 @@ module Flexr
     def fix(spec, options, out, err, input:, accept_changes:)
       require_relative "source/fixes"
       path = File.realpath(spec)
-      raise ArgumentError, "fix supports Ruby DSL files only" if [spec, path].any? { |file| File.extname(file) == ".flexr" }
+      raise ArgumentError, "fix supports Ruby DSL files only" if [spec, path].any? { |file| Source.rule_file?(file) }
 
       parsed = read_spec(path)
       compiled = compile(parsed, overrides: { warn_level: :all })
@@ -965,7 +965,7 @@ module Flexr
       return if max_bytes && source.bytesize > max_bytes
 
       source.force_encoding(Encoding::UTF_8)
-      normalize && File.extname(path) != ".flexr" ? source.gsub(/\r\n?/, "\n") : source
+      normalize && !Source.rule_file?(path) ? source.gsub(/\r\n?/, "\n") : source
     rescue SystemCallError, IOError
       nil
     end

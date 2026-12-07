@@ -156,8 +156,8 @@ module Flexr
     end
 
     def validate_ruby_regexp_options!
-      raise ArgumentError, "--ruby-regexp requires a .flexr file and --standalone" unless
-        File.extname(@path) == ".flexr" && @options[:standalone]
+      raise ArgumentError, "--ruby-regexp requires a rule file (.l, .lex, or .flexr) and --standalone" unless
+        Source.rule_file?(@path) && @options[:standalone]
       raise ArgumentError, "--ruby-regexp requires static generation; remove --eval" if @eval_mode
 
       compatible = %i[ruby_regexp standalone isolate_runtime target_ruby color]

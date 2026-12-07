@@ -6,7 +6,7 @@ require "tmpdir"
 RSpec.describe "standalone Ruby regexp generation" do
   it "scans in source order with Ruby lookahead, named captures, state transitions and EOF actions" do
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "ordered.flexr")
+      spec = File.join(directory, "ordered.lex")
       artifact = File.join(directory, "ordered.rb")
       File.write(spec, <<~FLEXR)
         %x INNER

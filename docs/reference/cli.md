@@ -14,16 +14,18 @@ flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
 ```
 
 Without a command, `flexr SPEC` generates Ruby. Pass a `.flexr.rb` Ruby
-DSL file or a `.flexr` rule file. To migrate a flex `.l` or Rexical `.rex`
-file, use `import`. Use `--from oedipus_lex` for the Oedipus Lex dialect.
+DSL file or a rule file ending in `.l`, `.lex`, or `.flexr`.
+Use `flexr generate scanner.l` for Flexr rules with Ruby actions. To migrate
+a flex scanner with C actions, use `flexr import scanner.l`. The importer
+also accepts Rexical `.rex` files and `--from oedipus_lex` for Oedipus Lex.
 
 ### Lex-style rule files
 
-In a `.flexr` file, put named patterns and exclusive state declarations
+In a rule file, put named patterns and exclusive state declarations
 before the first `%%`, a pattern and a one-line Ruby action on each rule
 line, and the lexer class and its helper methods after the second `%%`.
-For example, save this as `labels.flexr` and run
-`flexr generate labels.flexr -o labels.rb`.
+For example, save this as `labels.l` and run
+`flexr generate labels.l -o labels.rb`.
 
 ```text
 WORD   [a-zA-Z_][a-zA-Z0-9_]*
@@ -97,7 +99,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
 | `--profile GLOB` | Paths to representative input files. Repeat to include multiple globs. | Static DFA generation |
 | `--standalone` | Flag | Generation |
-| `--ruby-regexp` | Match Ruby regular expressions in source order with StringScanner | Standalone `.flexr` generation |
+| `--ruby-regexp` | Match Ruby regular expressions in source order with StringScanner | Standalone generation from a rule file |
 | `--isolate-runtime` | Embed the runtime in the lexer’s namespace | Static standalone generation |
 | `--recognizer` | Generate a standalone byte recognizer | Static generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
@@ -538,7 +540,7 @@ the ordinary standalone mode for those features.
 ## Generate a lexer that matches rules in source order
 
 ```sh
-flexr generate words.flexr --standalone --ruby-regexp -o words.rb
+flexr generate words.l --standalone --ruby-regexp -o words.rb
 ```
 
 This scanner tries the rules for the current state in file order. The first

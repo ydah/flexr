@@ -21,9 +21,13 @@ module Flexr
       NOTICE
     end
 
+    def self.rule_file?(path)
+      %w[.l .lex .flexr].include?(File.extname(path))
+    end
+
     def self.ruby_source(path, source = nil)
       source ||= File.binread(path).force_encoding(Encoding::UTF_8)
-      return source unless File.extname(path) == ".flexr"
+      return source unless rule_file?(path)
 
       require_relative "source/rule_file"
       file = RuleFile.new(source, path: path)

@@ -63,7 +63,7 @@ RSpec.describe "source diagnostic locations" do
   end
 
   it "locates rule-file diagnostics in the authored bytes, including CRLF" do
-    @path = @path.delete_suffix(".rb")
+    @path = File.join(File.dirname(@path), "lexer.l")
     row = '"x"    emit :SECOND'
     @source = ["# é", "%%", '"x"    emit :FIRST', row, "%%", "class SourceLocationFixture < Flexr::Lexer", "end"].join("\r\n")
     File.binwrite(@path, @source)
