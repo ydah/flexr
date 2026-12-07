@@ -26,6 +26,23 @@ def prepare(directory, target)
     Flexr::Generator.new(specification, output: File.join(output, "lexer.rb"),
                         options: { standalone: true, target_ruby: target }).generate
   end
+
+  output = File.join(directory, "ruby_regexp")
+  FileUtils.mkdir_p(output)
+  specification = File.join(output, "words.flexr")
+  File.write(specification, <<~'FLEXR')
+    %%
+    (?<word>[a-z]+)/:  emit(:WORD, captures[:word])
+    ":"                skip
+    %%
+    class OrderedWords < Flexr::Lexer
+    end
+  FLEXR
+  File.write(File.join(output, "input"), "ruby:")
+  File.write(File.join(output, "expected.json"), JSON.generate([[:WORD, "ruby"]]))
+  File.write(File.join(output, "class_name"), "OrderedWords")
+  Flexr::Generator.new(specification, output: File.join(output, "lexer.rb"),
+                       options: { standalone: true, ruby_regexp: true, target_ruby: target }).generate
 end
 
 def verify(directory)

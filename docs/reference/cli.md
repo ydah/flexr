@@ -97,6 +97,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--accel MODE` | `auto`, `strscan`, `regexp`, `none` | Runtime optimization |
 | `--profile GLOB` | Paths to representative input files. Repeat to include multiple globs. | Static DFA generation |
 | `--standalone` | Flag | Generation |
+| `--ruby-regexp` | Match Ruby regular expressions in source order with StringScanner | Standalone `.flexr` generation |
 | `--isolate-runtime` | Embed the runtime in the lexer’s namespace | Static standalone generation |
 | `--recognizer` | Generate a standalone byte recognizer | Static generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
@@ -149,6 +150,7 @@ Options:
       --accel MODE            auto | strscan | regexp | none
       --profile GLOB          Tune generated DFA scanning from corpus files (repeatable)
       --standalone
+      --ruby-regexp           Generate a standalone first-match StringScanner lexer
       --isolate-runtime       Give a standalone lexer its own runtime namespace
       --recognizer            Generate a standalone byte recognizer
       --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
@@ -532,6 +534,33 @@ Write Ruby code in the specification that the target version accepts. The
 generator reports unsupported syntax, Unicode property escapes, incremental
 and parallel lexing, Ractor sharing, and `firstmatch` for these targets. Use
 the ordinary standalone mode for those features.
+
+## Generate a lexer that matches rules in source order
+
+```sh
+flexr generate words.flexr --standalone --ruby-regexp -o words.rb
+```
+
+This scanner tries the rules for the current state in file order. The first
+matching rule wins, even when a later rule would consume more input. For
+example, these rules recognize `if` as a keyword and `iffy` as a word:
+
+```lex
+%%
+if(?![a-z])    emit(:IF, text)
+[a-z]+         emit(:WORD, text)
+%%
+class Words < Flexr::Lexer
+end
+```
+
+Patterns use Ruby StringScanner semantics. Anchors such as `\A` match the
+current scan position, and lookbehind cannot see bytes from earlier tokens.
+A trailing context such as
+`[a-z]+/:` checks for a colon and leaves it for the next rule. The generated
+lexer reads a String, returns array tokens, and uses Ruby's `strscan` library.
+It supports lexer states, named captures in the consuming pattern and EOF
+actions. Use the default generator for longest-match rules or streamed input.
 
 ## Generate a standalone recognizer
 

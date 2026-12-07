@@ -1,0 +1,116 @@
+def initialize(input, filename: nil)
+  raise ::ArgumentError, "expected a String" unless input.is_a?(::String)
+
+  @__flexr_filename = filename
+  encoding = ::Encoding.find(RUBY_REGEXP_ENCODING)
+  input = input.dup.force_encoding(encoding).freeze unless input.frozen? && input.encoding == encoding
+  raise ::ArgumentError, "invalid byte sequence in #{encoding}" unless input.valid_encoding?
+
+  @__flexr_input = input
+  @__flexr_scanner = ::StringScanner.new(input)
+  @__flexr_state = :initial
+  @__flexr_start = @__flexr_size = @__flexr_position = 0
+  @__flexr_eof_states = {}
+end
+
+def next_token
+  __flexr_scanner = @__flexr_scanner
+  while true
+    __flexr_state = @__flexr_state
+    __flexr_byte = @__flexr_input.getbyte(@__flexr_position)
+    if __flexr_byte.nil?
+      return unless RUBY_REGEXP_EOF_STATES.include?(__flexr_state)
+      return if @__flexr_eof_states[__flexr_state]
+
+      @__flexr_eof_states[__flexr_state] = true
+      @__flexr_start = @__flexr_position
+      @__flexr_size = 0
+      __flexr_eof(__flexr_state)
+    else
+      @__flexr_start = @__flexr_position
+      __flexr_matched = RUBY_REGEXP_SCAN
+      unless __flexr_matched
+        __flexr_where = [@__flexr_filename, "byte #{@__flexr_start}"].compact.join(":")
+        raise ::RuntimeError, "#{__flexr_where}: no lexer rule matched"
+      end
+      __flexr_check_progress(__flexr_state) if @__flexr_size.zero?
+    end
+    if (__flexr_token = @__flexr_token)
+      @__flexr_token = nil
+      return __flexr_token
+    end
+  end
+end
+
+def tokens
+  result = []
+  while (token = next_token)
+    result << token
+  end
+  result
+end
+
+def byte_pos
+  @__flexr_position
+end
+
+def text_bytesize
+  @__flexr_size
+end
+
+def text
+  @__flexr_input.byteslice(@__flexr_start, @__flexr_size)
+end
+
+def captures
+  return {}.freeze unless @__flexr_capture_names
+
+  @__flexr_captures ||= @__flexr_capture_names.each_with_object({}) do |name, captures|
+    captures[name.to_sym] = @__flexr_scanner[name]&.freeze
+  end.freeze
+end
+
+def begin_state(state)
+  state = state.to_sym
+  raise ::ArgumentError, "unknown lexer state #{state.inspect}" unless RUBY_REGEXP_STATES.include?(state)
+
+  @__flexr_state = state
+end
+
+def less(count)
+  unless count.is_a?(::Integer) && count.between?(0, @__flexr_size)
+    raise ::ArgumentError, "less must not exceed matched bytes"
+  end
+
+  position = @__flexr_start + count
+  if @__flexr_input.encoding == ::Encoding::UTF_8 && (@__flexr_input.getbyte(position).to_i & 0xc0) == 0x80
+    raise ::ArgumentError, "less must end at a UTF-8 codepoint boundary"
+  end
+
+  @__flexr_scanner.pos = @__flexr_position = position
+  @__flexr_size = count
+end
+
+def emit(kind, value = text)
+  @__flexr_token = [kind, value]
+end
+
+def skip
+  @__flexr_token = nil
+end
+
+private
+
+def __flexr_check_progress(state)
+  unless @__flexr_stalled_position == @__flexr_position
+    @__flexr_stalled_position = @__flexr_position
+    @__flexr_stalled_states = {}
+  end
+  if state == @__flexr_state || @__flexr_stalled_states[state]
+    raise ::RuntimeError, "lexer did not advance at byte #{@__flexr_position}"
+  end
+
+  @__flexr_stalled_states[state] = true
+end
+
+RUBY_REGEXP_EOF
