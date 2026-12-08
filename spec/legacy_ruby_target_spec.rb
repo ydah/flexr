@@ -60,7 +60,7 @@ RSpec.describe "legacy Ruby targets" do
     end
   end
 
-  it "generates without parser and explains how to enable legacy targets" do
+  it "generates without syntrix and explains how to enable legacy targets" do
     path = File.join(@directory, "lexer.flexr.rb")
     File.write(path, source)
     env = Bundler.unbundled_env.merge(
@@ -68,7 +68,7 @@ RSpec.describe "legacy Ruby targets" do
       "RUBYGEMS_GEMDEPS" => nil, "RUBYLIB" => nil, "RUBYOPT" => nil
     )
     isolated = {unsetenv_others: true}
-    probe = 'abort "parser is installed" unless Gem::Specification.find_all_by_name("parser").empty?'
+    probe = 'abort "syntrix is installed" unless Gem::Specification.find_all_by_name("syntrix").empty?'
     _, error, status = Open3.capture3(env, RbConfig.ruby, "-e", probe, isolated)
     expect(status).to be_success, error
 
@@ -80,7 +80,7 @@ RSpec.describe "legacy Ruby targets" do
 
     _, error, status = Open3.capture3(env, *command, "--standalone", "--target-ruby", "2.5", "--format", "json", isolated)
     expect(status.exitstatus).to eq(1)
-    expect(JSON.parse(error)).to include(a_hash_including("code" => "FLEXR-E037", "help" => /bundle install/))
+    expect(JSON.parse(error)).to include(a_hash_including("code" => "FLEXR-E037", "help" => 'Add gem "syntrix" to your Gemfile and run bundle install.'))
     expect(File.binread(output)).to eq(original)
   end
 

@@ -120,7 +120,8 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 | [Run ordinary longest-match scanning in linear time](20261123_linear_longest_match.md) | Cache failed DFA continuations at byte offsets so later tokens avoid rescanning the same suffix. |
 | [Reuse tokens only when an edit leaves their inputs and lexer state equivalent](20261124_reuse_lexing_across_input_edits.md) | An edit invalidates earlier tokens that inspected its bytes or the old EOF. Reuse the suffix after the lexer state and left context agree. |
 | [Verify speculative lexer joins against the uninterrupted input](20261124_verify_parallel_lexer_joins.md) | Workers see the same source. The coordinator adopts tokens after boundary agreement or repairs the gap from the last confirmed boundary. |
-| [Require the parser gem only when generating for legacy Ruby](20261205_make_legacy_ruby_parser_optional.md) | Ruby 2.5 and 3.0 artifacts are checked on the generator host. |
+| [Check legacy Ruby syntax with tables built from CRuby grammar](20261208_check_legacy_ruby_with_cruby_grammar.md) | Syntrix checks legacy syntax on the generator host. |
+| [Require the parser gem only when generating for legacy Ruby](20261205_make_legacy_ruby_parser_optional.md) | Superseded by the Syntrix decision. |
 | [Expose token kinds and byte ranges through a token tape](20261205_expose_columnar_token_tape.md) | A tape retains source snapshots and preserves existing token values. |
 | [Select verified regexp scanning from a generation profile](20261205_select_verified_regexp_offload_from_profiles.md) | The DFA determines eligible regions and fallback behavior. |
 | [Keep native DFA scanning opt-in](20261205_optional_native_dfa_scanning.md) | A separate CRuby extension can use the same DFA without adding a dependency to the standard Flexr gem. |

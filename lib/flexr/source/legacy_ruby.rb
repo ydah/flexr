@@ -14,14 +14,12 @@ module Flexr
         raise ArgumentError, "unsupported Ruby target #{version.inspect}; choose 2.5 or 3.0" unless TARGETS.include?(version)
 
         @version = version
-        parser_path = "parser/ruby#{version.delete('.')}"
-        require parser_path
-        @parser_class = version == "2.5" ? ::Parser::Ruby25 : ::Parser::Ruby30
+        require "syntrix"
       rescue LoadError => e
-        raise unless e.path == parser_path
+        raise unless e.path == "syntrix"
 
-        diagnostic = Diagnostics.error("FLEXR-E037", "--target-ruby #{version} requires the parser gem",
-                                       help: 'Add gem "parser", "~> 3.3" to your Gemfile and run bundle install.')
+        diagnostic = Diagnostics.error("FLEXR-E037", "--target-ruby #{version} requires the syntrix gem",
+                                       help: 'Add gem "syntrix" to your Gemfile and run bundle install.')
         raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
@@ -55,14 +53,11 @@ module Flexr
       end
 
       def validate_syntax!(source, path:, generated: false)
-        parser = @parser_class.new
-        parser.diagnostics.ignore_warnings = true
-        failure = nil
-        parser.diagnostics.consumer = ->(diagnostic) { failure ||= diagnostic }
-        parser.parse(::Parser::Source::Buffer.new(path || "(lexer)", source: source))
-        syntax_error!(source, failure, generated) if failure
-      rescue ::Parser::SyntaxError
-        syntax_error!(source, failure, generated)
+        result = Syntrix.check(source, ruby: version, path: path || "(lexer)")
+        return if result.valid?
+
+        diagnostic = result.diagnostics.find { |item| item.severity == :error }
+        syntax_error!(diagnostic, generated)
       end
 
       def artifact(source, path:)
@@ -185,13 +180,10 @@ module Flexr
         raise_error!(message, [location.start_offset, location.end_offset])
       end
 
-      def syntax_error!(source, diagnostic, generated)
-        location = diagnostic&.location
-        first = location ? source[0...location.begin_pos].bytesize : 0
-        last = location ? source[0...location.end_pos].bytesize : first
-        first -= 1 if first.positive? && source.getbyte(first - 1) == 0x26
+      def syntax_error!(diagnostic, generated)
+        range = diagnostic.range
         description = generated ? "generated code uses unsupported syntax" : "source uses unsupported syntax"
-        raise_error!(description, generated ? nil : [first, last], note: diagnostic&.message)
+        raise_error!(description, generated ? nil : [range.begin, range.end], note: diagnostic.message)
       end
 
       def raise_error!(message, location, note: nil)
