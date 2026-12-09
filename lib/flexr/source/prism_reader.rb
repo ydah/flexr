@@ -526,13 +526,7 @@ module Flexr
       end
 
       def collect_rule(node, states, scope: @lexer_scope, shared: false)
-        values = positional(node)
-        patterns = static(values.first, scope: scope)
-        patterns = [patterns] unless patterns.is_a?(Array)
-        unless (@allow_dynamic && patterns.any?(&:nil?)) || patterns.all? { |pattern| pattern.is_a?(::Regexp) || pattern.is_a?(String) || pattern.is_a?(Pattern) }
-          diagnostic = Diagnostics.error("FLEXR-E018", "rule pattern must be a Regexp, String, Pattern, or Array")
-          raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
-        end
+        patterns = rule_patterns(node, scope)
         options = keywords(node)
         validate_keywords!(node, %i[skip emit followed_by channel priority emits after_token not_after_token])
         action_source = node.block && source_slice(node.block)
@@ -552,35 +546,17 @@ module Flexr
           static(options[:emits], scope: scope), emit: emit,
           location: [options[:emits].location.start_offset, options[:emits].location.end_offset]
         )
-        after_token, not_after_token = %i[after_token not_after_token].map do |name|
-          next unless (option = options[name])
-
-          value = static(option, scope: scope)
-          next if @allow_dynamic && value.nil?
-
-          Runtime::TokenFilters.types!(value, name, location: [option.location.start_offset, option.location.end_offset])
-        end
-        Runtime::TokenFilters.exclusive!(after_token, not_after_token,
-                                         location: [node.location.start_offset, node.location.end_offset])
+        after_token, not_after_token = rule_token_filters(node, options, scope)
         priority = options.key?(:priority) ? static(options[:priority], scope: scope) : 0
         Configuration.rule_priority!(priority) unless @allow_dynamic && priority.nil?
-        channel = options.key?(:channel) ? static(options[:channel], scope: scope) : :default
-        dynamic_channel = @allow_dynamic && channel.nil?
-        channel = dynamic_channel ? :default : Configuration.rule_channel!(channel)
+        channel, dynamic_channel = rule_channel(options, scope)
         skip ||= channel == :skip
         channel = nil if skip || channel == :default
         action = ActionResolver.resolve(
           skip: skip, emit: emit, block: block_action, default: channel ? [:emit, channel] : "proc { emit(nil, text) }"
         )
         bind_action = !block_action.nil? && action.equal?(block_action)
-        reads_locals = rejects = false
-        if node.block
-          each_node_including_self(node.block) do |child|
-            reads_locals = true if child.is_a?(Prism::LocalVariableReadNode)
-            rejects = @rule_reject_calls[child.location.start_offset] = true if
-              child.is_a?(Prism::CallNode) && child.name == :reject!
-          end
-        end
+        reads_locals, rejects = scan_rule_block(node.block)
         rule_index = @rules.length
         if shared
           action = :__flexr_generated_method if bind_action
@@ -598,6 +574,49 @@ module Flexr
           span: [node.location.start_offset, node.location.end_offset], bind_action: bind_action, reads_locals: reads_locals,
           action_steps: (ActionEffects.steps(node.block) if bind_action), rejects: rejects
         )
+      end
+
+      def rule_patterns(node, scope)
+        patterns = static(positional(node).first, scope: scope)
+        patterns = [patterns] unless patterns.is_a?(Array)
+        return patterns if @allow_dynamic && patterns.any?(&:nil?)
+        return patterns if patterns.all? { |pattern| pattern.is_a?(::Regexp) || pattern.is_a?(String) || pattern.is_a?(Pattern) }
+
+        diagnostic = Diagnostics.error("FLEXR-E018", "rule pattern must be a Regexp, String, Pattern, or Array")
+        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+      end
+
+      def rule_token_filters(node, options, scope)
+        after_token, not_after_token = %i[after_token not_after_token].map do |name|
+          next unless (option = options[name])
+
+          value = static(option, scope: scope)
+          next if @allow_dynamic && value.nil?
+
+          Runtime::TokenFilters.types!(value, name, location: [option.location.start_offset, option.location.end_offset])
+        end
+        Runtime::TokenFilters.exclusive!(after_token, not_after_token,
+                                         location: [node.location.start_offset, node.location.end_offset])
+        [after_token, not_after_token]
+      end
+
+      def rule_channel(options, scope)
+        channel = options.key?(:channel) ? static(options[:channel], scope: scope) : :default
+        return [:default, true] if @allow_dynamic && channel.nil?
+
+        [Configuration.rule_channel!(channel), false]
+      end
+
+      def scan_rule_block(block)
+        reads_locals = rejects = false
+        return [reads_locals, rejects] unless block
+
+        each_node_including_self(block) do |child|
+          reads_locals = true if child.is_a?(Prism::LocalVariableReadNode)
+          rejects = @rule_reject_calls[child.location.start_offset] = true if
+            child.is_a?(Prism::CallNode) && child.name == :reject!
+        end
+        [reads_locals, rejects]
       end
 
       def record_action_capabilities(block)
