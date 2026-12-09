@@ -184,42 +184,12 @@ module Flexr
               when :choice
                 pending << [second, position, loop_position]
                 address = first
-              when :lookahead
-                break unless walk(first, position, nil, assertion_origin || position)
-
-                address = second
-              when :predicate
-                input = AssertionInput.new(cursor: self, origin: assertion_origin || position)
-                break unless first.valid_end_at?(input, position)
-
-                address = second
-              when :context_predicate
-                input = AssertionInput.new(cursor: self, origin: assertion_origin || position)
-                context = if following
-                  @buffer.left_state_at(following, position)
-                else
-                  at_line_start = @lexer.__flexr_beginning_of_line_at?(position, @starting)
-                  Automaton::LeftContext.at(position, at_line_start)
-                end
-                break unless first.fetch(context)&.valid_end_at?(input, position)
-
-                address = second
-              when :left_anchor
-                if first == :source_start
-                  break unless position.zero?
-                elsif position.positive?
-                  break unless @lexer.__flexr_beginning_of_line_at?(position, @starting)
-                  break unless read(position, assertion_origin || position, raw: true)
-                end
-                address = second
+              when :lookahead, :predicate, :context_predicate, :left_anchor, :not_lf
+                address = assertion_target(kind, first, second, following, position, assertion_origin || position)
               when :span
                 input = AssertionInput.new(cursor: self, origin: assertion_origin)
                 append_span_ends(pending, first, input, second, position, ending, loop_position)
                 break
-              when :not_lf
-                break if read(position, assertion_origin || position) == 0x0a
-
-                address = first
               when :loop
                 pending << [second, position, loop_position]
                 loop_position = [position, loop_position].freeze
@@ -256,6 +226,31 @@ module Flexr
         end
 
         private
+
+        def assertion_target(kind, first, second, following, position, origin)
+          case kind
+          when :lookahead
+            second if walk(first, position, nil, origin)
+          when :predicate
+            second if first.valid_end_at?(AssertionInput.new(cursor: self, origin: origin), position)
+          when :context_predicate
+            input = AssertionInput.new(cursor: self, origin: origin)
+            context = if following
+              @buffer.left_state_at(following, position)
+            else
+              at_line_start = @lexer.__flexr_beginning_of_line_at?(position, @starting)
+              Automaton::LeftContext.at(position, at_line_start)
+            end
+            second if first.fetch(context)&.valid_end_at?(input, position)
+          when :left_anchor
+            return (second if position.zero?) if first == :source_start
+            return second if position.zero?
+
+            second if @lexer.__flexr_beginning_of_line_at?(position, @starting) && read(position, origin, raw: true)
+          when :not_lf
+            first unless read(position, origin) == 0x0a
+          end
+        end
 
         def append_span_ends(pending, dfa, input, following, position, ending, loop_position)
           state = @lexer.__flexr_dfa_start(dfa, position, @starting)
