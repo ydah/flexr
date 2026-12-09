@@ -40,8 +40,7 @@ module Flexr
         end
         super(**fields)
       end
-      record.class_eval(&definition) if definition
-      record
+      definition ? Class.new(record, &definition) : record
     end
   end
 end

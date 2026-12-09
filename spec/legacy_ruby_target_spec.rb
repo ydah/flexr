@@ -217,4 +217,19 @@ RSpec.describe "legacy Ruby targets" do
 
     expect(status).to eq(0), error
   end
+
+  it "keeps the record initializer under one defined in the record body" do
+    require "flexr/source/legacy_ruby_record"
+    record = Flexr::LegacyRubyRecord.define(:transitions, :ec) do
+      def initialize(transitions:, ec:)
+        super(transitions: transitions.freeze, ec: ec)
+      end
+    end
+
+    value = record.new(transitions: [1], ec: 2)
+
+    expect(value).to be_frozen
+    expect([value.transitions, value.ec]).to eq([[1], 2])
+    expect { record.new(transitions: [], ec: 0, extra: 1) }.to raise_error(ArgumentError)
+  end
 end
