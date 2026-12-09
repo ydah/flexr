@@ -769,45 +769,8 @@ module Flexr
       end
 
       def diagnostics_for(compiled, elapsed)
-        diagnostics = []
-        contextual = {}
-        present = compiled.machines.flat_map do |state_name, machine|
-          dfa = machine.dfa
-          next shortest_winners(dfa, rules_for(state_name)) if shortest_state?(state_name)
-          next row_winners(dfa) unless dfa.context_dependent_end?
-
-          # DFA acceptance order alone cannot establish shadowing with trailing or first-match rules.
-          next dfa.rule_ids if @spec.backend == :firstmatch || rules_for(state_name).any?(&:trailing)
-          if dfa.lookahead?
-            require_relative "lookahead_reachability"
-
-            proof = contextual[state_name] = LookaheadReachability.new(dfa, encoding: @spec.encoding, limit: @state_limit)
-            next proof.winners
-          end
-
-          Analysis.contextual_winners(dfa)
-        end
-        shadowers = shadowed_rules(compiled)
         rules_by_index = @spec.rules.to_h { |rule| [rule.index, rule] }
-        unreachable = @spec.rules.reject { |rule| present.include?(rule.index) }
-        examples = unreachable_examples(compiled, unreachable, rules_by_index)
-        unreachable.each do |rule|
-          next if examples.key?(rule.index)
-
-          sample = lookahead_example(compiled, contextual, rule.index, rules_by_index)
-          examples[rule.index] = sample if sample
-        end
-        diagnostics.concat(unreachable.filter_map do |rule|
-          example = examples[rule.index]
-          next if example && example.fetch(:winner) == rule.index
-
-          winner_indices = @spec.backend == :firstmatch || @spec.rules.any?(&:trailing) ? [] : shadowers.fetch(rule.index, [])
-          winners = winner_indices.uniq.sort.map { |index| Diagnostics.rule_label(rules_by_index.fetch(index)) }
-          suffix = winners.empty? ? "" : " (shadowed by #{winners.join(', ')})"
-          Diagnostics.warning("FLEXR-W001", "#{Diagnostics.rule_label(rule)} is unreachable#{suffix}", location: rule.location,
-                              help: "remove it, reorder the rules, or make its language distinct",
-                              note: example&.fetch(:note) || empty_absence_note(rule))
-        end)
+        diagnostics = unreachable_diagnostics(compiled, rules_by_index)
         if @spec.options[:warn_level] == :all
           diagnostics.concat(overlap_diagnostics(compiled, rules_by_index))
           diagnostics.concat(backup_diagnostics(compiled)) unless @spec.backend == :firstmatch
@@ -883,6 +846,50 @@ module Flexr
                                               help: "use generated mode for production startup")
         end
         diagnostics
+      end
+
+      def reachable_rule_ids(compiled, contextual)
+        compiled.machines.flat_map do |state_name, machine|
+          dfa = machine.dfa
+          next shortest_winners(dfa, rules_for(state_name)) if shortest_state?(state_name)
+          next row_winners(dfa) unless dfa.context_dependent_end?
+
+          # DFA acceptance order alone cannot establish shadowing with trailing or first-match rules.
+          next dfa.rule_ids if @spec.backend == :firstmatch || rules_for(state_name).any?(&:trailing)
+          if dfa.lookahead?
+            require_relative "lookahead_reachability"
+
+            proof = contextual[state_name] = LookaheadReachability.new(dfa, encoding: @spec.encoding, limit: @state_limit)
+            next proof.winners
+          end
+
+          Analysis.contextual_winners(dfa)
+        end
+      end
+
+      def unreachable_diagnostics(compiled, rules_by_index)
+        contextual = {}
+        present = reachable_rule_ids(compiled, contextual)
+        shadowers = shadowed_rules(compiled)
+        unreachable = @spec.rules.reject { |rule| present.include?(rule.index) }
+        examples = unreachable_examples(compiled, unreachable, rules_by_index)
+        unreachable.each do |rule|
+          next if examples.key?(rule.index)
+
+          sample = lookahead_example(compiled, contextual, rule.index, rules_by_index)
+          examples[rule.index] = sample if sample
+        end
+        unreachable.filter_map do |rule|
+          example = examples[rule.index]
+          next if example && example.fetch(:winner) == rule.index
+
+          winner_indices = @spec.backend == :firstmatch || @spec.rules.any?(&:trailing) ? [] : shadowers.fetch(rule.index, [])
+          winners = winner_indices.uniq.sort.map { |index| Diagnostics.rule_label(rules_by_index.fetch(index)) }
+          suffix = winners.empty? ? "" : " (shadowed by #{winners.join(', ')})"
+          Diagnostics.warning("FLEXR-W001", "#{Diagnostics.rule_label(rule)} is unreachable#{suffix}", location: rule.location,
+                              help: "remove it, reorder the rules, or make its language distinct",
+                              note: example&.fetch(:note) || empty_absence_note(rule))
+        end
       end
 
       def backup_diagnostics(compiled)
