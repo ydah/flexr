@@ -89,6 +89,34 @@ module Flexr
       status
     end
 
+    COMMAND_OPTIONS = {
+      "--profile" => [%i[generate], "generation"],
+      "--ruby-regexp" => [%i[generate], "generation"],
+      "--isolate-runtime" => [%i[generate], "generation"],
+      "--recognizer" => [%i[generate], "generation"],
+      "--target-ruby" => [%i[generate], "generation"],
+      "--rbs" => [%i[generate], "generation"],
+      "--dry-run" => [%i[fix], "fix"],
+      "--accept-changes" => [%i[fix], "fix"],
+      "--base" => [%i[diff], "diff"],
+      "--target" => [%i[check generate], "check or generation"],
+      "--targets" => [%i[skeleton], "the skeleton command"],
+      "--verify" => [%i[skeleton], "the skeleton command"],
+      "--from" => [%i[import], "import"],
+      "--to" => [%i[export], "export"],
+      "--token-map" => [%i[export], "export"],
+      "--portable" => [%i[check], "check"],
+      "--grammar" => [%i[check], "check"],
+      "--lrama-grammar" => [%i[generate check explain stats], "generate, check, explain, or stats"],
+      "--racc-grammar" => [%i[generate check], "generation or check"],
+      "--capabilities" => [%i[explain], "explain"],
+      "--residuals" => [%i[explain trace], "explain or trace"],
+      "--input" => [%i[trace], "the trace command"],
+      "--generated" => [%i[trace], "the trace command"],
+      "--baseline" => [%i[bench], "the bench command"],
+      "--iterations" => [%i[bench], "the bench command"]
+    }.freeze
+
     def parse(args, command)
       options = Options.default
       output = nil
@@ -109,6 +137,9 @@ module Flexr
           next
         end
 
+        allowed, label = COMMAND_OPTIONS[argument]
+        raise ArgumentError, "#{argument} is only valid for #{label}" if allowed && !allowed.include?(command)
+
         case argument
         when "-o", "--output"
           output = required_argument!(args, argument)
@@ -119,35 +150,23 @@ module Flexr
         when "--accel"
           options.set(:accel, required_argument!(args, argument).to_sym)
         when "--profile"
-          raise ArgumentError, "--profile is only valid for generation" unless command == :generate
-
           options.set(:profile, Array(options.profile) << required_argument!(args, argument))
         when "--standalone"
           options.set(:standalone, true)
         when "--ruby-regexp"
-          raise ArgumentError, "--ruby-regexp is only valid for generation" unless command == :generate
-
           options.set(:ruby_regexp, true)
         when "--isolate-runtime"
-          raise ArgumentError, "--isolate-runtime is only valid for generation" unless command == :generate
-
           options.set(:isolate_runtime, true)
         when "--recognizer"
-          raise ArgumentError, "--recognizer is only valid for generation" unless command == :generate
-
           options.set(:recognizer, true)
         when "--target-ruby"
-          raise ArgumentError, "--target-ruby is only valid for generation" unless command == :generate
-
           options.set(:target_ruby, required_argument!(args, argument))
         when "--eval"
           raise ArgumentError, "#{command} requires a statically readable spec" if %i[fix diff export].include?(command)
           options.eval_mode = true
         when "--dry-run"
-          raise ArgumentError, "--dry-run is only valid for fix" unless command == :fix
           options.dry_run = true
         when "--accept-changes"
-          raise ArgumentError, "--accept-changes is only valid for fix" unless command == :fix
           command_args[:accept_changes] = true
         when "--table-compression"
           options.set(:table_compression, required_argument!(args, argument).to_sym)
@@ -164,11 +183,8 @@ module Flexr
         when "--format"
           options.format = required_argument!(args, argument).to_sym
         when "--base"
-          raise ArgumentError, "--base is only valid for diff" unless command == :diff
           command_args[:base] = required_argument!(args, argument)
         when "--target"
-          raise ArgumentError, "--target is only valid for check or generation" unless %i[check generate].include?(command)
-
           value = required_argument!(args, argument)
           if command == :generate
             raise ArgumentError, "unsupported generation target: #{value.inspect}" unless value == "js"
@@ -180,62 +196,39 @@ module Flexr
             options.target = value
           end
         when "--targets"
-          raise ArgumentError, "--targets is only valid for the skeleton command" unless command == :skeleton
-
           targets = required_argument!(args, argument).split(",").map(&:strip).uniq
           raise ArgumentError, "unsupported skeleton targets: #{targets.join(',')}" if
             targets.empty? || !(targets - %w[ruby js]).empty?
 
           command_args[:targets] = targets.map(&:to_sym)
         when "--from"
-          raise ArgumentError, "--from is only valid for import" unless command == :import
           options.import_format = required_argument!(args, argument).to_sym
         when "--to"
-          raise ArgumentError, "--to is only valid for export" unless command == :export
-
           format = required_argument!(args, argument)
           Export.target(format)
           command_args[:export_target] = format
         when "--token-map"
-          raise ArgumentError, "--token-map is only valid for export" unless command == :export
-
           command_args[:token_map] = required_argument!(args, argument)
         when "--rule"
           rule_number = Integer(required_argument!(args, argument), 10)
           raise ArgumentError, "--rule must be non-negative" if rule_number.negative?
         when "--portable"
-          raise ArgumentError, "--portable is only valid for check" unless command == :check
-
           options.portable = true
         when "--grammar"
-          raise ArgumentError, "--grammar is only valid for check" unless command == :check
           options.grammar = required_argument!(args, argument)
         when "--lrama-grammar"
-          raise ArgumentError, "--lrama-grammar is only valid for generate, check, explain, or stats" unless
-            %i[generate check explain stats].include?(command)
-
           options.set(:lrama_grammar, required_argument!(args, argument))
         when "--racc-grammar"
-          raise ArgumentError, "--racc-grammar is only valid for generation or check" unless %i[generate check].include?(command)
-
           options.set(:racc_grammar, required_argument!(args, argument))
         when "--rbs"
-          raise ArgumentError, "--rbs is only valid for generation" unless command == :generate
-
           options.set(:rbs, required_argument!(args, argument))
         when "--verify"
-          raise ArgumentError, "--verify is only valid for the skeleton command" unless command == :skeleton
           command_args[:verify] = true
         when "--capabilities"
-          raise ArgumentError, "--capabilities is only valid for explain" unless command == :explain
-
           command_args[:capabilities] = true
         when "--residuals"
-          raise ArgumentError, "--residuals is only valid for explain or trace" unless %i[explain trace].include?(command)
-
           command_args[:residuals] = true
         when "--input", "--generated"
-          raise ArgumentError, "#{argument} is only valid for the trace command" unless command == :trace
           if argument == "--generated"
             command_args[:generated] = true
           else
@@ -251,7 +244,6 @@ module Flexr
             raise ArgumentError, "#{argument} is only valid for the trace or bench command"
           end
         when "--baseline", "--iterations"
-          raise ArgumentError, "#{argument} is only valid for the bench command" unless command == :bench
           benchmark_args.push(argument, required_argument!(args, argument))
         else
           raise ArgumentError, "unknown option: #{argument}"
