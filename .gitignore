@@ -20,3 +20,4 @@ site/public/playground-runtime/
 site/test-results/
 site/playwright-report/
 .pnpm-store
+.DS_Store
