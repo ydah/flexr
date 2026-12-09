@@ -89,17 +89,34 @@ module Flexr
           return outcome(:inconclusive, reason: "unsupported input encoding") unless @utf8_rows
 
           @ordered = @sides.map { |side| Firstmatch.new(side.rules, @encoding) if side.is_a?(FirstmatchSide) }
-          trails = @sides.flat_map do |side|
+          trails = trailing_dfas
+          return outcome(:inconclusive, reason: "trailing context has no DFA") unless trails
+
+          bodies = @sides.grep(Side).map(&:dfa)
+          build_contexts(bodies, trails)
+          build_keywords
+
+          bytes = alphabet(bodies | trails)
+          @right.build(bytes, @limit)
+          @initial_rights = @right.initial
+          search(bytes)
+        end
+
+        private
+
+        def trailing_dfas
+          @sides.flat_map do |side|
             rules = side.is_a?(FirstmatchSide) ? side.rules : side.dfa.rule_ids.map { |index| side.rules.fetch(index) }
             rules.filter_map do |rule|
               next unless rule.trailing
-
-              return outcome(:inconclusive, reason: "trailing context has no DFA") unless rule.trailing_dfa
+              return nil unless rule.trailing_dfa
 
               rule.trailing_dfa
             end
           end.uniq
-          bodies = @sides.grep(Side).map(&:dfa)
+        end
+
+        def build_contexts(bodies, trails)
           dfas = bodies | trails
           firstmatch = @ordered.compact
           @graphs = (dfas.filter_map(&:left_context) + firstmatch.flat_map(&:graphs)).uniq
@@ -111,11 +128,9 @@ module Flexr
           @left_sensitive = bodies.any?(&:starts) || @body_bol || @scan_left
           labels = body_labels + trailing_labels
           @right = RightContext.new(labels, @utf8_rows, track_edge: firstmatch.any?(&:track_edge?), prefix_dfas: prefix_dfas(trails))
-          build_keywords
+        end
 
-          bytes = alphabet(dfas)
-          @right.build(bytes, @limit)
-          @initial_rights = @right.initial
+        def search(bytes)
           left = [LeftContext::SOURCE_START, *Array.new(@graphs.length, 0)] if @left_sensitive
           frontier = []
           pos = Position.new(right: nil, utf8: 0, left: left, keyword: nil, bol: nil, scans: nil)
@@ -147,8 +162,6 @@ module Flexr
 
           outcome(:equal)
         end
-
-        private
 
         def outcome(status, reason: nil)
           Result.new(status: status, input: nil, offset: nil, left: nil, right: nil, reason: reason)
