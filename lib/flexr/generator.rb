@@ -583,17 +583,23 @@ module Flexr
     end
 
     def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil)
+      sources = embedded_runtime_sources(parsed, compiled, parser_contexts, profile)
+      scanners = embedded_scanners(parsed, sources)
+      return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
+
+      helpers = %w[source/legacy_ruby_record.rb]
+      helpers << "source/legacy_ruby_fiber.rb" if @legacy_ruby.version == "2.5"
+      helpers << "source/legacy_ruby_match.rb" if compiled.rules.any? { |rule| rule.capture_patterns || rule.contextual_patterns }
+      sources -= INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
+      @legacy_ruby.lower("#{read_runtime_sources(helpers + sources)}\n#{scanners}")
+    end
+
+    def embedded_runtime_sources(parsed, compiled, parser_contexts, profile)
       sources = RUNTIME_SOURCES + INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES + TOKEN_TAPE_RUNTIME_SOURCES
-      sources << "automaton/end_context.rb" if regexp_end_context?(compiled) || compiled.rules.any?(&:contextual_patterns)
-      sources << "automaton/left_context.rb" if regexp_left_context?(compiled)
-      sources << "runtime/lookbehind.rb" if regexp_lookbehind?(compiled)
-      sources << "automaton/lookahead.rb" if regexp_lookahead?(compiled) || compiled.rules.any?(&:contextual_patterns)
-      sources << "runtime/contextual_regexp.rb" if compiled.rules.any?(&:contextual_patterns)
+      sources.concat(regexp_context_sources(compiled))
       sources.insert(sources.index("runtime/checkpoint.rb"), "runtime/backup_memo.rb") if
         compiled.machines.values.any? { |machine| machine.backup_memo_states || machine.backup_recovery_states }
-      sources << "runtime/input_stack.rb" if parsed.uses_input_stack || parsed.config.dig(:options, :input_stack)
-      sources << "runtime/indentation.rb" if parsed.config.dig(:options, :indentation)
-      sources << "runtime/delimiters.rb" if parsed.uses_dynamic_delimiters || parsed.config.dig(:options, :dynamic_delimiters)
+      sources.concat(input_runtime_sources(parsed))
       if effective_backend(parsed) == :firstmatch
         sources.insert(sources.index("runtime/interpreter.rb"), "runtime/firstmatch.rb")
       else
@@ -605,6 +611,34 @@ module Flexr
       sources.insert(after_ir, *MATCHER_RUNTIME_SOURCES) if matcher_runtime?(parsed)
       sources.insert(after_ir, "pattern.rb") if parsed.uses_patterns ||
         parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
+      sources.concat(feature_runtime_sources(parsed, compiled, parser_contexts))
+      extensions = %w[automaton/lookahead.rb runtime/lookbehind.rb generated/tagged_capture_programs.rb]
+      index = sources.index { |path| extensions.include?(path) }
+      sources.insert(index, "generated/regexp_extensions.rb") if index
+      sources
+    end
+
+    def regexp_context_sources(compiled)
+      contextual = compiled.rules.any?(&:contextual_patterns)
+      sources = []
+      sources << "automaton/end_context.rb" if regexp_end_context?(compiled) || contextual
+      sources << "automaton/left_context.rb" if regexp_left_context?(compiled)
+      sources << "runtime/lookbehind.rb" if regexp_lookbehind?(compiled)
+      sources << "automaton/lookahead.rb" if regexp_lookahead?(compiled) || contextual
+      sources << "runtime/contextual_regexp.rb" if contextual
+      sources
+    end
+
+    def input_runtime_sources(parsed)
+      sources = []
+      sources << "runtime/input_stack.rb" if parsed.uses_input_stack || parsed.config.dig(:options, :input_stack)
+      sources << "runtime/indentation.rb" if parsed.config.dig(:options, :indentation)
+      sources << "runtime/delimiters.rb" if parsed.uses_dynamic_delimiters || parsed.config.dig(:options, :dynamic_delimiters)
+      sources
+    end
+
+    def feature_runtime_sources(parsed, compiled, parser_contexts)
+      sources = []
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
       sources << "runtime/token_filters.rb" if token_filters?(parsed)
@@ -616,17 +650,7 @@ module Flexr
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)
       sources << "rules.rb" if parsed.uses_rule_sets
-      extensions = %w[automaton/lookahead.rb runtime/lookbehind.rb generated/tagged_capture_programs.rb]
-      index = sources.index { |path| extensions.include?(path) }
-      sources.insert(index, "generated/regexp_extensions.rb") if index
-      scanners = embedded_scanners(parsed, sources)
-      return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
-
-      helpers = %w[source/legacy_ruby_record.rb]
-      helpers << "source/legacy_ruby_fiber.rb" if @legacy_ruby.version == "2.5"
-      helpers << "source/legacy_ruby_match.rb" if compiled.rules.any? { |rule| rule.capture_patterns || rule.contextual_patterns }
-      sources -= INCREMENTAL_RUNTIME_SOURCES + PARALLEL_RUNTIME_SOURCES
-      @legacy_ruby.lower("#{read_runtime_sources(helpers + sources)}\n#{scanners}")
+      sources
     end
 
     # Standalone lexers embed the kernel's scanner methods for each embedded
