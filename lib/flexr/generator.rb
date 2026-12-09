@@ -601,8 +601,9 @@ module Flexr
         sources.push("automaton/whole_token.rb", "runtime/whole_token.rb") if
           effective_options(parsed)[:accel] == :strscan || profile&.whole_tokens&.any?
       end
-      sources.insert(6, *MATCHER_RUNTIME_SOURCES) if matcher_runtime?(parsed)
-      sources.insert(6, "pattern.rb") if parsed.uses_patterns ||
+      after_ir = sources.index("ir.rb") + 1
+      sources.insert(after_ir, *MATCHER_RUNTIME_SOURCES) if matcher_runtime?(parsed)
+      sources.insert(after_ir, "pattern.rb") if parsed.uses_patterns ||
         parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
       sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
