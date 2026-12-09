@@ -80,7 +80,7 @@ RSpec.describe "verification tooling" do
         puts "\#{name}:\#{Rake::Task[name].prerequisites.inspect}"
       end
     RUBY
-    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", script, chdir: root)
+    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
 
     expect(status).to be_success, stderr
     expect(stdout).to include("golden:verify:[]", "accel:equivalence:[]", "dogfood:verify:[]")
@@ -116,7 +116,7 @@ RSpec.describe "verification tooling" do
       end
       FlexrVerification::VERIFICATION_SPECS.each { |spec| FlexrVerification.load_runtime(spec) }
     RUBY
-    _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", script, chdir: root)
+    _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
 
     expect(status).to be_success, stderr
   end
@@ -135,7 +135,7 @@ RSpec.describe "verification tooling" do
         kind: :error, class: "ArgumentError", message: "action failed"
       }
     RUBY
-    _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", script, chdir: root)
+    _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
 
     expect(status).to be_success, stderr
   end

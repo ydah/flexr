@@ -14,7 +14,7 @@ RSpec.describe "verification failure replay" do
       #{mutation}
       Rake::Task[ARGV.fetch(0)].invoke
     RUBY
-    Open3.capture3(env, RbConfig.ruby, "-e", script, task, chdir: root)
+    Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, task, chdir: root)
   end
 
   it "saves a differential mismatch and compares the recorded case against the current compiler" do

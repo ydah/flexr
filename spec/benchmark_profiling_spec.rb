@@ -37,7 +37,7 @@ RSpec.describe "benchmark profiling" do
     Dir.mktmpdir do |directory|
       input = File.join(directory, "input.json")
       File.write(input, '{"answer":42}')
-      output, errors, status = Open3.capture3(RbConfig.ruby, "benchmark/profile.rb", "--input-file", input,
+      output, errors, status = Open3.capture3(RbConfig.ruby, "-Ilib", "benchmark/profile.rb", "--input-file", input,
                                              "--iterations", "1", chdir: File.expand_path("..", __dir__))
       expect(status).to be_success, errors
       result = JSON.parse(output)
