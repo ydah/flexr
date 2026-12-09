@@ -146,34 +146,31 @@ module Flexr
               when :loop_end
                 address = idle_loops.zero? ? first : second
                 idle_loops -= 1 unless idle_loops.zero?
-              when :line_end
-                break unless right.accepts?(true, pos.right)
-
-                address = first
-              when :not_lf
-                break unless right.accepts?(EndContext::EOF | EndContext::OTHER, pos.right)
-
-                address = first
-              when :predicate
-                break unless right.accepts?(first.end_anchor, pos.right)
-
-                address = second
-              when :context_predicate
-                context = following ? pos.left.fetch(graph_ids.fetch(following) + 1) : pos.left.first
-                label = first.fetch(context)
-                break unless label && right.accepts?(label.end_anchor, pos.right)
-
-                address = second
-              when :left_anchor
-                context = pos.left.first
-                break unless context == LeftContext::SOURCE_START ||
-                  (first == :line_start && context == LeftContext::AFTER_LF && !right.accepts?(EndContext::EOF, pos.right))
-
-                address = second
+              when :line_end, :not_lf, :predicate, :context_predicate, :left_anchor
+                address = assertion_target(kind, first, second, following, pos, right, graph_ids)
               end
             end
           end
           Slot.new(active: active.uniq, proposal: proposal)
+        end
+
+        def assertion_target(kind, first, second, following, pos, right, graph_ids)
+          case kind
+          when :line_end
+            first if right.accepts?(true, pos.right)
+          when :not_lf
+            first if right.accepts?(EndContext::EOF | EndContext::OTHER, pos.right)
+          when :predicate
+            second if right.accepts?(first.end_anchor, pos.right)
+          when :context_predicate
+            context = following ? pos.left.fetch(graph_ids.fetch(following) + 1) : pos.left.first
+            label = first.fetch(context)
+            second if label && right.accepts?(label.end_anchor, pos.right)
+          when :left_anchor
+            context = pos.left.first
+            second if context == LeftContext::SOURCE_START ||
+                      (first == :line_start && context == LeftContext::AFTER_LF && !right.accepts?(EndContext::EOF, pos.right))
+          end
         end
 
         def span_start(dfa, left, graph_ids)
