@@ -283,20 +283,7 @@ module Flexr
         when :all_states
           collect_all_states(node, states)
         when :on_eof
-          action_source = node.block && source_slice(node.block)
-          action = if action_source
-            action_source.start_with?("do") ? "proc #{action_source}" : "proc#{action_source}"
-          end
-          if action
-            state = states.last || :initial
-            @eof_action_sources[state] = [action, [node.start_offset, node.end_offset]]
-            @eof_rules[state] = "proc { instance_exec(&self.class.__flexr_generated_eof_actions.fetch(#{state.inspect})) }"
-            record_eof_edit(node, state, action)
-            record_capability(:eof_actions, node)
-            record_action_capabilities(node.block)
-          else
-            record_deletion(node)
-          end
+          collect_on_eof(node, states)
         when :emits
           values = positional(node).map { |item| static(item) }.compact.flatten
           @config[:declared_tokens].concat(values.map(&:to_sym))
@@ -313,14 +300,7 @@ module Flexr
         when :encoding
           @config[:encoding] = Configuration.encoding!(static(positional(node).first))
         when :option
-          @config[:options] ||= {}
-          positional(node).each do |item|
-            option = Configuration.option!(static(item))
-            @config[:options][option] = true
-            record_capability(OPTION_CAPABILITIES[option], item) if OPTION_CAPABILITIES.key?(option)
-          end
-          limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
-          @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
+          collect_option(node)
         when :accel
           @config[:options] ||= {}
           @config[:options][:accel] = Configuration.accelerator!(static(positional(node).first))
@@ -328,6 +308,35 @@ module Flexr
       rescue CompileError => e
         e.diagnostic.location ||= [node.location.start_offset, node.location.end_offset] if e.diagnostic
         raise
+      end
+
+      def collect_on_eof(node, states)
+        action = proc_source(node.block && source_slice(node.block))
+        return record_deletion(node) unless action
+
+        state = states.last || :initial
+        @eof_action_sources[state] = [action, [node.start_offset, node.end_offset]]
+        @eof_rules[state] = "proc { instance_exec(&self.class.__flexr_generated_eof_actions.fetch(#{state.inspect})) }"
+        record_eof_edit(node, state, action)
+        record_capability(:eof_actions, node)
+        record_action_capabilities(node.block)
+      end
+
+      def collect_option(node)
+        @config[:options] ||= {}
+        positional(node).each do |item|
+          option = Configuration.option!(static(item))
+          @config[:options][option] = true
+          record_capability(OPTION_CAPABILITIES[option], item) if OPTION_CAPABILITIES.key?(option)
+        end
+        limit = keyword(node, :max_backreference_expansion)&.then { |value| static(value) }
+        @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit) unless limit.nil?
+      end
+
+      def proc_source(action_source)
+        return unless action_source
+
+        action_source.start_with?("do") ? "proc #{action_source}" : "proc#{action_source}"
       end
 
       def collect_rule_namespaces(node, scope: [], nesting: [], qualified: false)
@@ -537,9 +546,7 @@ module Flexr
           )
           raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
         end
-        block_action = if action_source
-          action_source.start_with?("do") ? "proc #{action_source}" : "proc#{action_source}"
-        end
+        block_action = proc_source(action_source)
         skip = options.key?(:skip) ? static(options[:skip], scope: scope) : false
         emit = options.key?(:emit) ? static(options[:emit], scope: scope) : nil
         emits = options[:emits] && Configuration.rule_emits!(
