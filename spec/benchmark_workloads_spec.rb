@@ -89,6 +89,28 @@ RSpec.describe "benchmark workloads" do
     expect(JSON.parse(output)).to include("parity_verified" => true)
   end
 
+  it "measures next_token one call at a time and keeps its baselines apart from tokens" do
+    specification = <<~'LEXER'
+      class WorkloadLexer < Flexr::Lexer
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/\s+/, skip: true)
+
+        def tokens = raise("tokens called")
+      end
+    LEXER
+    output, errors, status = benchmark(specification, "--api", "next_token")
+    expect(status).to be_success, errors
+    expect(JSON.parse(output)).to include("api" => "next_token", "tokens" => 2)
+
+    _output, errors, status = benchmark(specification, "--api", "each")
+    expect(status.exitstatus).to eq(2)
+    expect(errors).to include("--api must be tokens or next_token")
+
+    baseline = { "input_sha256" => "same-bytes" }
+    expect(Flexr::Benchmarking::Baseline.identity_matches?(baseline, baseline.merge("api" => "tokens"))).to be(true)
+    expect(Flexr::Benchmarking::Baseline.identity_matches?(baseline, baseline.merge("api" => "next_token"))).to be(false)
+  end
+
   it "only compares baselines for the recorded input mode" do
     baseline = { "input_sha256" => "same-bytes", "input_mode" => "frozen" }
     result = baseline.merge("input_mode" => "mutable")

@@ -19,8 +19,6 @@ module FlexrBenchmark
       result
     end
 
-    private
-
     def next_token
       return if @scanner.eos?
       return next_token if @scanner.scan(WHITESPACE)

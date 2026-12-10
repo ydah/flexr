@@ -6,6 +6,8 @@
 
 TARGET_BYTES = Integer(ENV.fetch("FLEXR_JSON_BYTES", "10_000_000"), 10)
 PADDING_BYTES = Integer(ENV.fetch("FLEXR_JSON_PADDING_BYTES", "0"), 10)
+# One record per line exercises line tracking, which single-line input skips.
+SEPARATOR = ENV["FLEXR_JSON_NEWLINES"] == "1" ? ",\n" : ","
 abort "FLEXR_JSON_PADDING_BYTES must not be negative" if PADDING_BYTES.negative?
 
 RECORD = %({"answer":42#{' ' * PADDING_BYTES},"name":"flexr"}).freeze
@@ -14,8 +16,8 @@ abort "FLEXR_JSON_BYTES must be at least #{RECORD.bytesize + 3}" if RECORD.bytes
 
 json = +"["
 first = true
-while json.bytesize + RECORD.bytesize + 1 < TARGET_BYTES
-  json << "," unless first
+while json.bytesize + RECORD.bytesize + SEPARATOR.bytesize < TARGET_BYTES
+  json << SEPARATOR unless first
   json << RECORD
   first = false
 end
