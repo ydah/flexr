@@ -52,6 +52,25 @@ RSpec.describe "specialized direct scanner" do
     end
   end
 
+  it "collects valid UTF-8 input together and keeps character columns" do
+    with_lexer(source) do |lexer|
+      input = "abc é 123 " * 20
+      scanner = lexer.new(input)
+      calls = 0
+      trace = TracePoint.new(:return) do |event|
+        calls += 1 if event.method_id == :__flexr_generated_token_batch && event.self.equal?(scanner) && event.return_value
+      end
+
+      tokens = trace.enable(target_thread: Thread.current) { scanner.tokens }
+      reference = lexer.new(input)
+      expect(calls).to eq(1)
+      expect(tokens).to eq(reference.each_token.to_a)
+      expect(scanner.last_location.to_h).to eq(reference.last_location.to_h)
+      expect(scanner.last_location).to have_attributes(byte_begin: 219, column_begin: 200, column_end: 201)
+      expect(lexer.new("#{input}\xFF".b.force_encoding(Encoding::UTF_8)).each_token.first).to eq([:WORD, "abc"])
+    end
+  end
+
   it "preserves errors, prior reads, alternate channels, and action hooks" do
     with_lexer(source) do |lexer|
       prefix = "abc 123 " * 20
