@@ -64,7 +64,11 @@ module Flexr
           @valid_utf8_input && !__flexr_recovers_unmatched? && !token_limit_required? && !scan_steps_guarded?
 
         @__flexr_native_cursor = Cursor.build(self)
-        extend GeneratedScan if @__flexr_native_cursor && @generated_scanner
+        return unless @__flexr_native_cursor && @generated_scanner
+
+        extend GeneratedScan
+        # The generated next_token loop scans without scan_one, which the native cursor replaces.
+        @generated_loop = false
       end
 
       attr_reader :__flexr_native_cursor
