@@ -35,6 +35,26 @@ RSpec.describe Flexr::Runtime::Location do
     expect(location.instance_variable_get(:@column_values)).to eq([1, 2])
   end
 
+  it "tracks lines across ASCII tokens after seeking backward" do
+    klass = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/"[^"]*"/, emit: :STRING)
+      rule(/[ \n]+/, skip: true)
+    end
+    input = "ab\ncd \"e\n\nf\" g\n\nh"
+    scan = lambda do |lexer|
+      Array.new(5) { lexer.next_token.location.then { |l| [l.line_begin, l.column_begin, l.line_end, l.column_end] } }
+    end
+    expected = scan.call(klass.new(+input, freeze_input: false))
+    lexer = klass.new(input)
+
+    expect(scan.call(lexer)).to eq(expected)
+    expect(expected.last).to eq([6, 1, 6, 2])
+    lexer.seek(0)
+    expect(scan.call(lexer)).to eq(expected)
+  end
+
   it "spans the complete token assembled with more" do
     lexer_class = Class.new(Flexr::Lexer) do
       token_kind :struct
