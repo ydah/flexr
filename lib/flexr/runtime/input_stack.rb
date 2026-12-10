@@ -5,6 +5,7 @@ module Flexr
     INPUT_STACK_FIELDS = (CHECKPOINT_FIELDS + %i[
       @buffer @filename @string_input @stable_input_end @valid_utf8_input @simple_location_input
       @token_limit_required @__flexr_input_id @__flexr_stable_scan_source
+      @__flexr_ascii_source @__flexr_newline_from @__flexr_newline_at
     ]).freeze
     private_constant :INPUT_STACK_FIELDS
 

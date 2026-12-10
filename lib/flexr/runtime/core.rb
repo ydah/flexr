@@ -403,7 +403,9 @@ module Flexr
         bytes = input.encoding == Encoding::UTF_8 ? input : input.dup.force_encoding(Encoding::UTF_8)
         bytes.valid_encoding?
       end)
-      @simple_location_input = @stable_input_end && @retain_input && input.ascii_only? && !input.include?("\n")
+      @__flexr_ascii_source = @stable_input_end && @retain_input && input.ascii_only? && input
+      @simple_location_input = @__flexr_ascii_source && !input.include?("\n")
+      @__flexr_newline_at = nil
       @token_limit_required = !@stable_input_end || @stable_input_end > @max_token_size
       @position = @match_start = @match_end = @text_start = 0
       @line = @column = @text_line = @text_column = 1
@@ -593,6 +595,28 @@ module Flexr
 
       if @simple_location_input
         @column += ending - starting
+        return
+      end
+
+      if (source = @__flexr_ascii_source)
+        # No newline lies in [@__flexr_newline_from, @__flexr_newline_at).
+        newline = @__flexr_newline_at
+        unless newline && @__flexr_newline_from <= starting && starting <= newline
+          newline = source.byteindex("\n", starting) || @stable_input_end
+          @__flexr_newline_from = starting
+        end
+        if newline >= ending
+          @column += ending - starting
+        else
+          while newline < ending
+            @line += 1
+            last = newline
+            newline = source.byteindex("\n", newline + 1) || @stable_input_end
+          end
+          @__flexr_newline_from = last + 1
+          @column = ending - last
+        end
+        @__flexr_newline_at = newline
         return
       end
 
