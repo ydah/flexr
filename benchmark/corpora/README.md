@@ -8,7 +8,16 @@ ruby benchmark/corpora/generate_json.rb > benchmark/corpora/json_10mb.json
 ```
 
 The default size is exactly 10,000,000 bytes. Set `FLEXR_JSON_BYTES` to produce
-a different deterministic size for local experiments.
+a different deterministic size for local experiments. Set `FLEXR_JSON_NEWLINES=1`
+to put each record on its own line, so line tracking is part of the measurement.
+
+Parsers read one token at a time. Pass `--api next_token` to `benchmark/run.rb`
+to measure that path instead of `tokens`:
+
+```sh
+FLEXR_JSON_NEWLINES=1 FLEXR_JSON_BYTES=1000000 ruby benchmark/corpora/generate_json.rb > tmp/json_lines.json
+ruby benchmark/run.rb --input-file tmp/json_lines.json --api next_token
+```
 
 ## Regexp acceptance
 

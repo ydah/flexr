@@ -15,6 +15,7 @@ module Flexr
   module Benchmarking
     DEFAULT_SPEC = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
     INPUT_MODES = %w[frozen mutable].freeze
+    APIS = %w[tokens next_token].freeze
     DEFAULT_INPUTS = {
       %r{/examples/json/} => ('{"answer": 42}' * 10_000).freeze,
       %r{/examples/toy_lang/} => ("answer + 12" * 10_000).freeze,
@@ -57,7 +58,7 @@ module Flexr
     def parse(args)
       options = {
         spec: DEFAULT_SPEC, input_file: nil, baseline: nil, write_baseline: nil,
-        iterations: 3, threshold: 0.10, json: false, help: false, input_mode: nil, verify_parity: false
+        iterations: 3, threshold: 0.10, json: false, help: false, input_mode: nil, verify_parity: false, api: "tokens"
       }
       until args.empty?
         case (argument = args.shift)
@@ -72,6 +73,11 @@ module Flexr
           raise ArgumentError, "--input-mode must be frozen or mutable" unless INPUT_MODES.include?(mode)
 
           options[:input_mode] = mode
+        when "--api"
+          api = required_argument!(args, argument)
+          raise ArgumentError, "--api must be tokens or next_token" unless APIS.include?(api)
+
+          options[:api] = api
         when "--verify-parity"
           options[:verify_parity] = true
         when "--baseline"
@@ -107,7 +113,7 @@ module Flexr
       end
 
       out.puts "spec: #{result.fetch('spec')}"
-      out.puts "input_bytes: #{result.fetch('input_bytes')}, tokens: #{result.fetch('tokens')}"
+      out.puts "input_bytes: #{result.fetch('input_bytes')}, tokens: #{result.fetch('tokens')}, api: #{result.fetch('api')}"
       result.fetch("modes").each do |mode, metrics|
         out.puts "#{mode}: #{metrics.fetch('mb_per_s')} MB/s, #{metrics.fetch('tokens_per_s')} tokens/s, " \
           "#{metrics.fetch('allocations_per_token')} allocations/token"
@@ -118,7 +124,7 @@ module Flexr
     end
 
     def usage(out, status: 0)
-      out.puts "Usage: ruby benchmark/run.rb [--spec PATH] [--input-file PATH] [--input-mode frozen|mutable] " \
+      out.puts "Usage: ruby benchmark/run.rb [--spec PATH] [--input-file PATH] [--input-mode frozen|mutable] [--api tokens|next_token] " \
                "[--verify-parity] [--baseline PATH] [--write-baseline PATH] [--json]"
       status
     end
@@ -146,6 +152,7 @@ module Flexr
           "input_sha256" => Digest::SHA256.hexdigest(input),
           "input_bytes" => input.bytesize,
           "input_mode" => input.frozen? ? "frozen" : "mutable",
+          "api" => @options.fetch(:api),
           "tokens" => runtime.fetch("tokens"),
           "iterations" => @options.fetch(:iterations),
           "modes" => { "runtime" => runtime, "generated" => generated }
@@ -224,12 +231,12 @@ module Flexr
 
       def measure_class(klass, input)
         iterations = @options.fetch(:iterations)
-        iterations.times { klass.new(input).tokens }
+        iterations.times { scan(klass, input) }
         GC.start
         allocated_before = GC.stat.fetch(:total_allocated_objects)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         tokens = nil
-        iterations.times { tokens = klass.new(input).tokens }
+        iterations.times { tokens = scan(klass, input) }
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         allocated = GC.stat.fetch(:total_allocated_objects) - allocated_before
         bytes_per_second = input.bytesize * iterations / [elapsed, Float::EPSILON].max
@@ -240,6 +247,18 @@ module Flexr
           "tokens_per_s" => (token_count * iterations / [elapsed, Float::EPSILON].max).round,
           "allocations_per_token" => (allocated.to_f / [token_count * iterations, 1].max).round(3)
         }
+      end
+
+      # Parsers pull tokens one at a time, so next_token measures the per-call path that tokens batches away.
+      def scan(klass, input)
+        return klass.new(input).tokens unless @options.fetch(:api) == "next_token"
+
+        lexer = klass.new(input)
+        tokens = []
+        while (token = lexer.next_token)
+          tokens << token
+        end
+        tokens
       end
 
       def load_runtime(source_path)
@@ -323,6 +342,7 @@ module Flexr
 
       def identity_matches?(baseline, result)
         return false if baseline.key?("input_mode") && baseline["input_mode"] != result["input_mode"]
+        return false if baseline.fetch("api", "tokens") != result.fetch("api", "tokens")
 
         %w[spec source_sha256 source_bytes input_sha256 input_bytes tokens].all? do |key|
           baseline[key] == result[key]
