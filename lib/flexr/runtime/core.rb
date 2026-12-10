@@ -641,6 +641,10 @@ module Flexr
     def location_after(starting, ending, line:, column:)
       return [line, column] if ending <= starting
 
+      newline = @__flexr_newline_at
+      return [line, column + ending - starting] if @simple_location_input ||
+        (newline && @__flexr_ascii_source && @__flexr_newline_from <= starting && ending <= newline)
+
       value = location_value(starting, ending)
       location_bytes = value.b
       newline_count = location_bytes.count("\n")

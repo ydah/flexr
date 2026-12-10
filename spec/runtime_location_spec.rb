@@ -35,6 +35,30 @@ RSpec.describe Flexr::Runtime::Location do
     expect(location.instance_variable_get(:@column_values)).to eq([1, 2])
   end
 
+  it "shares one frozen copy of a mutable filename across locations" do
+    filename = +"input.rb"
+    lexer = lexer_class.new("ab", filename: filename)
+    first = lexer.next_token.location
+    second = lexer.next_token.location
+    filename << ".bak"
+
+    expect(first.filename).to eq("input.rb").and be_frozen
+    expect(second.filename).to equal(first.filename)
+  end
+
+  it "ends a token that consumes a newline at the start of the next line" do
+    klass = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/![a-z]*\n/, emit: :LINE)
+      rule(/\n/, skip: true)
+    end
+    lexer = klass.new("ab\n!c\nd")
+    locations = Array.new(3) { lexer.next_token.location.then { |l| [l.line_begin, l.column_begin, l.line_end, l.column_end] } }
+
+    expect(locations).to eq([[1, 1, 1, 3], [2, 1, 3, 1], [3, 1, 3, 2]])
+  end
+
   it "tracks lines across ASCII tokens after seeking backward" do
     klass = Class.new(Flexr::Lexer) do
       token_kind :struct
