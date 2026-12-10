@@ -492,7 +492,7 @@ module Flexr
               @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
               !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
               (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
-              source.singleton_methods.empty? && source.ascii_only? &&
+              source.singleton_methods.empty? && @valid_utf8_input &&
               Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
               method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
 
