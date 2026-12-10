@@ -20,6 +20,27 @@ RSpec.describe "parser token expectations" do
     expect(lexer.new(" /abc/").next_token(expect: [:REGEXP])).to eq([:REGEXP, "/abc/"])
   end
 
+  it "reuses the expectation of a frozen Array and rereads a mutable one" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(%r{/[^/]+/}, emit: :REGEXP)
+      rule("/", emit: :DIV)
+      rule(/[a-z]+/, emit: :IDENT)
+    end
+    division = [:DIV].freeze
+    scanner = lexer.new("////b/")
+    expect(scanner.next_token(expect: division)).to eq([:DIV, "/"])
+    expect(scanner.next_token(expect: division)).to eq([:DIV, "/"])
+
+    mutable = [:DIV]
+    expect(scanner.next_token(expect: mutable)).to eq([:DIV, "/"])
+    mutable.replace([:REGEXP])
+    expect(scanner.next_token(expect: mutable)).to eq([:REGEXP, "/b/"])
+
+    invalid = ["DIV"].freeze
+    2.times { expect { scanner.next_token(expect: invalid) }.to raise_error(ArgumentError, /expect:/) }
+    expect(scanner.next_token(expect: division)).to be_nil
+  end
+
   it "keeps unannotated actions eligible and filters declared action outputs" do
     dynamic = Class.new(Flexr::Lexer) do
       rule("ab") { emit :AB }

@@ -61,7 +61,14 @@ module Flexr
         return token unless token == false
       end
 
-      expected = Configuration.expected_tokens!(expect).to_h { |type| [type, true] } unless expect.nil?
+      unless expect.nil?
+        # Parsers pass the same frozen Array for a state, so its set is built once.
+        expected = @__flexr_expected if expect.frozen? && expect.equal?(@__flexr_expect)
+        unless expected
+          expected = @__flexr_expected = Configuration.expected_tokens!(expect).to_h { |type| [type, true] }
+          @__flexr_expect = expect
+        end
+      end
 
       until @halted
         activate_pending_inputs if @__flexr_pending_inputs
