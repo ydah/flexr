@@ -16,7 +16,7 @@ RSpec.describe "specialized direct scanner" do
     RUBY
   end
 
-  it "uses the specialized matcher with ordinary frozen ASCII and still calls execute" do
+  it "scans ordinary frozen input in the generated next_token loop and still calls execute" do
     with_lexer(source) do |lexer|
       scanner = lexer.new("abc 123")
       observed = []
@@ -24,7 +24,8 @@ RSpec.describe "specialized direct scanner" do
         observed << rule.index
         super(rule)
       end
-      expect(scanner).to receive(:__flexr_generated_scan_stable_direct).exactly(3).times.and_call_original
+      expect(scanner).to receive(:__flexr_generated_next_token).exactly(3).times.and_call_original
+      expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct)
       expect(scanner.tokens).to eq([[:WORD, "abc"], [:NUMBER, 123]])
       expect(observed).to eq([1, 0, 2])
       expect(scanner.byte_pos).to eq(7)
@@ -118,6 +119,39 @@ RSpec.describe "specialized direct scanner" do
       expect(scanner.tokens).to eq(([[:EQ, "="], [:DOUBLE_EQ, "=="]] * 32) + [[:EQ, "="]])
       expect(scanner.text).to eq(" ")
       expect(scanner.last_location).to have_attributes(byte_begin: 161, byte_end: 162, line_begin: 33, column_begin: 2)
+    end
+  end
+
+  it "matches the runtime lexer for skips, UTF-8, and newlines in the generated next_token loop" do
+    specification = <<~'RUBY'
+      require "flexr"
+      class SpecializedScannerFixture < Flexr::Lexer
+        backend :direct
+        rule(/[ \n]+/, skip: true)
+        rule(/[a-z]+/) { emit :WORD, text }
+        rule(/é+/) { emit :ACCENT, text }
+        rule(/<[a-z]*>/) { emit :TAG, text }
+        rule(/[0-9]/) { emit :DIGIT, text }
+      end
+    RUBY
+    input = "ab <cd>\n123 é\n\nxyz <> é9"
+    scan = lambda do |scanner|
+      rows = []
+      while (token = scanner.next_token)
+        location = scanner.last_location
+        rows << [token, location.byte_begin, location.byte_end, location.line_begin, location.line_end,
+                 location.column_begin, location.column_end]
+      end
+      rows
+    end
+    runtime = Module.new.tap { |namespace| namespace.module_eval(specification) }.const_get(:SpecializedScannerFixture)
+    expected = scan.call(runtime.new(input))
+    expect(expected.map(&:first)).to eq([[:WORD, "ab"], [:TAG, "<cd>"], [:DIGIT, "1"], [:DIGIT, "2"], [:DIGIT, "3"],
+                                         [:ACCENT, "é"], [:WORD, "xyz"], [:TAG, "<>"], [:ACCENT, "é"], [:DIGIT, "9"]])
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new(input)
+      expect(scanner).to receive(:__flexr_generated_next_token).at_least(10).times.and_call_original
+      expect(scan.call(scanner)).to eq(expected)
     end
   end
 

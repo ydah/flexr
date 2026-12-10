@@ -204,7 +204,7 @@ RSpec.describe "single scan kernel" do
     }.each do |options, (layout, buffer_layout)|
       generated = Flexr::Generator.new(path, options: options).generate
       fixed = kernel.loop_source(layout: layout, winners: layout != :dfa, indent: "")
-      body = generated[/^( *)while \(byte = source\.getbyte\(cursor\)\)\n.*?^\1return best\n/m]
+      body = generated[/def __flexr_generated_scan_simple\(.*?\n\K( *)while \(byte = source\.getbyte\(cursor\)\)\n.*?^\1return best\n/m]
       expect(body).not_to be_nil, options.inspect
       indent = body[/\A */]
       expect(body.lines.map { |line| line.delete_prefix(indent) }).to eq(fixed.map { |line| "#{line}\n" }), options.inspect

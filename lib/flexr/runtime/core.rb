@@ -40,6 +40,7 @@ module Flexr
       @interpreter = nil
       @generated_scanner = generated_runtime? && respond_to?(:scan_one, true) && !@buffer.push_source
       @generated_execute = generated_runtime? && respond_to?(:__flexr_generated_execute, true)
+      @generated_loop = respond_to?(:__flexr_generated_next_token, true)
     end
 
     attr_reader :filename, :error_mode, :buffer, :max_token_size, :max_lookahead_size, :steps
@@ -55,6 +56,11 @@ module Flexr
     end
 
     def next_token(expect: nil)
+      if expect.nil? && @generated_loop
+        token = __flexr_generated_next_token
+        return token unless token == false
+      end
+
       expected = Configuration.expected_tokens!(expect).to_h { |type| [type, true] } unless expect.nil?
 
       until @halted

@@ -568,12 +568,8 @@ module Flexr
             position = byte_pos
             return unless valid_utf8_at?(position)
 
-            start, transitions, classes, ec, winners = (@__flexr_generated_stable_layout ||= begin
-              dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
-              rules = self.class.__flexr_rules
-              matches = dfa.accepts.map { |entries| rules.fetch(entries.first.rule_index) unless entries.empty? }
-              [dfa.start, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec, matches.freeze].freeze
-            end)
+            start, transitions, classes, ec, winners =
+              (@__flexr_generated_stable_layout ||= __flexr_generated_stable_layout)
             current = start
             cursor = position
             while (byte = source.getbyte(cursor))
@@ -595,7 +591,75 @@ module Flexr
             match.total_end_pos = ending
             match
           end
-          private :__flexr_generated_scan_stable_direct
+
+          def __flexr_generated_stable_layout
+            dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
+            rules = self.class.__flexr_rules
+            matches = dfa.accepts.map { |entries| rules.fetch(entries.first.rule_index) unless entries.empty? }
+            [dfa.start, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec, matches.freeze].freeze
+          end
+
+          # Scans, runs actions, and tracks locations until a token, keeping skipped tokens in this loop.
+          # Returns false where next_token has to take over, such as at EOF or without a match.
+          def __flexr_generated_next_token
+            source = @__flexr_stable_scan_source
+            return false unless @generated_scanner && source && @valid_utf8_input && !@max_steps && !@cancellation &&
+              !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)
+            unless @__flexr_generated_direct_source.equal?(source)
+              return false unless source.instance_of?(String) && source.singleton_methods.empty?
+
+              @__flexr_generated_direct_source = source
+            end
+            limit = @stable_input_end
+            start, transitions, classes, ec, winners =
+              (@__flexr_generated_stable_layout ||= __flexr_generated_stable_layout)
+            while true
+              position = @position
+              return false if position >= limit || @halted || @pending || @more_start || @state != :initial ||
+                @__flexr_pending_inputs || @__flexr_input_frames
+
+              current = start
+              cursor = position
+              winner = nil
+              while (byte = source.getbyte(cursor))
+                current = transitions[(current * classes) + ec[byte]]
+                break if current < 0
+
+                cursor += 1
+                if (rule = winners[current])
+                  winner = rule
+                  ending = cursor
+                end
+              end
+              return false unless winner
+
+              @match_start = @text_start = position
+              @match_end = ending
+              @text_line = @line
+              @text_column = @column
+              @matched = nil
+              @more_requested = false
+              @position = ending
+              @active_rule = winner
+              begin
+                execute(winner)
+                finalize_more if @more_requested
+                unless @position > position && @non_progress_signatures.empty?
+                  match = Flexr::Runtime::Match.new(rule: winner, start_pos: position, end_pos: ending, total_end_pos: ending)
+                  ensure_progress!(match, :initial, empty_match: false)
+                end
+                update_position
+              ensure
+                @active_rule = nil
+              end
+              token = @pending
+              next unless token
+
+              @pending = nil
+              return token
+            end
+          end
+          private :__flexr_generated_scan_stable_direct, :__flexr_generated_stable_layout, :__flexr_generated_next_token
         RUBY
       end
 
