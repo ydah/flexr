@@ -39,6 +39,7 @@ module Flexr
       @on_error = nil
       @interpreter = nil
       @generated_scanner = generated_runtime? && respond_to?(:scan_one, true) && !@buffer.push_source
+      @generated_execute = generated_runtime? && respond_to?(:__flexr_generated_execute, true)
     end
 
     attr_reader :filename, :error_mode, :buffer, :max_token_size, :max_lookahead_size, :steps
@@ -417,7 +418,7 @@ module Flexr
     end
 
     def execute(rule)
-      return __flexr_generated_execute(rule) if generated_runtime? && respond_to?(:__flexr_generated_execute, true)
+      return __flexr_generated_execute(rule) if @generated_execute
 
       case rule.action
       when :skip
