@@ -28,45 +28,54 @@ module Flexr
       end
 
       def refine(partitions, predecessors, class_count)
-        worklist = partitions.dup
-        pending = {}.compare_by_identity
-        partitions.each { |partition| pending[partition] = true }
+        blocks = partitions.dup
+        block_of = []
+        blocks.each_with_index { |block, id| block.each { |state| block_of[state] = id } }
+        worklist = (0...blocks.length).to_a
+        pending = Array.new(blocks.length, true)
         cursor = 0
         while cursor < worklist.length
-          splitter = worklist.fetch(cursor)
+          splitter_id = worklist.fetch(cursor)
           cursor += 1
-          next unless pending.delete(splitter)
+          next unless pending[splitter_id]
 
+          pending[splitter_id] = false
+          splitter = blocks.fetch(splitter_id)
           class_count.times do |class_id|
-            marked = splitter.each_with_object({}) do |state, result|
-              predecessors[class_id][state].each { |predecessor| result[predecessor] = true }
+            marked = {}
+            splitter.each do |state|
+              predecessors[class_id][state].each { |predecessor| marked[predecessor] = true }
             end
             next if marked.empty?
 
-            partitions = split_partitions(partitions, marked, worklist, pending)
+            touched = marked.each_key.group_by { |state| block_of[state] }
+            split_blocks(touched, marked, blocks, block_of, worklist, pending)
           end
         end
-        partitions
+        blocks
       end
 
-      def split_partitions(partitions, marked, worklist, pending)
-        partitions.flat_map do |partition|
-          inside, outside = partition.partition { |state| marked[state] }
-          next [partition] if inside.empty? || outside.empty?
+      def split_blocks(touched, marked, blocks, block_of, worklist, pending)
+        touched.each do |id, states|
+          block = blocks.fetch(id)
+          next if states.length == block.length
 
-          if pending.delete(partition)
-            enqueue(inside, worklist, pending)
-            enqueue(outside, worklist, pending)
+          inside, outside = block.partition { |state| marked[state] }
+          new_id = blocks.length
+          blocks[id] = outside
+          blocks << inside
+          inside.each { |state| block_of[state] = new_id }
+          if pending[id]
+            enqueue(new_id, worklist, pending)
           else
-            enqueue(inside.length <= outside.length ? inside : outside, worklist, pending)
+            enqueue(inside.length <= outside.length ? new_id : id, worklist, pending)
           end
-          [inside, outside]
         end
       end
 
-      def enqueue(partition, worklist, pending)
-        worklist << partition
-        pending[partition] = true
+      def enqueue(id, worklist, pending)
+        worklist << id
+        pending[id] = true
       end
 
       def rebuild(dfa, partitions, dead)
