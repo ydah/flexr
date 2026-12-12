@@ -11,7 +11,8 @@ module Flexr
         "word" => "Word", "space" => "Space", "Alnum" => "Alnum", "Word" => "Word",
         "Space" => "Space", "XDigit" => "XDigit", "Cntrl" => "Cntrl",
         "Lower" => "Lowercase", "Lowercase" => "Lowercase",
-        "Upper" => "Uppercase", "Uppercase" => "Uppercase"
+        "Upper" => "Uppercase", "Uppercase" => "Uppercase",
+        "Blank" => "POSIX_blank", "Graph" => "POSIX_graph", "Print" => "POSIX_print"
       }.freeze
       ASCII_WORD = [[0x30, 0x39], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a]].each(&:freeze).freeze
       CACHE = {} # rubocop:disable Style/MutableConstant
@@ -44,17 +45,32 @@ module Flexr
 
       def known?(name)
         canonical = canonical_name(name)
-        canonical.start_with?("POSIX_") || Data::PROPERTIES.key?(canonical)
+        canonical.start_with?("POSIX_") || Data::PROPERTIES.key?(canonical) || extended_properties.key?(canonical)
       end
 
       def canonical_name(name)
         raw = name.to_s.strip
-        raw = raw.split("=", 2).last if raw.include?("=")
+        prefix, value = raw.split("=", 2)
+        raw = value if value && normalize_name(prefix) != "age"
         normalized = normalize_name(raw)
         alias_entry = ALIASES.find { |candidate, _canonical| normalize_name(candidate) == normalized }
         return alias_entry.last if alias_entry
 
-        Data::PROPERTIES.keys.find { |candidate| normalize_name(candidate) == normalized } || raw
+        Data::PROPERTIES.keys.find { |candidate| normalize_name(candidate) == normalized } ||
+          extended_names.fetch(normalized, raw)
+      end
+
+      def extended_properties
+        extended_names
+        Data::EXTENDED_PROPERTIES
+      end
+
+      def extended_names
+        @extended_names ||= begin
+          require_relative "data/extended_properties" unless defined?(Data::EXTENDED_PROPERTIES)
+          names = Data::PROPERTY_ALIASES.to_h { |name, canonical| [normalize_name(name), canonical] }
+          names.merge(Data::EXTENDED_PROPERTIES.keys.to_h { |name| [normalize_name(name), name] }).freeze
+        end
       end
 
       def normalize_name(name)
@@ -66,7 +82,7 @@ module Flexr
         when "Alnum"
           posix_ranges("alnum")
         else
-          Data::PROPERTIES.fetch(canonical)
+          Data::PROPERTIES.fetch(canonical) { extended_properties.fetch(canonical) }
         end
       rescue KeyError
         raise CompileError, "unknown Unicode property: #{original_name}"

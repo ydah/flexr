@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "open3"
+require "rbconfig"
+
 RSpec.describe "Unicode POSIX and property matching" do
   it "matches Ruby for Unicode POSIX classes" do
     {
@@ -139,6 +142,51 @@ RSpec.describe "Unicode POSIX and property matching" do
       dfa = Flexr.compile_pattern(Regexp.new("\\p{#{name}}"))
       expect(dfa.accept?(positive)).to be(true)
       expect(dfa.accept?(negative)).to be(false)
+    end
+  end
+
+  it "accepts the property names Ruby accepts" do
+    {
+      "\\p{Emoji_Presentation}" => { "😀" => true, "a" => false },
+      "\\P{Emoji}" => { "a" => true, "😀" => false },
+      "\\p{White_Space}" => { "\u3000" => true, "a" => false },
+      "\\p{WSpace}" => { " " => true, "a" => false },
+      "\\p{Grek}" => { "α" => true, "a" => false },
+      "\\p{Unknown}" => { "\u{378}" => true, "a" => false },
+      "\\p{Uppercase_Letter}" => { "A" => true, "a" => false },
+      "(?i:\\p{Uppercase_Letter})" => { "a" => true, "1" => false },
+      "\\p{Punct}" => { "!" => true, "$" => false },
+      "\\p{Graph}" => { "a" => true, " " => false, "\u{378}" => false },
+      "\\p{Print}" => { " " => true, "\n" => false },
+      "\\p{Blank}" => { "\t" => true, "\n" => false },
+      "\\p{In_Basic_Latin}" => { "a" => true, "é" => false },
+      "\\p{in-greek-and-coptic}" => { "α" => true, "a" => false },
+      "\\p{In_No_Block}" => { "\u{2FE0}" => true, "a" => false },
+      "\\p{Age=6.0}" => { "a" => true, "😀" => false },
+      "\\p{Age=6.1}" => { "😀" => true }
+    }.each do |source, examples|
+      dfa = Flexr.compile_pattern(Regexp.new(source))
+      examples.each { |input, expected| expect(dfa.accept?(input)).to eq(expected), "#{source} on #{input.inspect}" }
+    end
+  end
+
+  it "embeds the extra property tables in a standalone firstmatch lexer that names one" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "emoji.flexr.rb")
+      standalone = File.join(directory, "emoji.standalone.rb")
+      File.binwrite(path, <<~RUBY)
+        class EmojiLexer < Flexr::Lexer
+          backend :firstmatch
+          rule(/\\p{Emoji_Presentation}+/, emit: :EMOJI)
+          rule(/./m, emit: :CHAR)
+        end
+      RUBY
+      Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
+
+      runner = 'load ARGV.fetch(0); print EmojiLexer.new("a😀").tokens.inspect'
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", runner, standalone)
+      expect(status).to be_success, stderr
+      expect(stdout).to eq([[:CHAR, "a"], [:EMOJI, "😀"]].inspect)
     end
   end
 
