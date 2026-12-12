@@ -23,6 +23,22 @@ RSpec.describe "Unicode POSIX and property matching" do
     end
   end
 
+  it "defines alnum, graph, print, and punct as Ruby does" do
+    {
+      "[[:alnum:]]" => { "a" => true, "٢" => true, "Ⅻ" => true, "²" => false, "½" => false },
+      "\\p{Alnum}" => { "a" => true, "²" => false },
+      "[[:graph:]]" => { "a" => true, "\u{378}" => false, "\u{E000}" => true, " " => false },
+      "[[:print:]]" => { "a" => true, "\u{378}" => false, " " => true, "\u{3000}" => true, "\n" => false },
+      "[[:punct:]]" => { "!" => true, "$" => true, "+" => true, "~" => true, "—" => true, "€" => false },
+      "(?i:[[:^upper:]])" => { "a" => true, "A" => true, "1" => true },
+      "(?i:[[:^lower:]])" => { "a" => true, "A" => true },
+      "(?i:[^[:upper:]])" => { "a" => false, "A" => false, "1" => true }
+    }.each do |source, examples|
+      dfa = Flexr.compile_pattern(Regexp.new(source))
+      examples.each { |input, expected| expect(dfa.accept?(input)).to eq(expected), "#{source} on #{input.inspect}" }
+    end
+  end
+
   it "uses the vendored UCD as the POSIX and property oracle" do
     cases = [
       [/[[:alpha:]]/, [0x345].pack("U")],

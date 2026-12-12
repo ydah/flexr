@@ -368,8 +368,11 @@ module Flexr
         raw_name = read_until(":]")
         inner_negated = raw_name.start_with?("^")
         name = raw_name.delete_prefix("^")
-        return [[AST::Property, inner_negated, "POSIX_#{name}", ignorecase?]] if
-          @encoding != Encoding::BINARY && POSIX_CLASSES.include?(name)
+        if @encoding != Encoding::BINARY && POSIX_CLASSES.include?(name)
+          return [[AST::Property, false, "POSIX_^#{name}", true]] if inner_negated && ignorecase?
+
+          return [[AST::Property, inner_negated, "POSIX_#{name}", ignorecase?]]
+        end
 
         ranges = case name
         when "alnum" then [[48, 57], [65, 90], [97, 122]]
