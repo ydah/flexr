@@ -171,6 +171,8 @@ RSpec.describe "trailing context rule examples" do
 
   %i[table direct firstmatch].each do |backend|
     it "rejects trailing context with an unknown property when #{backend} compiles" do
+      allow(Flexr::Unicode::Property).to receive(:known?).and_call_original
+      allow(Flexr::Unicode::Property).to receive(:known?).with("Emoji").and_return(false)
       lexer = Class.new(Flexr::Lexer) do
         backend backend
         rule(/a/, followed_by: /\p{Emoji}/, emit: :A)
