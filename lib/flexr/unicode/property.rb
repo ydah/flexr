@@ -64,7 +64,7 @@ module Flexr
       def property_ranges(canonical, original_name)
         case canonical
         when "Alnum"
-          merge_ranges(Data::PROPERTIES.fetch("Alnum") + Data::PROPERTIES.fetch("Other_Alphabetic"))
+          posix_ranges("alnum")
         else
           Data::PROPERTIES.fetch(canonical)
         end
@@ -84,19 +84,21 @@ module Flexr
       end
 
       def posix_ranges(name)
+        return complement(posix_ranges(name.delete_prefix("^"))) if name.start_with?("^")
+
         alpha = Data::PROPERTIES.fetch("Alphabetic")
         case name
-        when "alnum" then merge_ranges(Data::PROPERTIES.fetch("Alnum") + alpha)
+        when "alnum" then merge_ranges(alpha + Data::PROPERTIES.fetch("Nd"))
         when "alpha" then alpha
         when "blank"
           [[0x09, 0x09], [0x20, 0x20], [0xa0, 0xa0], [0x1680, 0x1680],
            [0x2000, 0x200a], [0x202f, 0x202f], [0x205f, 0x205f], [0x3000, 0x3000]]
         when "cntrl" then Data::PROPERTIES.fetch("Cntrl")
         when "digit" then Data::PROPERTIES.fetch("Nd")
-        when "graph" then complement(merge_ranges(Data::PROPERTIES.fetch("Space") + Data::PROPERTIES.fetch("Cntrl")))
+        when "graph" then complement(merge_ranges(%w[Space Cc Cn Cs].flat_map { |category| Data::PROPERTIES.fetch(category) }))
         when "lower" then merge_ranges(Data::PROPERTIES.fetch("Ll") + Data::PROPERTIES.fetch("Lowercase"))
-        when "print" then complement(Data::PROPERTIES.fetch("Cntrl"))
-        when "punct" then Data::PROPERTIES.fetch("P")
+        when "print" then merge_ranges(posix_ranges("graph") + Data::PROPERTIES.fetch("Zs"))
+        when "punct" then merge_ranges(Data::PROPERTIES.fetch("P") + "$+<=>^`|~".bytes.map { |byte| [byte, byte] })
         when "space" then Data::PROPERTIES.fetch("Space")
         when "upper" then merge_ranges(Data::PROPERTIES.fetch("Lu") + Data::PROPERTIES.fetch("Uppercase"))
         when "word" then Data::PROPERTIES.fetch("Word")
