@@ -180,6 +180,17 @@ RSpec.describe "trailing context rule examples" do
     end
   end
 
+  it "compiles trailing context once for all instances of a lexer class" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/x/, followed_by: /\p{L}+/, emit: :X)
+      rule(/\p{L}/, emit: :L)
+    end
+    expect(lexer.new("xé").tokens).to eq([[:X, "x"], [:L, "é"]])
+
+    expect(Flexr).not_to receive(:compile_pattern)
+    expect(lexer.new("xé").tokens).to eq([[:X, "x"], [:L, "é"]])
+  end
+
   it "does not split a UTF-8 character between the body and lookahead" do
     lexer = lexer_class do
       rule(/\xC3/n, followed_by: /\xA9/n, emit: :BYTE)
