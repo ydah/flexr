@@ -40,6 +40,8 @@ jobs:
           bundler-cache: true
       - run: bundle exec rake test:differential
         if: matrix.shard == 0
+      - run: bundle exec rake test:random_rules
+        if: matrix.shard == 1
       - run: bundle exec rake fuzz
         env:
           FLEXR_FUZZ_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}

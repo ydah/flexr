@@ -19,7 +19,7 @@ Run the focused test first, then the relevant contract checks:
 bundle exec rspec spec/cli_spec.rb
 bundle exec rake docs:verify
 bundle exec rake modes:equivalence generated:verify golden:verify
-bundle exec rake test:differential fuzz
+bundle exec rake test:differential test:random_rules fuzz
 ```
 
 The CI workflows also check Unicode invariants, acceleration equivalence,
@@ -49,7 +49,7 @@ Those workflows skip changes limited to Markdown and the product site.
 
 ## Replay a verification mismatch
 
-`test:differential` and `fuzz` save the first mismatch in
+`test:differential`, `test:random_rules`, and `fuzz` save the first mismatch in
 `tmp/verification-failures/` and exit with status 1.
 The differential-fuzz workflow splits the seeded fuzz cases across three jobs.
 To run one shard locally, set `FLEXR_FUZZ_SHARD` to a zero-based `INDEX/TOTAL`,

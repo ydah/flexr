@@ -29,7 +29,7 @@ jobs:
       - run: bundle exec rake docs:verify
       - run: bundle exec rake modes:equivalence golden:verify accel:equivalence dogfood:verify
       - run: bundle exec rake generated:verify unicode:verify examples:check
-      - run: bundle exec rake test:differential fuzz
+      - run: bundle exec rake test:differential test:random_rules fuzz
       - run: bundle exec rake bench:regression
         env:
           FLEXR_BENCHMARK_PORTABLE: "1"

@@ -9,7 +9,7 @@ bundle exec rubocop
 bundle exec rake docs:verify
 bundle exec rake modes:equivalence golden:verify accel:equivalence dogfood:verify
 bundle exec rake generated:verify unicode:verify examples:check
-bundle exec rake test:differential fuzz
+bundle exec rake test:differential test:random_rules fuzz
 bundle exec rake bench:regression
 ```
 

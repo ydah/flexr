@@ -12,6 +12,7 @@ require "flexr"
 require_relative "tools/regexp_tokenizer_reference"
 require_relative "tools/verification_failure"
 require_relative "tools/golden"
+require_relative "tools/random_rules"
 
 RSpec::Core::RakeTask.new(:spec)
 task test: :spec
@@ -158,6 +159,11 @@ module FlexrVerification
     [host_expected, (compiled[key] ||= Flexr.compile_pattern(pattern)).accept?(input)]
   end
 
+  def random_rules_mismatch(rules, backend, input, expected, actual)
+    "random rules mismatch: #{backend} input=#{input.inspect} expected=#{expected.inspect} actual=#{actual.inspect}\n" \
+      "#{RandomRules.lexer_body(rules)}"
+  end
+
   def differential_mismatch(pattern, input, expected, actual)
     "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected.inspect} actual=#{actual.inspect}"
   end
@@ -217,6 +223,17 @@ module FlexrVerification
         expected = lexer_outcome(runtime_lexer, input, **FUZZ_OPTIONS)
         actual = lexer_outcome(generated_lexer, input, **FUZZ_OPTIONS)
         abort fuzz_mismatch(spec, input, expected, actual) unless expected == actual
+      end
+    when "test:random_rules"
+      rules = record.fetch("rules")
+      raise ArgumentError, "invalid rules in verification failure" unless rules.is_a?(Array) && rules.all?(Hash)
+
+      lexers = RandomRules.lexers(rules, "FlexrRandomRulesLexer")
+      abort "random rules replay skipped: flexr rejects the rules" unless lexers
+      expected = RandomRules.expected(rules, input)
+      lexers.each do |backend, lexer|
+        actual = RandomRules.outcome(lexer, input)
+        abort random_rules_mismatch(rules, backend, input, expected, actual) unless actual == expected
       end
     else
       raise ArgumentError, "unknown verification task: #{task.inspect}"
@@ -653,6 +670,48 @@ namespace :test do
     puts "differential: #{independent_cases} independent cases passed " \
          "(#{version_mismatches} host/vendored Unicode differences skipped; " \
          "#{fold_sensitive.length} fold-sensitive lazy patterns rejected)"
+  end
+
+  desc "Compare random rule sets in every backend with a brute-force reading of the matching rules"
+  task :random_rules do
+    cases = Integer(ENV.fetch("FLEXR_RANDOM_RULES_CASES", "150"), 10)
+    seed = Integer(ENV.fetch("FLEXR_SEED", "17"), 10)
+    random = Random.new(seed)
+    rules_module = FlexrVerification::RandomRules
+    built = 0
+    cases.times do |index|
+      rules = rules_module.rules(random)
+      inputs = Array.new(20) { rules_module.input(random) }
+      begin
+        lexers = rules_module.lexers(rules, "FlexrRandomRulesLexer")
+      rescue Flexr::CompileError => e
+        FlexrVerification::FailureCase.abort_with_record(
+          "random rules: the generator rejects rules that the runtime compiles: #{e.message}\n" \
+          "#{rules_module.lexer_body(rules)}",
+          root: FlexrVerification::ROOT, task: "test:random_rules", seed: seed, case: index + 1, input: "",
+          rules: rules, backend: "generated", expected: "compiled", actual: e.message
+        )
+      end
+      next unless lexers
+
+      built += 1
+      inputs.each do |input|
+        expected = rules_module.expected(rules, input)
+        lexers.each do |backend, lexer|
+          actual = rules_module.outcome(lexer, input)
+          next if actual == expected
+
+          FlexrVerification::FailureCase.abort_with_record(
+            FlexrVerification.random_rules_mismatch(rules, backend, input, expected, actual),
+            root: FlexrVerification::ROOT, task: "test:random_rules", seed: seed, case: index + 1, input: input,
+            rules: rules, backend: backend, expected: expected, actual: actual
+          )
+        end
+      end
+    end
+    abort "random_rules: flexr compiled none of the #{cases} rule sets" if built.zero?
+
+    puts "random_rules: #{built} of #{cases} rule sets passed in table, direct, and generated lexers"
   end
 end
 
