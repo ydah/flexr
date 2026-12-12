@@ -97,6 +97,26 @@ RSpec.describe "runtime lexical error continuations" do
     end
   end
 
+  it "searches for a raised error's continuation only when it is read" do
+    lexer = Class.new(Flexr::Lexer) { rule(/ab[cd]/, emit: :WORD) }
+    searches = 0
+    allow(Flexr::Runtime.const_get(:ErrorContinuation)).to receive(:new).and_wrap_original do |original, *arguments|
+      original.call(*arguments).tap do |search|
+        allow(search).to receive(:find).and_wrap_original do |find|
+          searches += 1
+          find.call
+        end
+      end
+    end
+
+    expect { lexer.new("ab!").next_token }.to raise_error(Flexr::LexError) do |error|
+      expect(searches).to eq(0)
+      expect(error.continuation).to have_attributes(byte_pos: 2, suffix: "c")
+      expect(error.diagnostic).to have_attributes(location: [2, 3])
+      expect(searches).to eq(1)
+    end
+  end
+
   it "keeps the callback's one-byte recovery and gives it the continuation data" do
     lexer = Class.new(Flexr::Lexer) { rule(/ab[cd]/, emit: :WORD) }
     scanner = lexer.new("ab!")

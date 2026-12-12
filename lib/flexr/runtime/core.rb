@@ -532,7 +532,7 @@ module Flexr
         [continuation, continuation && unmatched_input_diagnostic(continuation, buffer)]
       end
       source = @__flexr_stable_scan_source
-      @on_error && source.instance_of?(String) && source.singleton_methods.empty? ? build : build.call
+      source.instance_of?(String) && source.singleton_methods.empty? ? build : build.call
     end
 
     def unmatched_input_diagnostic(continuation, buffer)

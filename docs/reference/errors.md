@@ -60,8 +60,8 @@ instance-specific control. Any other result raises
 
 When scanning fails on a byte or reaches EOF partway through a token,
 `LexError#continuation` describes how the caller can complete the matched
-prefix. The lexer computes it only on failure, when it raises or passes
-the error to an `on_error` callback.
+prefix. The lexer computes it only on failure. For a `String` input, it
+searches when `continuation` or `diagnostic` is first read.
 
 - `byte_pos` is the absolute byte offset after the matched prefix.
 - `expected_bytes` contains inclusive byte ranges. Each byte can begin a
