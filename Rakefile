@@ -711,7 +711,7 @@ namespace :test do
     end
     abort "random_rules: flexr compiled none of the #{cases} rule sets" if built.zero?
 
-    puts "random_rules: #{built} of #{cases} rule sets passed in table, direct, and generated lexers"
+    puts "random_rules: #{built} of #{cases} rule sets passed in table, direct, and generated lexers from String and IO input"
   end
 end
 
