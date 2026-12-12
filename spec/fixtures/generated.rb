@@ -134,7 +134,7 @@ module GeneratedFixture
     end
     def __flexr_generated_acceleration_region(dfa, state)
       @__flexr_generated_accel_regions ||= {}
-      regions = (@__flexr_generated_accel_regions[dfa] ||= Flexr::Automaton::Accel.extract(dfa).to_h { |region| [region.state, region] })
+      regions = (@__flexr_generated_accel_regions[dfa] ||= Hash.new { |cache, key| cache[key] = Flexr::Automaton::Accel.region(dfa, key) })
       region = regions[state]
       return unless region
       return if @__flexr_generated_disabled_auto_accel&.key?(region)
@@ -236,7 +236,7 @@ module GeneratedFixture
   end
 end
 
-# spec-digest: sha256:7b1c112ef49a48e18e10ededc12704dc375c58567328cbd124e61cbebbc430d9
+# spec-digest: sha256:5e1d0201d87e0d68cbd049f54f5113c49cd9f34448d9509b9cc24c419124024f
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

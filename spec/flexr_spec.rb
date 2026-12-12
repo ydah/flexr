@@ -177,7 +177,7 @@ RSpec.describe Flexr do
     expect(generated).to include("DIGIT = /[0-9]/")
     expect(generated).to include(
       "def scan_one", "def __flexr_generated_execute", "def __flexr_generated_accelerate",
-      "Flexr::Automaton::Accel.extract"
+      "Flexr::Automaton::Accel.region"
     )
     expect(generated).not_to include("rule(/")
     load output
@@ -229,7 +229,7 @@ RSpec.describe Flexr do
     Flexr::Generator.new(path, output: output).generate
     load output
 
-    expect(Flexr::Automaton::Accel).to receive(:extract).and_call_original
+    expect(Flexr::Automaton::Accel).to receive(:region).at_least(:once).and_call_original
     expect(BinaryAccelFixture.new("a".b * 100, freeze_input: false).tokens).to eq([[:A, "a".b * 100]])
   ensure
     Object.send(:remove_const, :BinaryAccelFixture) if Object.const_defined?(:BinaryAccelFixture, false)

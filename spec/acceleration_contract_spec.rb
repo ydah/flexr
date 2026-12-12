@@ -35,6 +35,30 @@ RSpec.describe "acceleration contracts" do
     expect(Flexr::Automaton::Accel).to have_received(:self_loop_set).at_most(states / 10).times
   end
 
+  it "finds acceleration regions only for the DFA states a generated scan of an IO reaches" do
+    source_path = File.join(Dir.tmpdir, "flexr-lazy-accel-#{Process.pid}.flexr.rb")
+    output_path = "#{source_path}.generated.rb"
+    File.write(source_path, <<~RUBY)
+      class GeneratedLazyAccelerationFixture < Flexr::Lexer
+        rule(/\\p{L}[\\p{L}\\p{N}_]*/, emit: :WORD)
+        rule(/\\s+/, skip: true)
+      end
+    RUBY
+    Flexr::Generator.new(source_path, output: output_path).generate
+    load output_path
+    lexer = GeneratedLazyAccelerationFixture
+    states = lexer.__flexr_runtime_compiled.machines.fetch(:initial).dfa.states
+    allow(Flexr::Automaton::Accel).to receive(:self_loop_set).and_call_original
+
+    expect(lexer.new(StringIO.new("ab dé_1 " * 20)).tokens).to eq([[:WORD, "ab"], [:WORD, "dé_1"]] * 20)
+    expect(Flexr::Automaton::Accel).to have_received(:self_loop_set).at_most(states / 10).times
+  ensure
+    Object.send(:remove_const, :GeneratedLazyAccelerationFixture) if
+      Object.const_defined?(:GeneratedLazyAccelerationFixture, false)
+    FileUtils.rm_f(source_path)
+    FileUtils.rm_f(output_path)
+  end
+
   it "uses StringScanner for auto in generated lexers and preserves tokens" do
     source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr.rb")
     output_path = "#{source_path}.generated.rb"

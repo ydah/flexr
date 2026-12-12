@@ -262,7 +262,7 @@ module Flexr
         lines << "#{indent}end"
         lines << "#{indent}def __flexr_generated_acceleration_region(dfa, state)"
         lines << "#{indent}  @__flexr_generated_accel_regions ||= {}"
-        lines << "#{indent}  regions = (@__flexr_generated_accel_regions[dfa] ||= Flexr::Automaton::Accel.extract(dfa).to_h { |region| [region.state, region] })"
+        lines << "#{indent}  regions = (@__flexr_generated_accel_regions[dfa] ||= Hash.new { |cache, key| cache[key] = Flexr::Automaton::Accel.region(dfa, key) })"
         lines << "#{indent}  region = regions[state]"
         lines << "#{indent}  return unless region"
         lines << "#{indent}  return if @__flexr_generated_disabled_auto_accel&.key?(region)"
