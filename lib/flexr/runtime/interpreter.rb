@@ -191,20 +191,14 @@ module Flexr
       end
 
       def acceleration_regions_for(machine)
-        @acceleration_regions ||= {}
-        return @acceleration_regions[machine.dfa] if @acceleration_regions.key?(machine.dfa)
-
-        @acceleration_regions[machine.dfa] = Automaton::Accel.extract(machine.dfa).filter_map do |region|
-          next if region.bytes.any? { |byte| byte >= 128 }
-
-          accepting = machine.dfa.accepts[region.state]
-          next if accepting.any? do |acceptance|
-            rule = @rules.fetch(acceptance.rule_index)
-            acceptance.bol_only || acceptance.end_anchor || rule.trailing
+        dfa = machine.dfa
+        (@acceleration_regions ||= {})[dfa] ||= Hash.new do |regions, state|
+          region = Automaton::Accel.region(dfa, state)
+          region = nil unless region&.bytes&.all? { |byte| byte < 128 } && dfa.accepts[state].none? do |acceptance|
+            acceptance.bol_only || acceptance.end_anchor || @rules.fetch(acceptance.rule_index).trailing
           end
-
-          [region.state, region]
-        end.to_h
+          regions[state] = region
+        end
       end
 
       def ensure_token_size!(end_position, position, rule: nil)
