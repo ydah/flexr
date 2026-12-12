@@ -100,7 +100,7 @@ RSpec.describe "longest-match backup" do
     input = "a\x80".b.force_encoding(Encoding::UTF_8)
     lexer = lexer_class.new(StringIO.new(input), error_mode: :token, chunk_size: 1)
 
-    expect(lexer.tokens).to eq([[:A, "a"], [:error, "\x80".b]])
+    expect(lexer.tokens).to eq([[:A, "a"], [:error, input.byteslice(1)]])
   end
 
   it "scopes failures to the input before resuming a suspended scanner" do

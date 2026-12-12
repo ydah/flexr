@@ -9,7 +9,7 @@ module Flexr
       attr_accessor :capture_source_exposed
 
       def initialize(input, chunk_size: DEFAULT_CHUNK_SIZE, max_buffer_size: 64 * 1024 * 1024,
-                     retain_input: true, freeze_input: false, filename: nil)
+                     retain_input: true, freeze_input: false, filename: nil, encoding: Encoding::BINARY)
         raise ArgumentError, "chunk_size must be positive" unless chunk_size.to_i.positive?
         raise ArgumentError, "max_buffer_size must be non-negative" if max_buffer_size.to_i.negative?
 
@@ -23,7 +23,7 @@ module Flexr
         raise ArgumentError, "input must be a String or IO" if @io && !@io.respond_to?(:read)
         @push_source = input if @io && input.is_a?(Push::Source)
 
-        @source = input.is_a?(String) ? input : String.new(encoding: Encoding::BINARY)
+        @source = input.is_a?(String) ? input : String.new(encoding: encoding)
         @eof = @io.nil?
         ensure_buffer_size!(@source.bytesize)
         return unless freeze_input && input.is_a?(String) && !input.frozen?
@@ -91,8 +91,7 @@ module Flexr
             break
           end
 
-          @source.force_encoding(chunk.encoding) if @source.empty?
-          @source << chunk
+          @source << (chunk.encoding == @source.encoding ? chunk : chunk.b.force_encoding(@source.encoding))
         end
         bytesize >= end_position
       end
