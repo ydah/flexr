@@ -22,6 +22,18 @@ RSpec.describe "push lexing" do
     expect { stream.feed("!") }.to raise_error(IOError)
   end
 
+  it "measures the backup bound once for all push lexers of a class" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/\p{L}+/, emit: :WORD)
+      rule(/\s+/, skip: true)
+    end
+    tokens = ->(push) { push.feed("ab é") + push.finish }
+    expect(tokens.call(lexer.push)).to eq([[:WORD, "ab"], [:WORD, "é"]])
+
+    expect(Flexr::Automaton::BackupAnalysis).not_to receive(:new)
+    expect(tokens.call(lexer.push)).to eq([[:WORD, "ab"], [:WORD, "é"]])
+  end
+
   it "runs rule and EOF actions once across feed, empty input, and finish" do
     actions = []
     lexer = Class.new(Flexr::Lexer) do

@@ -31,7 +31,7 @@ module Flexr
         interpreter = Class.new(Interpreter)
         interpreter.set_temporary_name("Flexr::Runtime::Interpreter(#{lexer_class.name || 'anonymous lexer'}: #{layouts.join(', ')})")
         ScanKernel.define(interpreter, :interpreter, layouts: layouts)
-        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {} })
+        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {} })
         interpreter.prepend(SharedTables)
       end
 
@@ -42,6 +42,11 @@ module Flexr
 
         def trailing_dfa(pattern)
           self.class::SHARED_TABLES[:trailing][pattern] ||= super
+        end
+
+        def push_backup_bytes(dfa)
+          bounds = self.class::SHARED_TABLES[:push_backup]
+          bounds.fetch(dfa) { bounds[dfa] = super }
         end
       end
 
