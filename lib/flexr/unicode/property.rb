@@ -42,6 +42,11 @@ module Flexr
         end
       end
 
+      def known?(name)
+        canonical = canonical_name(name)
+        canonical.start_with?("POSIX_") || Data::PROPERTIES.key?(canonical)
+      end
+
       def canonical_name(name)
         raw = name.to_s.strip
         raw = raw.split("=", 2).last if raw.include?("=")
