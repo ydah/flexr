@@ -59,6 +59,33 @@ RSpec.describe "verification failure replay" do
     end
   end
 
+  it "saves a random rules mismatch and replays its rules against the current compiler" do
+    mutation = <<~RUBY
+      Flexr::DSL.prepend(Module.new { def rule(pattern, priority: 0, **options, &action) = super(pattern, **options, &action) })
+    RUBY
+
+    Dir.mktmpdir do |dir|
+      env = { "FLEXR_FAILURE_DIR" => dir, "FLEXR_RANDOM_RULES_CASES" => "40", "FLEXR_SEED" => "17" }
+      _stdout, stderr, status = run_task("test:random_rules", env, mutation)
+      expect(status.exitstatus).to eq(1)
+      expect(stderr).to include("random rules mismatch:")
+      path = Dir.glob(File.join(dir, "*.json")).fetch(0)
+
+      failure = JSON.parse(File.read(path))
+      expect(failure).to include("task" => "test:random_rules", "seed" => 17)
+      expect(failure.fetch("rules")).to all(include("source", "priority", "followed_by", "reject"))
+
+      replay_env = env.merge("FLEXR_FAILURE_CASE" => path, "FLEXR_SEED" => "invalid")
+      _stdout, replay_error, replay_status = run_task("verification:replay", replay_env, mutation)
+      expect(replay_status.exitstatus).to eq(1)
+      expect(replay_error.lines).to include(stderr.lines.first)
+
+      stdout, stderr, status = run_task("verification:replay", replay_env)
+      expect(status).to be_success, stderr
+      expect(stdout).to include("test:random_rules", "passed")
+    end
+  end
+
   it "preserves the global case number and bytes for a fuzz mismatch in a shard" do
     mutation = <<~RUBY
       module DivergeOnInvalidUTF8
