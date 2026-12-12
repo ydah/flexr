@@ -50,9 +50,7 @@ RSpec.describe "keyword tables" do
     with_spec do |path, directory|
       scope = Module.new
       scope.module_eval(source, path)
-      expect(scope::KeywordLexer.new(StringIO.new(input), chunk_size: 1).tokens).to(
-        eq(expected.map { |type, value| [type, value.b] })
-      )
+      expect(scope::KeywordLexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected)
       generated = Module.new
       generated.module_eval(Flexr::Generator.new(path).generate, path)
       expect(generated::KeywordLexer.new(input).tokens).to eq(expected)

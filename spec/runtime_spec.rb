@@ -139,6 +139,23 @@ RSpec.describe "Flexr runtime" do
     expect(lexer.input.valid_encoding?).to be(true)
   end
 
+  it "gives IO input the lexer encoding although IO#read returns binary chunks" do
+    lexer_class = Class.new(Flexr::Lexer) do
+      rule(/./) { text.length == 1 ? emit(:CHAR, text) : emit(:BYTES, text) }
+    end
+    binary_class = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/./n) { emit :BYTE, text }
+    end
+
+    [1, 2, 64].each do |chunk_size|
+      tokens = lexer_class.new(StringIO.new("aé"), chunk_size: chunk_size).tokens
+      expect(tokens).to eq([[:CHAR, "a"], [:CHAR, "é"]])
+      expect(tokens.map { |_, text| text.encoding }).to all(eq(Encoding::UTF_8))
+      expect(binary_class.new(StringIO.new("é"), chunk_size: chunk_size).tokens).to eq([[:BYTE, "\xC3".b], [:BYTE, "\xA9".b]])
+    end
+  end
+
   it "does not drain an IO for a short reference match" do
     input = RuntimeChunkedInput.new("a" * 100_000)
     lexer_class = Class.new(Flexr::Lexer) do

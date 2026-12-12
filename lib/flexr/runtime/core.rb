@@ -21,7 +21,7 @@ module Flexr
       config = self.class.__flexr_config
       @buffer = Runtime::Buffer.new(
         input, chunk_size: chunk_size, max_buffer_size: max_buffer_size,
-        retain_input: retain_input, freeze_input: freeze_input, filename: filename
+        retain_input: retain_input, freeze_input: freeze_input, filename: filename, encoding: config.encoding
       )
       @retain_input = retain_input
       @freeze_input = freeze_input

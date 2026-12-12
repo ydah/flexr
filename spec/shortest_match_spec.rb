@@ -62,9 +62,9 @@ RSpec.describe "shortest-match states" do
     end
 
     scanner = ->(input) { lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false) }
-    expect(scanner.call("é\n").next_token).to eq([:LINE, "é".b])
-    expect(scanner.call("é!").next_token).to eq([:PAIR, "é!".b])
-    expect(scanner.call("xé\n").next_token).to eq([:PAIR, "é\n".b])
+    expect(scanner.call("é\n").next_token).to eq([:LINE, "é"])
+    expect(scanner.call("é!").next_token).to eq([:PAIR, "é!"])
+    expect(scanner.call("xé\n").next_token).to eq([:PAIR, "é\n"])
   end
 
   it "returns a selected token without another body read or scan step" do

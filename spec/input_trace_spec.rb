@@ -141,7 +141,7 @@ RSpec.describe "input tracing" do
     end
     trace = Flexr::Trace.new(lexer.new(StringIO.new("xyé"), chunk_size: 1, retain_input: false))
 
-    expect(trace.run).to eq([[:OTHER, "x"], [:OTHER, "y"], [:OTHER, "é".b]])
+    expect(trace.run).to eq([[:OTHER, "x"], [:OTHER, "y"], [:OTHER, "é"]])
     expect(trace.steps.first[:candidates].map { |candidate| candidate[:rule] }).to eq([1])
   end
 
