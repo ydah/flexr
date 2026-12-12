@@ -182,6 +182,31 @@ RSpec.describe "trailing context rule examples" do
     end
   end
 
+  it "rejects trailing context over the DFA state limit when the lexer compiles" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/x/, followed_by: /[ab]*a[ab]{3}/, emit: :X)
+      rule(/./m, emit: :C)
+    end
+    lexer.__flexr_config.options[:max_dfa_states] = 8
+
+    expect { lexer.compile! }.to raise_error(Flexr::CompileError) do |error|
+      expect(error.diagnostic.code).to eq("FLEXR-E006")
+      expect(error.message).to eq("DFA state limit exceeded while compiling rule /x/, followed_by: /[ab]*a[ab]{3}/")
+    end
+  end
+
+  it "lexes with the trailing DFA that the compiler checked against the state limit" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/x/, followed_by: /[ab]*a[ab]{3}/, emit: :X)
+      rule(/./m, emit: :C)
+    end
+    lexer.__flexr_config.options[:max_dfa_states] = 32
+    allow(Flexr).to receive(:compile_pattern).and_call_original
+
+    expect(lexer.new("xabbb").tokens.first).to eq([:X, "x"])
+    expect(Flexr).not_to have_received(:compile_pattern)
+  end
+
   it "compiles trailing context once for all instances of a lexer class" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/x/, followed_by: /\p{L}+/, emit: :X)

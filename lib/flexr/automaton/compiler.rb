@@ -716,14 +716,14 @@ module Flexr
 
         ast = parse_regexp(rule.trailing)
         reject_lazy_quantifier(ast, "trailing context")
-        unless Regexp::AST.absence?(ast) || Regexp::AST.next_byte_assertion?(ast) || Regexp::AST.contextual?(ast)
-          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}") if Regexp::AST.nullable?(ast)
-          return
-        end
         @active_rules = [rule]
         body, bol_only, end_anchor = strip_anchors(ast)
         condition = Acceptance.new(rule_index: 0, pattern_index: 0, bol_only: bol_only, end_anchor: end_anchor)
         rule.trailing_dfa = determinize([[normalize_regexp(rule.trailing, body), condition]])
+        unless Regexp::AST.absence?(ast) || Regexp::AST.next_byte_assertion?(ast) || Regexp::AST.contextual?(ast)
+          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}") if Regexp::AST.nullable?(ast)
+          return
+        end
         return unless empty_acceptance(rule.trailing_dfa)
 
         reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}")
