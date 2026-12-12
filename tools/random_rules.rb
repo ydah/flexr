@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "flexr"
+require "stringio"
 require "tmpdir"
 
 module FlexrVerification
@@ -117,17 +118,22 @@ module FlexrVerification
       Object.const_get(name)
     end
 
+    # The String and an IO read one byte at a time must agree before their result is compared.
     def outcome(lexer, input)
-      scanner = lexer.new(input)
-      # A callback defers the continuation search, which the comparison does not read.
-      scanner.on_error = ->(_error) { :raise }
+      string = scan(lexer.new(input, error_mode: :token))
+      stream = scan(lexer.new(StringIO.new(input), chunk_size: 1, error_mode: :token))
+      string == stream ? string : { "string" => string, "io, chunk_size 1" => stream }
+    end
+
+    # An error token skips the continuation search, which a raised error runs for IO input.
+    def scan(scanner)
       tokens = []
       while (token = scanner.next_token)
+        return [tokens, scanner.byte_pos - token[1].bytesize] if token[0] == :error
+
         tokens << [token[0].to_s, token[1]]
       end
       [tokens, nil]
-    rescue Flexr::LexError => e
-      [tokens, e.byte_pos]
     rescue StandardError => e
       [tokens, "#{e.class}: #{e.message}"]
     end
