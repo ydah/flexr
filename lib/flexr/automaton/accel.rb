@@ -8,16 +8,18 @@ module Flexr
       module_function
 
       def extract(dfa)
-        dfa.transitions.each_index.filter_map do |state|
-          bytes = self_loop_set(dfa, state)
-          next if bytes.empty?
+        dfa.transitions.each_index.filter_map { |state| region(dfa, state) }
+      end
 
-          Region.new(
-            state: state, bytes: bytes.freeze,
-            regexp: regexp_for(bytes, binary: true),
-            utf8_regexp: bytes.all? { |byte| byte < 128 } ? regexp_for(bytes, binary: false) : nil
-          )
-        end
+      def region(dfa, state)
+        bytes = self_loop_set(dfa, state)
+        return if bytes.empty?
+
+        Region.new(
+          state: state, bytes: bytes.freeze,
+          regexp: regexp_for(bytes, binary: true),
+          utf8_regexp: bytes.all? { |byte| byte < 128 } ? regexp_for(bytes, binary: false) : nil
+        )
       end
 
       def self_loop_set(dfa, state)

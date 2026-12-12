@@ -22,6 +22,19 @@ RSpec.describe "acceleration contracts" do
     expect(StringScanner).to have_received(:new).at_least(:once)
   end
 
+  it "finds acceleration regions only for the DFA states a scan reaches" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/\bif\b/, emit: :IF)
+      rule(/\p{L}+/, emit: :WORD)
+      rule(/\s+/, skip: true)
+    end
+    states = lexer.dfa.machines.fetch(:initial).dfa.states
+    allow(Flexr::Automaton::Accel).to receive(:self_loop_set).and_call_original
+
+    expect(lexer.new("if xé " * 20).tokens).to eq([[:IF, "if"], [:WORD, "xé"]] * 20)
+    expect(Flexr::Automaton::Accel).to have_received(:self_loop_set).at_most(states / 10).times
+  end
+
   it "uses StringScanner for auto in generated lexers and preserves tokens" do
     source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr.rb")
     output_path = "#{source_path}.generated.rb"
