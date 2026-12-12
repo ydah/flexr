@@ -466,9 +466,10 @@ module Flexr
           nil
         when "p", "P"
           expect("{")
-          name = read_until("}")
+          raw_name = read_until("}")
+          name = raw_name.delete_prefix("^")
           raise CompileError, "unknown Unicode property: #{name}" unless Unicode::Property.known?(name)
-          ranges = [[AST::Property, char == "P", name, ignorecase?]]
+          ranges = [[AST::Property, (char == "P") ^ (raw_name != name), name, ignorecase?]]
           @last_ranges = ranges
           nil
         when "x"
