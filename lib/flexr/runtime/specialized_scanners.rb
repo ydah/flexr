@@ -31,7 +31,18 @@ module Flexr
         interpreter = Class.new(Interpreter)
         interpreter.set_temporary_name("Flexr::Runtime::Interpreter(#{lexer_class.name || 'anonymous lexer'}: #{layouts.join(', ')})")
         ScanKernel.define(interpreter, :interpreter, layouts: layouts)
-        interpreter
+        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {} })
+        interpreter.prepend(SharedTables)
+      end
+
+      module SharedTables
+        def acceleration_regions_for(machine)
+          self.class::SHARED_TABLES[:regions][machine.dfa] ||= super
+        end
+
+        def trailing_dfa(pattern)
+          self.class::SHARED_TABLES[:trailing][pattern] ||= super
+        end
       end
 
       module Construction
