@@ -79,6 +79,16 @@ RSpec.describe "Unicode POSIX and property matching" do
     end
   end
 
+  it "matches Ruby for caret-negated properties" do
+    %w[\p{^L} \P{^L} [\p{^L}a] [^\p{^L}] \p{^Greek} \p{^alpha}].each do |source|
+      dfa = Flexr.compile_pattern(Regexp.new(source))
+      reference = Regexp.new("\\A(?:#{source})\\z")
+      %w[a A 1 α Ω é _].each do |input|
+        expect(dfa.accept?(input)).to eq(reference.match?(input)), "#{source} on #{input}"
+      end
+    end
+  end
+
   it "keeps Unicode shorthand ASCII-based in BINARY mode" do
     {
       "d" => [["5", true], ["A", false]],
