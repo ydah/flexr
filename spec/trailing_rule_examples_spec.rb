@@ -158,13 +158,15 @@ RSpec.describe "trailing context rule examples" do
     expect(lexer.new("a\xff".b).next_token).to eq([:A, "a"])
   end
 
-  it "omits an example if the runtime cannot compile the trailing matcher" do
-    lexer = lexer_class do
-      rule(/a/, followed_by: /b*/, emit: :A)
-      rule(/a/, followed_by: /b*/, emit: :HIDDEN)
-    end
+  %i[table direct].each do |backend|
+    it "rejects trailing context that can match an empty string when #{backend} compiles" do
+      lexer = lexer_class(backend) { rule(/a/, followed_by: /b*/, emit: :A) }
 
-    expect(warnings(lexer).first.note).to be_nil
+      expect { lexer.compile! }.to raise_error(Flexr::CompileError) do |error|
+        expect(error.diagnostic.code).to eq("FLEXR-E005")
+        expect(error.diagnostic.message).to eq("trailing context for rule /a/, followed_by: /b*/ can match an empty string")
+      end
+    end
   end
 
   it "does not split a UTF-8 character between the body and lookahead" do

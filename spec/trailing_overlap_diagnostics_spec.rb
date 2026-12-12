@@ -158,14 +158,6 @@ RSpec.describe "trailing context overlap diagnostics" do
     expect(lexer.new("a\xff".b).next_token).to eq([:FIRST, "a"])
   end
 
-  it "omits a tie if the runtime cannot compile a trailing matcher" do
-    lexer = lexer_class do
-      rule(/a/, followed_by: /b*/, emit: :FIRST)
-      rule(/a/, followed_by: /b*/, emit: :SECOND)
-    end
-    expect(infos(lexer)).to be_empty
-  end
-
   it "checks empty bodies with nonempty trailing input without running actions" do
     actions = []
     lexer = lexer_class do
