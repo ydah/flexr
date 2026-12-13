@@ -105,6 +105,9 @@ module Flexr
       end
 
       def run(plan)
+        # Workers give instances of these classes singleton classes. Before ruby/ruby#20736, CRuby published a
+        # class's superclasses array unsafely when its first singleton class was made, so make one here first.
+        [plan.lexer_class, RelexScanner, Buffer, Interpreter].each { |klass| klass.allocate.singleton_class }
         running = []
         type_ids = @worker_tokens&.type_ids
         plan.chunks.each_with_object(running) do |chunk, pending|
