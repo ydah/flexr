@@ -123,12 +123,44 @@ def case_fold_table(path)
   table
 end
 
+def binary_property_names(path)
+  names = {}
+  File.foreach(path, encoding: "UTF-8") do |line|
+    fields = line.split("#", 2).first.strip.split(";").map(&:strip)
+    names[fields[1]] = true if fields.length == 2
+  end
+  names.keys.sort
+end
+
+def alias_rows(path)
+  File.foreach(path, encoding: "UTF-8").filter_map do |line|
+    fields = line.split("#", 2).first.strip.split(";").map(&:strip)
+    fields unless fields.length < 2 || fields.first.empty?
+  end
+end
+
+def range_rows(path)
+  File.foreach(path, encoding: "UTF-8").filter_map do |line|
+    fields = line.split("#", 2).first.strip.split(";").map(&:strip)
+    next if fields.length < 2 || fields.first.empty?
+
+    first, last = fields.first.split("..", 2).map { |value| Integer(value, 16) }
+    [first, last || first, fields[1]]
+  end
+end
+
 unicode_data = File.join(input, "UnicodeData.txt")
 scripts = File.join(input, "Scripts.txt")
 prop_list = File.join(input, "PropList.txt")
 case_folding = File.join(input, "CaseFolding.txt")
 derived_core = File.join(input, "DerivedCoreProperties.txt")
-[unicode_data, scripts, prop_list, case_folding, derived_core].each do |path|
+emoji_data = File.join(input, "emoji", "emoji-data.txt")
+blocks = File.join(input, "Blocks.txt")
+derived_age = File.join(input, "DerivedAge.txt")
+property_aliases = File.join(input, "PropertyAliases.txt")
+property_value_aliases = File.join(input, "PropertyValueAliases.txt")
+[unicode_data, scripts, prop_list, case_folding, derived_core, emoji_data, blocks, derived_age, property_aliases,
+ property_value_aliases].each do |path|
   abort "missing UCD file: #{path}" unless File.file?(path)
 end
 
@@ -175,6 +207,34 @@ end
 properties["Any"] = [[0, 0x10ffff]]
 properties["Assigned"] = complement_ranges(properties.fetch("Cn"))
 
+# Names Ruby accepts beyond the tables above. They are kept apart so that the
+# prebuilt UTF-8 automata, generated for every name in PROPERTIES, stay small.
+extended = {}
+[prop_list, derived_core, emoji_data].each do |path|
+  binary_property_names(path).each do |name|
+    extended[name] = property_file_ranges(path, [name]) unless properties.key?(name)
+  end
+end
+extended["Unknown"] = complement_ranges(merge_ranges(range_rows(scripts).map { |first, last, _| [first, last] }))
+range_rows(blocks).each { |first, last, name| extended["In_#{name.tr(' ', '_')}"] = [[first, last]] }
+extended["In_No_Block"] = complement_ranges(merge_ranges(range_rows(blocks).map { |first, last, _| [first, last] }))
+ages = range_rows(derived_age).group_by(&:last)
+assigned = []
+ages.keys.sort_by { |age| age.split(".").map(&:to_i) }.each do |age|
+  assigned = merge_ranges(assigned + ages.fetch(age).map { |first, last, _| [first, last] })
+  extended["Age=#{age}"] = assigned
+end
+
+aliases = {}
+value_names = alias_rows(property_value_aliases).filter_map { |names| names.drop(1) if %w[gc sc].include?(names.first) }
+(alias_rows(property_aliases) + value_names).each do |names|
+  names -= ["n/a"]
+  target = names.find { |name| properties.key?(name) || extended.key?(name) }
+  next unless target
+
+  names.each { |name| aliases[name] = target unless properties.key?(name) || extended.key?(name) }
+end
+
 version = unicode_version(input)
 File.write(File.join(output, "UNICODE_VERSION"), "#{version}\n")
 source = <<~RUBY
@@ -190,6 +250,20 @@ source = <<~RUBY
   end
 RUBY
 File.write(File.join(output, "properties.rb"), source)
+
+extended_source = <<~RUBY
+  # frozen_string_literal: true
+
+  module Flexr
+    module Unicode
+      module Data
+        EXTENDED_PROPERTIES = #{extended.inspect}.freeze
+        PROPERTY_ALIASES = #{aliases.inspect}.freeze
+      end
+    end
+  end
+RUBY
+File.write(File.join(output, "extended_properties.rb"), extended_source)
 
 fold_source = <<~RUBY
   # frozen_string_literal: true

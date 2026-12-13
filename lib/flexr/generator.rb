@@ -608,7 +608,11 @@ module Flexr
           effective_options(parsed)[:accel] == :strscan || profile&.whole_tokens&.any?
       end
       after_ir = sources.index("ir.rb") + 1
-      sources.insert(after_ir, *MATCHER_RUNTIME_SOURCES) if matcher_runtime?(parsed)
+      if matcher_runtime?(parsed)
+        sources.insert(after_ir, *MATCHER_RUNTIME_SOURCES)
+        sources.insert(sources.index("unicode/data/properties.rb") + 1, "unicode/data/extended_properties.rb") if
+          extended_unicode_properties?(parsed)
+      end
       sources.insert(after_ir, "pattern.rb") if parsed.uses_patterns ||
         parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
       sources.concat(feature_runtime_sources(parsed, compiled, parser_contexts))
@@ -691,6 +695,15 @@ module Flexr
 
     def matcher_runtime?(parsed)
       effective_backend(parsed) == :firstmatch || parsed.rules.any?(&:trailing)
+    end
+
+    def extended_unicode_properties?(parsed)
+      parsed.rules.flat_map { |rule| rule.patterns + [rule.trailing] }.grep(::Regexp).any? do |regexp|
+        regexp.source.scan(/\\[pP]\{\^?([^}]*)\}/).any? do |(name)|
+          canonical = Unicode::Property.canonical_name(name)
+          !canonical.start_with?("POSIX_") && !Unicode::Data::PROPERTIES.key?(canonical)
+        end
+      end
     end
 
     def reject?(parsed)
