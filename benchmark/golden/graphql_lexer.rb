@@ -155,7 +155,7 @@ module GraphqlExample
     end
     def __flexr_generated_acceleration_region(dfa, state)
       @__flexr_generated_accel_regions ||= {}
-      regions = (@__flexr_generated_accel_regions[dfa] ||= Flexr::Automaton::Accel.extract(dfa).to_h { |region| [region.state, region] })
+      regions = (@__flexr_generated_accel_regions[dfa] ||= Hash.new { |cache, key| cache[key] = Flexr::Automaton::Accel.region(dfa, key) })
       region = regions[state]
       return unless region
       return if @__flexr_generated_disabled_auto_accel&.key?(region)
