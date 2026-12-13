@@ -3,6 +3,32 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## [3.2.0](https://github.com/ydah/flexr/compare/v3.1.0...v3.2.0) - 2026-12-13
+
+### Upgrade from 3.1
+
+- A UTF-8 lexer that reads an IO now returns UTF-8 token text, as it does for String input. It returned binary text before. Code that calls `.b` on the text keeps working.
+- `compile!` now rejects lexers that used to compile and then raise while lexing: trailing context that can match an empty string (`FLEXR-E005`), an unknown Unicode property in trailing context, and trailing context over `max_dfa_states` (`FLEXR-E006`). Trailing context now uses the lexer's `max_dfa_states` instead of the default limit.
+
+### Unicode
+
+- Accept every Unicode property name Ruby 4.0 accepts, such as `White_Space`, `Emoji`, `Extended_Pictographic`, `In_Basic_Latin`, `Age=...`, and long and short aliases.
+- Read `\p{^L}` as `\P{L}`, as Ruby does.
+- `[[:alnum:]]`, `[[:graph:]]`, `[[:print:]]`, and `[[:punct:]]` now match the same characters as in Ruby. Under `/i`, `[[:^upper:]]` and `[[:^lower:]]` also match Ruby.
+
+### Performance
+
+- Generated lexers run scanning, actions, and location tracking in one `next_token` loop, and batch `tokens` for any valid UTF-8 input.
+- Line and column tracking no longer copies token text on ASCII input. `token_kind :struct` locations share one frozen filename.
+- `next_token(expect:)` builds its expectation set once per frozen Array.
+- A raised `LexError` searches for its continuation only when `continuation` or `diagnostic` is read.
+- Lexers find acceleration regions only for the DFA states a scan reaches, and runtime lexers share trailing DFAs, acceleration regions, and push backup bounds across instances.
+- DFA minimization is faster for rules with many character classes, such as Unicode properties.
+
+### Fixes
+
+- `parallel_tokens` no longer triggers a CRuby race that could crash Ruby 4.0 with a segmentation fault.
+
 ## [3.1.0](https://github.com/ydah/flexr/compare/v3.0.0...v3.1.0) - 2026-12-07
 
 ### Upgrade from 3.0
