@@ -6,7 +6,7 @@ require "stringio"
 require "spec_helper"
 
 RSpec.describe "flexr dot" do
-  let(:fixture) { File.expand_path("fixtures/generated.flexr.rb", __dir__) }
+  let(:fixture) { File.expand_path("fixtures/generated.flexr", __dir__) }
 
   def run_dot(spec = fixture)
     output = StringIO.new
@@ -27,24 +27,22 @@ RSpec.describe "flexr dot" do
 
   it "keeps state names in quoted node IDs and escapes them" do
     source = <<~RUBY
-      require "flexr"
-
+      %emits A
+      %x quoted_state
+      %%
+      <quoted_state>a  emit :A
+      %%
       class DotNamedStateLexer < Flexr::Lexer
-        emits :A
-
-        state :"quoted state" do
-          rule(/a/) { emit :A }
-        end
       end
     RUBY
-    path = File.join(Dir.tmpdir, "flexr-dot-state-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-dot-state-#{Process.pid}.flexr")
     File.binwrite(path, source)
 
     _status, dot, errors = run_dot(path)
 
     expect(errors).to be_empty
-    expect(dot).to include(Flexr::CLI.dot_quote("quoted state_0"))
-    expect(dot).to include(Flexr::CLI.dot_quote("quoted state_1"))
+    expect(dot).to include(Flexr::CLI.dot_quote("quoted_state_0"))
+    expect(dot).to include(Flexr::CLI.dot_quote("quoted_state_1"))
     expect(Flexr::CLI.dot_quote('quoted "state"')).to eq('"quoted \\"state\\""')
     expect(Flexr::CLI.dot_quote("slash\\path\nline\rreturn")).to eq('"slash\\\\path\\nline\\rreturn"')
   ensure

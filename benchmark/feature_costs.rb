@@ -13,67 +13,66 @@ module Flexr
     end
 
     module FeatureCosts
-      SKIP_SPACE = 'rule(/ +/, skip: true)'
-      WORD = 'rule(/[a-z]+/, emit: :WORD)'
-      LAYOUT = 'rule(/\n/, emit: :NL)'
+      SKIP_SPACE = "[ ]+  skip"
+      WORD = "[a-z]+  emit :WORD"
+      LAYOUT = '\n  emit :NL'
+      KEYWORDS = { "if" => :IF, "else" => :ELSE }.freeze
       MODES = %w[runtime generated].freeze
       VARIANTS = %w[without with].freeze
 
       CASES = {
         "next_token" => ["alpha beta ", [WORD, SKIP_SPACE], [WORD, SKIP_SPACE]],
-        "struct" => ["alpha beta ", [WORD, SKIP_SPACE], ["token_kind :struct", WORD, SKIP_SPACE]],
+        "struct" => ["alpha beta ", [WORD, SKIP_SPACE], ["%token_kind struct", WORD, SKIP_SPACE]],
         "states" => [
           "alpha #comment\nbeta ",
-          [WORD, SKIP_SPACE, 'rule(/#[^\n]*\n/, skip: true)'],
-          [WORD, SKIP_SPACE, 'rule("#") { push_state :comment }', "state :comment do",
-           '  rule(/[^\n]+/, skip: true)', '  rule(/\n/) { pop_state }', "end"]
+          [WORD, SKIP_SPACE, '"#"[^\n]*\n  skip'],
+          ["%x comment", WORD, SKIP_SPACE, '"#"  push_state :comment', '<comment>[^\n]+  skip', '<comment>\n  pop_state']
         ],
         "captures" => [
           "alpha beta ",
-          ['rule(/[a-z]+/) { emit :WORD, text }', SKIP_SPACE],
-          ['rule(/(?<word>[a-z]+)/) { emit :WORD, captures.fetch(:word) }', SKIP_SPACE]
+          ["[a-z]+  emit :WORD, text", SKIP_SPACE],
+          ["(?<word>[a-z]+)  emit :WORD, captures.fetch(:word)", SKIP_SPACE]
         ],
         "channels" => [
           "alpha  beta ",
-          [WORD, 'rule(/ +/, emit: :SPACE)'],
-          [WORD, 'rule(/ +/, channel: :trivia, emit: :SPACE)']
+          [WORD, "[ ]+  emit :SPACE"],
+          [WORD, "[ ]+  [channel: :trivia] emit :SPACE"]
         ],
         "expect" => ["alpha beta ", [WORD, SKIP_SPACE], [WORD, SKIP_SPACE]],
         "keywords" => [
           "if alpha else beta ",
-          ['KEYWORDS = {"if" => :IF, "else" => :ELSE}.freeze', 'rule(/[a-z]+/) { emit KEYWORDS.fetch(text, :WORD) }', SKIP_SPACE],
-          [WORD, 'keywords %w[if else], among: :WORD', SKIP_SPACE]
+          ["[a-z]+  emit Flexr::Benchmarking::FeatureCosts::KEYWORDS.fetch(text, :WORD)", SKIP_SPACE],
+          ['%keywords WORD "if" "else"', WORD, SKIP_SPACE]
         ],
         "priority" => [
           "alpha if beta ",
-          ['rule("if", emit: :IF)', WORD, SKIP_SPACE],
-          ['rule("if", emit: :IF, priority: 1)', WORD, SKIP_SPACE]
+          ['"if"  emit :IF', WORD, SKIP_SPACE],
+          ['"if"  [priority: 1] emit :IF', WORD, SKIP_SPACE]
         ],
-        "pattern_algebra" => [
+        "named_patterns" => [
           "abc ab c ",
-          ['rule(/[a-c]+/, emit: :WORD)', SKIP_SPACE],
-          ['rule(pattern(/[a-z]+/) & pattern(/[a-c]+/), emit: :WORD)', SKIP_SPACE]
+          ["[a-c]+  emit :WORD", SKIP_SPACE],
+          ["LETTER [a-c]", "{LETTER}+  emit :WORD", SKIP_SPACE]
         ],
         "delegation" => [
           "[alpha][beta]",
-          ['rule(/\[[a-z]+\]/) { emit :WORD, text.byteslice(1...-1) }'],
-          ['rule(/\[(?<word>[a-z]+)\]/) { delegate Flexr::Benchmarking::FeatureCostChild, capture: :word }']
+          ['\[[a-z]+\]  emit :WORD, text.byteslice(1...-1)'],
+          ['\[(?<word>[a-z]+)\]  delegate Flexr::Benchmarking::FeatureCostChild, capture: :word']
         ],
         "indentation" => [
           "root\n  child\n#end\n",
-          [WORD, LAYOUT, 'rule("  ") { emit :IN, nil }', 'rule("#") { emit :OUT, nil }'],
-          [WORD, LAYOUT, 'indentation newline: :NL, indent: :IN, dedent: :OUT', SKIP_SPACE, 'rule("#", skip: true)']
+          [WORD, LAYOUT, '"  "  emit :IN, nil', '"#"  emit :OUT, nil'],
+          ["%indentation newline: :NL, indent: :IN, dedent: :OUT", WORD, LAYOUT, SKIP_SPACE, '"#"  skip']
         ],
         "push_input" => [
           "@ tail ",
-          [WORD, SKIP_SPACE, 'rule("@") { emit :WORD, "alpha" }'],
-          [WORD, SKIP_SPACE, 'rule("@") { push_input("alpha") }']
+          [WORD, SKIP_SPACE, '"@"  emit :WORD, "alpha"'],
+          [WORD, SKIP_SPACE, '"@"  push_input("alpha")']
         ],
         "after_token" => [
           "alpha / beta / ",
-          [WORD, 'rule("/", emit: :DIV)', SKIP_SPACE],
-          [WORD, 'rule("/", emit: :DIV, after_token: :WORD)', 'rule(%r{/[a-z ]+/}, emit: :REGEX, not_after_token: :WORD)',
-           SKIP_SPACE]
+          [WORD, '"/"  emit :DIV', SKIP_SPACE],
+          [WORD, '"/"  [after_token: :WORD] emit :DIV', '"/"[a-z ]+"/"  [not_after_token: :WORD] emit :REGEX', SKIP_SPACE]
         ]
       }.freeze
 
@@ -132,15 +131,14 @@ module Flexr
         token_digests = {}
         Dir.mktmpdir("flexr-feature-costs") do |directory|
           VARIANTS.zip(bodies).each do |variant, body|
-            path = File.join(directory, "#{variant}.flexr.rb")
-            source = "# frozen_string_literal: true\n\nclass FeatureLexer < Flexr::Lexer\n  #{body.join("\n  ")}\nend\n"
+            path = File.join(directory, "#{variant}.flexr")
+            definitions, rules = body.partition { |line| line.match?(/\A(?:%|[A-Z]\w*\s)/) }
+            source = [*definitions, "%%", *rules, "%%", "class FeatureLexer < Flexr::Lexer", "end", ""].join("\n")
             File.binwrite(path, source)
             runtime_and_generated[variant] = MODES.to_h do |mode|
               started = monotonic
-              namespace = Module.new
-              code = mode == "generated" ? Flexr::Generator.new(path).generate : source
-              namespace.module_eval(code, path, 1)
-              scanner = namespace.const_get(:FeatureLexer, false)
+              code = mode == "generated" ? Flexr::Generator.new(path).generate : Source.ruby_source(path, source)
+              scanner = Source.load_ruby(code)::FeatureLexer
               scanner.compile!
               prepare = monotonic - started
               tokenize = -> { tokens(scanner.new(input), name, variant) }

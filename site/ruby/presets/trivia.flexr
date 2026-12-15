@@ -1,0 +1,8 @@
+%token_kind struct
+%%
+"#"[^\n]*  [channel: :comment] emit :comment
+\s+       [channel: :whitespace] emit :whitespace
+[a-z_]+   emit :WORD
+%%
+class Lexer < Flexr::Lexer
+end

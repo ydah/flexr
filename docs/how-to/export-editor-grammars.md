@@ -7,8 +7,8 @@ with a witness input.
 
 ## Export a TextMate grammar
 
-Copy [`examples/graphql/lexer.flexr.rb`](../../examples/graphql/lexer.flexr.rb)
-to `graphql.flexr.rb`. Map token kinds to TextMate scopes in `scopes.json`:
+Copy [`examples/graphql/lexer.flexr`](../../examples/graphql/lexer.flexr)
+to `graphql.flexr`. Map token kinds to TextMate scopes in `scopes.json`:
 
 ```json
 {
@@ -23,7 +23,7 @@ to `graphql.flexr.rb`. Map token kinds to TextMate scopes in `scopes.json`:
 ```
 
 ```sh
-flexr export graphql.flexr.rb --to textmate --token-map scopes.json -o graphql.tmLanguage.json
+flexr export graphql.flexr --to textmate --token-map scopes.json -o graphql.tmLanguage.json
 ```
 
 The command exits with status 0. The grammar's `scopeName` is
@@ -123,7 +123,7 @@ Monarch token names are free-form strings. Map them in
 ```
 
 ```sh
-flexr export graphql.flexr.rb --to monarch --token-map monarch-tokens.json -o graphql.monarch.json
+flexr export graphql.flexr --to monarch --token-map monarch-tokens.json -o graphql.monarch.json
 ```
 
 The JSON sets `"unicode": true`, `"includeLF": true`, and `"start": "root"`.
@@ -146,19 +146,19 @@ same text ranges as the TextMate scopes above.
 Editors try a state's patterns in order and take the first one that matches.
 Flexr takes the longest match. The exporter reports an input where the two
 choices differ. The TOML example lists `true|false` before its name rule. Copy
-[`examples/toml/lexer.flexr.rb`](../../examples/toml/lexer.flexr.rb) to
-`toml.flexr.rb` and export it:
+[`examples/toml/lexer.flexr`](../../examples/toml/lexer.flexr) to
+`toml.flexr` and export it:
 
 ```sh
-flexr export toml.flexr.rb --to textmate --token-map scopes.json -o toml.tmLanguage.json
+flexr export toml.flexr --to textmate --token-map scopes.json -o toml.tmLanguage.json
 ```
 
 ```text
 error[FLEXR-E036]: TextMate rule selection differs in state :initial for "true-" at byte 0
-  --> toml.flexr.rb:14:5
-   |
-14 |     rule(/[A-Za-z_][A-Za-z_0-9-]*/, emit: :NAME)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  --> toml.flexr:8:1
+  |
+8 | [A-Za-z_][A-Za-z_0-9-]*  emit :NAME
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 Flexr reads `true-` as one `NAME`, but an editor would stop after `true`. The

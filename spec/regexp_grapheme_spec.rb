@@ -88,13 +88,14 @@ RSpec.describe "regexp grapheme clusters" do
 
   it "embeds grapheme data and keeps only user captures in a standalone lexer" do
     Dir.mktmpdir("flexr-grapheme-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(spec, <<~'RUBY')
-        require "flexr"
+        %backend firstmatch
+        %%
+        (?<FlexrGrapheme0>\X)  emit :CLUSTER, captures
+        %%
         class GraphemeFixture < Flexr::Lexer
-          backend :firstmatch
-          rule(/(?<FlexrGrapheme0>\X)/) { emit :CLUSTER, captures }
         end
       RUBY
       Flexr::Generator.new(spec, output: output, options: { standalone: true }).generate

@@ -6,7 +6,7 @@ errors.
 ## Validate the specification
 
 ```sh
-flexr check lexer.flexr.rb --format json --warn all
+flexr check lexer.flexr --format json --warn all
 ```
 
 The command returns status 0 when the specification compiles, even when it has

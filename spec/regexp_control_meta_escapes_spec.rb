@@ -178,11 +178,12 @@ RSpec.describe "regexp control and meta escapes" do
     end
     expect_e014.call { Class.new(Flexr::Lexer) { rule(Regexp.new('\c?'), emit: :DEL) }.new("\x7f").tokens }
     Dir.mktmpdir("flexr-control-question-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.binwrite(path, <<~'RUBY')
-        require "flexr"
+        %%
+        \c?  emit :DEL
+        %%
         class ControlQuestionLexer < Flexr::Lexer
-          rule(::Regexp.new('\c?')) { emit :DEL }
         end
       RUBY
       [{}, { standalone: true }].each do |options|
@@ -196,24 +197,23 @@ RSpec.describe "regexp control and meta escapes" do
       "UTF-8",
       "",
       <<~'RULES',
-        rule(::Regexp.new('\C-_')) { emit :UNIT_SEPARATOR }
-        rule(/\c?/) { emit :LITERAL_CONTROL_QUESTION }
-        rule(::Regexp.new('[\cA-\C-c]+')) { emit :CONTROLS }
-        rule(::Regexp.new('\M-C\M-)')) { emit :E_ACUTE }
-        rule(::Regexp.new('x\c\\\\')) { emit :FILE_SEPARATOR }
-        rule(/./m) { emit :OTHER }
+        \C-_  emit :UNIT_SEPARATOR
+        \x7F  emit :LITERAL_CONTROL_QUESTION
+        [\cA-\C-c]+  emit :CONTROLS
+        \M-C\M-)  emit :E_ACUTE
+        x\c\\  emit :FILE_SEPARATOR
+        (?m:.)  emit :OTHER
       RULES
       "\x1f\x7f\x01\x02\x03\x04éx\x1c".b
     ],
     [
       "binary",
-      "# encoding: ascii-8bit\n",
+      "%encoding BINARY\n",
       <<~'RULES',
-        encoding Encoding::BINARY
-        rule(::Regexp.new('\M-a\c\M-b')) { emit :META_PAIR }
-        rule(::Regexp.new('\C-\M-?')) { emit :META_UNIT_SEPARATOR }
-        rule(::Regexp.new('[\M-\C-@-\M-\C-_]+')) { emit :META_CONTROLS }
-        rule(/./m) { emit :OTHER }
+        \M-a\c\M-b  emit :META_PAIR
+        \C-\M-?  emit :META_UNIT_SEPARATOR
+        [\M-\C-@-\M-\C-_]+  emit :META_CONTROLS
+        (?m:.)  emit :OTHER
       RULES
       "\xe1\x82\x80\x9f\x81\xe1\x9f\xff".b
     ]
@@ -232,24 +232,23 @@ RSpec.describe "regexp control and meta escapes" do
 
   def mode_tokens(magic, rules, input)
     Dir.mktmpdir("flexr-control-meta-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
-      File.binwrite(path, "#{magic}require \"flexr\"\nclass ControlMetaLexer < Flexr::Lexer\n" \
-                          "token_kind :struct\n#{rules}end\n")
+      File.binwrite(path, "#{magic}%token_kind struct\n%%\n#{rules}%%\nclass ControlMetaLexer < Flexr::Lexer\nend\n")
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
       runner = <<~RUNNER
         require "json"
         require "stringio"
-        load ARGV.fetch(0)
+        load ARGV.first
         STDIN.binmode
         tokens = ControlMetaLexer.new(StringIO.new(STDIN.read), chunk_size: 1).tokens.map do |token|
           [token.type, token.value.b.bytes, token.location.byte_begin, token.location.byte_end]
         end
         puts JSON.generate(tokens)
       RUNNER
-      [path, generated, standalone].map do |file|
+      [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command << "-Ilib" unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, stdin_data: input, binmode: true)

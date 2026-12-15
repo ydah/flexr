@@ -24,21 +24,21 @@ RSpec.describe "lexer test helpers" do
 
   it "passes initialization options to generated lexers" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %%
+        [0-9]+  emit :INTEGER, text.to_i
+        %%
         class TestHelperGeneratedLexer < Flexr::Lexer
-          rule(/[0-9]+/) { emit :INTEGER, text.to_i }
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(TestHelperGeneratedLexer).to tokenize("12", chunk_size: 1).as([[:INTEGER, 12]])
+      klass = load_fixture(output)::TestHelperGeneratedLexer
+      expect(klass).to tokenize("12", chunk_size: 1).as([[:INTEGER, 12]])
       expect do
-        expect(TestHelperGeneratedLexer).to tokenize("12", max_token_size: 1).as([])
+        expect(klass).to tokenize("12", max_token_size: 1).as([])
       end.to raise_error(Flexr::Runtime::TokenTooLargeError)
-    ensure
-      Object.send(:remove_const, :TestHelperGeneratedLexer) if Object.const_defined?(:TestHelperGeneratedLexer, false)
     end
   end
 
@@ -101,11 +101,13 @@ RSpec.describe "lexer test helpers" do
 
   it "runs Minitest assertions and snapshots with actionable failures" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %%
+        [0-9]+  emit :INTEGER, text.to_i
+        %%
         class MinitestGeneratedHelperLexer < Flexr::Lexer
-          rule(/[0-9]+/) { emit :INTEGER, text.to_i }
         end
       RUBY
       Flexr::Generator.new(source, output: generated).generate

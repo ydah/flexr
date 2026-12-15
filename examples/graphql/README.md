@@ -6,8 +6,9 @@ parser can interpret them by context. Values remain source text.
 Block strings, escape validation, and grammar validation are outside this example.
 
 ```sh
-ruby -Ilib -e 'load "examples/graphql/lexer.flexr.rb"; p GraphqlExample::Lexer.new("query { user(id: 12) { name } }").tokens'
-bundle exec ruby benchmark/run.rb --spec examples/graphql/lexer.flexr.rb --iterations 1 --json
+flexr examples/graphql/lexer.flexr -o /tmp/graphql_lexer.rb
+ruby -Ilib -r/tmp/graphql_lexer.rb -e 'p GraphqlExample::Lexer.new("query { user(id: 12) { name } }").tokens'
+bundle exec ruby benchmark/run.rb --spec examples/graphql/lexer.flexr --iterations 1 --json
 ```
 
 The benchmark uses a repeated built-in query and compares runtime with generated

@@ -6,8 +6,9 @@ This is a lexer example, not a TOML validator: multiline strings, date/time
 values, non-decimal numbers, and escape decoding need additional rules or a parser.
 
 ```sh
-ruby -Ilib -e 'load "examples/toml/lexer.flexr.rb"; p TomlExample::Lexer.new(%q(title = "flexr")).tokens'
-bundle exec ruby benchmark/run.rb --spec examples/toml/lexer.flexr.rb --iterations 1 --json
+flexr examples/toml/lexer.flexr -o /tmp/toml_lexer.rb
+ruby -Ilib -r/tmp/toml_lexer.rb -e 'p TomlExample::Lexer.new(%q(title = "flexr")).tokens'
+bundle exec ruby benchmark/run.rb --spec examples/toml/lexer.flexr --iterations 1 --json
 ```
 
 The benchmark uses a repeated built-in document fragment and compares runtime

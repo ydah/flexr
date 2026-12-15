@@ -1,0 +1,7 @@
+%%
+"/*"(?~\*\/)"*/"  skip
+[ \t\r\n]+        skip
+[a-z][a-z0-9_]*   emit :IDENT
+%%
+class Lexer < Flexr::Lexer
+end

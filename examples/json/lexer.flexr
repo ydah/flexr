@@ -1,0 +1,20 @@
+%backend direct
+%emits LBRACE RBRACE LBRACKET RBRACKET COLON COMMA STRING NUMBER TRUE FALSE NULL
+%%
+[ \t\r\n]+        skip
+"{"               emit :LBRACE
+"}"               emit :RBRACE
+"["               emit :LBRACKET
+"]"               emit :RBRACKET
+":"               emit :COLON
+","               emit :COMMA
+"true"            emit :TRUE, true
+"false"           emit :FALSE, false
+"null"            emit :NULL, nil
+-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?  emit :NUMBER, text.to_f
+\"(?:\\.|[^"\\])*\"  emit :STRING, text.byteslice(1...-1)
+%%
+module JsonExample
+  class Lexer < Flexr::Lexer
+  end
+end

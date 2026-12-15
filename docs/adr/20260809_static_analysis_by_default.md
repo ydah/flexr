@@ -1,6 +1,6 @@
 # ADR: Generate from static source unless the caller requests evaluation
 
-- Status: Accepted
+- Status: Superseded by `20261216_generate_from_rule_files.md`
 - Decision date: 2026-08-09
 - Related: [Original decision](https://github.com/ydah/flexr/commit/5a4b46ae670376c4373e4b92e8cc80d4079ee691), [20260809_spec_is_plain_ruby.md / Decision](20260809_spec_is_plain_ruby.md#decision)
 

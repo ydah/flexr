@@ -25,7 +25,12 @@ jobs:
       - run: ruby tools/release_notes.rb "$GITHUB_REF_NAME" > /dev/null
       - run: bundle install
       - run: bundle exec rake test
-      - run: bundle exec rubocop
+      - name: Lint Ruby
+        env:
+          BUNDLE_GEMFILE: gemfiles/tools.gemfile
+        run: |
+          bundle install
+          bundle exec rubocop
       - run: bundle exec rake docs:verify
       - run: bundle exec rake modes:equivalence golden:verify accel:equivalence dogfood:verify
       - run: bundle exec rake generated:verify unicode:verify examples:check

@@ -2,16 +2,15 @@
 
 ## What this example demonstrates
 
-This lexer keeps `DIGIT` and `IDENT` as ordinary Ruby constants and interpolates
-them into regexp literals. It therefore exercises static constant resolution
-without introducing a second lexer language.
+This lexer defines `DIGIT` and `IDENT` once, then reuses them as `{DIGIT}` and
+`{IDENT}` inside longer patterns.
 
-## Run and validate
+## Check, generate and run
 
 ```sh
-ruby -Ilib -e 'require "json"; load "examples/toy_lang/lexer.flexr.rb"; puts JSON.generate(ToyLang::Lexer.new("answer + 12").tokens)'
-flexr check examples/toy_lang/lexer.flexr.rb --format json
-flexr examples/toy_lang/lexer.flexr.rb -o /tmp/toy_lang_lexer.rb
+flexr check examples/toy_lang/lexer.flexr --format json
+flexr examples/toy_lang/lexer.flexr -o /tmp/toy_lang_lexer.rb
+ruby -Ilib -rjson -r/tmp/toy_lang_lexer.rb -e 'puts JSON.generate(ToyLang::Lexer.new("answer + 12").tokens)'
 ```
 
-The generated file preserves the constants and produces the same token stream.
+The input produces an identifier, a plus sign and an integer.

@@ -200,8 +200,8 @@ RSpec.describe "reject!" do
     plain.compile!
     expect(plain.ancestors).not_to include(Flexr::Runtime::Reject)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "plain.flexr.rb")
-      File.binwrite(path, "require \"flexr\"\nclass PlainRun < Flexr::Lexer\n  rule(/a+/) { emit :RUN }\nend\n")
+      path = File.join(directory, "plain.flexr")
+      File.binwrite(path, "%%\na+  emit :RUN\n%%\nclass PlainRun < Flexr::Lexer\nend\n")
       expect(Flexr::Generator.new(path).generate).not_to include("Reject")
       expect(Flexr::Generator.new(path, options: { standalone: true }).generate).not_to include("module Reject")
     end
@@ -209,8 +209,8 @@ RSpec.describe "reject!" do
 
   it "rejects firstmatch specifications during static generation" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "firstmatch.flexr.rb")
-      File.binwrite(path, "require \"flexr\"\nclass FirstRun < Flexr::Lexer\n  backend :firstmatch\n  rule(/a+/) { reject! }\nend\n")
+      path = File.join(directory, "firstmatch.flexr")
+      File.binwrite(path, "%backend firstmatch\n%%\na+  reject!\n%%\nclass FirstRun < Flexr::Lexer\nend\n")
       expect { Flexr::Generator.new(path).generate }.to raise_error(Flexr::CompileError) { |error|
         expect(error.diagnostic.code).to eq("FLEXR-E013")
       }
@@ -219,20 +219,21 @@ RSpec.describe "reject!" do
 
   it "keeps runtime, generated and standalone lexers identical" do
     source = <<~'SPEC'
-      require "flexr"
+      %token_kind struct
+      %%
+      a+  text.bytesize > 2 ? reject! : emit(:RUN)
+      "aa"  [priority: 1] emit :PAIR
+      "a"  emit :SINGLE
+      [b-z][a-z]*  text.end_with?("z") ? reject! : emit(:WORD)
+      [ \n]+  skip
+      %%
       class RejectingLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/a+/) { text.bytesize > 2 ? reject! : emit(:RUN) }
-        rule("aa", emit: :PAIR, priority: 1)
-        rule("a", emit: :SINGLE)
-        rule(/[b-z][a-z]*/) { text.end_with?("z") ? reject! : emit(:WORD) }
-        rule(/[ \n]+/, skip: true)
       end
     SPEC
     runner = <<~'RUBY'
       require "json"
       require "stringio"
-      load ARGV.fetch(0)
+      load ARGV.first
       input = "aaa ab abz aaaa\nbaz"
       plain = RejectingLexer.new(input, error_mode: :token).tokens.map { |token| [token.type, token.value, token.location.byte_begin] }
       streamed = RejectingLexer.new(StringIO.new(input), error_mode: :token, retain_input: false, chunk_size: 1).tokens
@@ -240,7 +241,7 @@ RSpec.describe "reject!" do
       puts JSON.generate([plain, streamed])
     RUBY
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "reject.flexr.rb")
+      path = File.join(directory, "reject.flexr")
       generated = File.join(directory, "reject.generated.rb")
       direct = File.join(directory, "reject.direct.rb")
       standalone = File.join(directory, "reject.standalone.rb")
@@ -249,7 +250,7 @@ RSpec.describe "reject!" do
       Flexr::Generator.new(path, output: direct, options: { backend: :direct }).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, direct, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, direct, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)
@@ -379,23 +380,28 @@ RSpec.describe "reject!" do
 
     it "records the states in generated artifacts" do
       Dir.mktmpdir do |directory|
-        path = File.join(directory, "states.flexr.rb")
+        path = File.join(directory, "states.flexr")
         File.binwrite(path, <<~SPEC)
-          require "flexr"
+          %x inner
+          %s loose
+          %%
+          "["  push :inner; emit :LBRACKET
+          <inner>b+  text.bytesize > 1 ? reject! : emit(:B)
+          <loose>"z"  emit :Z
+          %%
           class RejectStates < Flexr::Lexer
-            rule("[") { push :inner; emit :LBRACKET }
-            state(:inner) { rule(/b+/) { text.bytesize > 1 ? reject! : emit(:B) } }
-            state(:loose, inclusive: true) { rule("z", emit: :Z) }
           end
         SPEC
         expect(Flexr::Generator.new(path).generate).to include("reject_states: [:inner]")
 
         File.binwrite(path, <<~SPEC)
-          require "flexr"
+          %x inner
+          %%
+          a+  helper_reject
+          <inner>b  emit :B
+          %%
           class RejectStates < Flexr::Lexer
             def helper_reject = reject!
-            rule(/a+/) { helper_reject }
-            state(:inner) { rule("b", emit: :B) }
           end
         SPEC
         expect(Flexr::Generator.new(path).generate).to include("reject_states: [:initial, :inner]")
@@ -581,17 +587,18 @@ RSpec.describe "reject!" do
 
     it "applies parser_state: terminal sets to candidates in runtime and generated lexers" do
       source = <<~SPEC
-        require "flexr"
+        %%
+        "/"[a-z]+"/"  reject!
+        "/"  emit :DIV
+        "/"  emit :SLASH
+        [a-z]+  emit :IDENT
+        %%
         class RejectParserLexer < Flexr::Lexer
-          rule(%r{/[a-z]+/}) { reject! }
-          rule("/", emit: :DIV)
-          rule("/", emit: :SLASH)
-          rule(/[a-z]+/, emit: :IDENT)
         end
       SPEC
       runner = <<~RUBY
         require "json"
-        load ARGV.fetch(0)
+        load ARGV.first
         RejectParserLexer.compile!
         contexts = { terminal_sets: [%i[SLASH IDENT]], rule_masks: [[1, 0, 1, 1]], states: [0] }
         Flexr::Runtime::ParserContexts.install(RejectParserLexer, contexts)
@@ -599,11 +606,11 @@ RSpec.describe "reject!" do
         puts JSON.generate([lexer.next_token(parser_state: 0), RejectParserLexer.new("/x/").next_token])
       RUBY
       Dir.mktmpdir do |directory|
-        path = File.join(directory, "parser.flexr.rb")
+        path = File.join(directory, "parser.flexr")
         generated = File.join(directory, "parser.generated.rb")
         File.binwrite(path, source)
         Flexr::Generator.new(path, output: generated, options: { backend: :direct }).generate
-        outcomes = [path, generated].map do |file|
+        outcomes = [runtime_file(path), generated].map do |file|
           stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", runner, file)
           expect(status).to be_success, stderr
           JSON.parse(stdout)
@@ -692,8 +699,9 @@ RSpec.describe "reject!" do
     compare = lambda do |left, right|
       Dir.mktmpdir("flexr-diff-") do |directory|
         paths = [left, right].each_with_index.map do |body, index|
-          path = File.join(directory, "#{index}.flexr.rb")
-          File.write(path, "raise 'the specification must not execute'\nclass DiffLexer < Flexr::Lexer\n#{body}\nend\n")
+          path = File.join(directory, "#{index}.flexr")
+          helper = body.include?("helper_reject") ? "def helper_reject = reject!" : ""
+          File.write(path, "%x plain\n%%\n#{body}\n%%\nraise 'the specification must not execute'\nclass DiffLexer < Flexr::Lexer\n#{helper}\nend\n")
           path
         end
         out = StringIO.new
@@ -702,39 +710,39 @@ RSpec.describe "reject!" do
       end
     end
     tail = <<~SPEC
-      rule("a", emit: :A)
-      rule("b", emit: :B)
-      state(:plain) { rule("a", emit: :A) }
+      a  emit :A
+      b  emit :B
+      <plain>a  emit :A
     SPEC
-    status, states = compare.call("rule(\"ab\") { reject! }\n#{tail}", tail)
+    status, states = compare.call("ab  reject!\n#{tail}", tail)
     expect(status).to eq(2)
     expect(states).to eq([
       { state: "initial", status: "inconclusive", reason: "a rule in this state can call reject!" },
       { state: "plain", status: "equal" }
     ])
 
-    status, states = compare.call("def helper_reject = reject!\nrule(\"ab\") { helper_reject }\n#{tail}", tail)
+    status, states = compare.call("ab  helper_reject\n#{tail}", tail)
     expect(status).to eq(2)
     expect(states.map { |state| state[:reason] }).to all(eq("a rule in this state can call reject!"))
   end
 
   it "gives generated and standalone lexers the normal API" do
     source = <<~SPEC
-      require "flexr"
+      %x inner
+      %%
+      a+  text.bytesize > 1 ? reject! : emit(:A)
+      "!!"  emit :BANG; reject!
+      "!"  emit :ONE
+      "<"  push :inner; emit :OPEN
+      <inner>">"  pop; emit :CLOSE
+      <inner>[a-z]  emit :INNER
+      %%
       class RejectApiLexer < Flexr::Lexer
-        rule(/a+/) { text.bytesize > 1 ? reject! : emit(:A) }
-        rule("!!") { emit :BANG; reject! }
-        rule("!", emit: :ONE)
-        rule("<") { push :inner; emit :OPEN }
-        state(:inner) do
-          rule(">") { pop; emit :CLOSE }
-          rule(/[a-z]/, emit: :INNER)
-        end
       end
     SPEC
     runner = <<~RUBY
       require "json"
-      load ARGV.fetch(0)
+      load ARGV.first
       lexer = RejectApiLexer
       result = { tokens: lexer.new("aa<ab>a").tokens }
       begin
@@ -756,14 +764,14 @@ RSpec.describe "reject!" do
       puts JSON.generate(result)
     RUBY
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "api.flexr.rb")
+      path = File.join(directory, "api.flexr")
       generated = File.join(directory, "api.generated.rb")
       standalone = File.join(directory, "api.standalone.rb")
       File.binwrite(path, source)
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)

@@ -81,13 +81,13 @@ RSpec.describe "lexer string input snapshots" do
   %i[generated standalone].each do |mode|
     it "takes the same snapshots and honors the same opt-out in #{mode} mode" do
       Dir.mktmpdir("flexr-input-snapshot") do |dir|
-        spec = File.join(dir, "lexer.flexr.rb")
+        spec = File.join(dir, "lexer.flexr")
         File.binwrite(spec, <<~RUBY)
-          require "flexr"
-
+          %option input_stack
+          %%
+          [a-z]+  emit :WORD
+          %%
           class SnapshotFixture < Flexr::Lexer
-            rule(/[a-z]+/, emit: :WORD)
-            option :input_stack
           end
         RUBY
         output = File.join(dir, "lexer.rb")

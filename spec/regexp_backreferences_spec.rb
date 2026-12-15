@@ -121,9 +121,8 @@ RSpec.describe "regexp backreferences" do
     [0, 257, "16", 1.5, true].each do |value|
       expect { Class.new(Flexr::Lexer) { option max_backreference_expansion: value } }
         .to raise_error(ArgumentError, /max_backreference_expansion must be an Integer from 1 to 256/)
-      source = "class L < Flexr::Lexer\noption max_backreference_expansion: #{value.inspect}\nrule(/a/, emit: :A)\nend\n"
-      expect { Flexr::Source::PrismReader.new(source, path: "l.flexr.rb").read }
-        .to raise_error(ArgumentError, /max_backreference_expansion/)
+      source = "%option max_backreference_expansion: #{value.inspect}\n%%\na  emit :A\n%%\nclass L < Flexr::Lexer\nend\n"
+      expect { Flexr::Source.read("l.flexr", source) }.to raise_error(/max_backreference_expansion/)
     end
     lexer = Class.new(Flexr::Lexer) do
       option :unicode, max_backreference_expansion: 32
@@ -131,29 +130,34 @@ RSpec.describe "regexp backreferences" do
     end
     expect(lexer.__flexr_config.options).to include(unicode: true, max_backreference_expansion: 32)
     expect(lexer.new("aBcDeaBcDe").tokens).to eq([[:PAIR, "aBcDeaBcDe"]])
-    parsed = Flexr::Source::PrismReader.new(
-      "class L < Flexr::Lexer\noption max_backreference_expansion: 32\nrule(/a/, emit: :A)\nend\n", path: "l.flexr.rb"
-    ).read
+    parsed = Flexr::Source.read("l.flexr", "%option max_backreference_expansion: 32\n%%\na  emit :A\n%%\nclass L < Flexr::Lexer\nend\n")
     expect(parsed.config[:options]).to eq(max_backreference_expansion: 32)
   end
 
   it "applies max_backreference_expansion in check and explain" do
     Dir.mktmpdir("flexr-backreferences-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       run = lambda do |*arguments|
         output = StringIO.new
         errors = StringIO.new
         status = Flexr::CLI.run(arguments, out: output, err: errors)
         [status, output.string + errors.string]
       end
-      File.write(path, "class L < Flexr::Lexer\nrule(/(?i:(abcde))\\1/, emit: :PAIR)\nend\n")
+      File.write(path, "%%\n(?i:(abcde))\\1  emit :PAIR\n%%\nclass L < Flexr::Lexer\nend\n")
       status, output = run.call("check", path, "--format", "json")
       expect(status).not_to eq(0)
       expect(output).to include("FLEXR-E014", "more than 16 strings")
 
-      File.write(path, "class L < Flexr::Lexer\noption max_backreference_expansion: 32\n" \
-                       "rule(/(?i:(abcde))\\1/, emit: :PAIR)\nrule(/(a|b)\\1/, emit: :PAIR)\nend\n")
-      [%w[check], %w[check --eval], %w[explain], %w[explain --residuals], %w[explain --rule 0], %w[trace]].each do |command|
+      File.write(path, <<~'SPEC')
+        %option max_backreference_expansion: 32
+        %%
+        (?i:(abcde))\1  emit :PAIR
+        (a|b)\1  emit :PAIR
+        %%
+        class L < Flexr::Lexer
+        end
+      SPEC
+      [%w[check], %w[explain], %w[explain --residuals], %w[explain --rule 0], %w[trace]].each do |command|
         status, = run.call(command.first, path, *command.drop(1))
         expect(status).to eq(0), command.join(" ")
       end
@@ -181,10 +185,11 @@ RSpec.describe "regexp backreferences" do
 
   it "gives the same tokens, captures, and locations at runtime, generated, and standalone" do
     rules = <<~'RULES'
-      rule(/(?<quote>["'])(?<body>[a-z]*)\k<quote>/) { emit :STRING, captures }
-      rule(/(a|b)(?i:\1)/) { emit :PAIR, nil }
-      rule(/(?i:(x))\1/) { emit :SAME_X, nil }
-      rule(/./m) { emit :OTHER, nil }
+      %%
+      (?<quote>["'])(?<body>[a-z]*)\k<quote>  emit :STRING, captures
+      (a|b)(?i:\1)  emit :PAIR, nil
+      (?i:(x))\1  emit :SAME_X, nil
+      (?m:.)  emit :OTHER, nil
     RULES
     input = %("ab"'c'"d'aAbBXXxXbA)
     expected = [
@@ -198,10 +203,11 @@ RSpec.describe "regexp backreferences" do
 
   it "preserves the quote capture of the quoted-string rule in every mode and matches Ruby" do
     rules = <<~RULES
-      option max_backreference_expansion: 32
-      rule(/#{quote_source}/) { emit :STRING, captures }
-      rule(/(?i:(?<p>abcde))\\k<p>/) { emit :PAIR, captures }
-      rule(/./m) { emit :OTHER, nil }
+      %option max_backreference_expansion: 32
+      %%
+      #{quote_source}  emit :STRING, captures
+      (?i:(?<p>abcde))\\k<p>  emit :PAIR, captures
+      (?m:.)  emit :OTHER, nil
     RULES
     input = %("a'b"'c"\\'d'"\\"x""\\\\"'unterminated\n"x"aBcDeaBcDe)
     anchored = Regexp.new("\\A(?:#{quote_source})\\z")
@@ -222,10 +228,11 @@ RSpec.describe "regexp backreferences" do
 
   it "applies max_backreference_expansion when firstmatch replays a vendored regexp" do
     rules = <<~'RULES'
-      backend :firstmatch
-      option max_backreference_expansion: 32
-      rule(/(?<w>(?i:abcde))\k<w>\p{Alpha}/) { emit :WORD, captures }
-      rule(/./m) { emit :OTHER, nil }
+      %backend firstmatch
+      %option max_backreference_expansion: 32
+      %%
+      (?<w>(?i:abcde))\k<w>\p{Alpha}  emit :WORD, captures
+      (?m:.)  emit :OTHER, nil
     RULES
     expected = [["WORD", { "w" => "aBcDe" }, 0, 11], ["OTHER", nil, 11, 12]]
     expect(mode_tokens(rules, "aBcDeaBcDex!")).to eq(Array.new(3, expected))
@@ -233,11 +240,10 @@ RSpec.describe "regexp backreferences" do
 
   def mode_tokens(rules, input)
     Dir.mktmpdir("flexr-backreferences-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
-      File.binwrite(path, "require \"flexr\"\nclass BackreferenceLexer < Flexr::Lexer\n" \
-                          "token_kind :struct\n#{rules}end\n")
+      File.binwrite(path, "%token_kind struct\n#{rules}%%\nclass BackreferenceLexer < Flexr::Lexer\nend\n")
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
       runner = <<~RUNNER
@@ -249,7 +255,9 @@ RSpec.describe "regexp backreferences" do
         end
         puts JSON.generate(tokens)
       RUNNER
-      [path, generated, standalone].map do |file|
+      runtime = File.join(directory, "runtime.rb")
+      File.binwrite(runtime, Flexr::Source.ruby_source(path))
+      [runtime, generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command << "-Ilib" unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, stdin_data: input)

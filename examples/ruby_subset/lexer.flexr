@@ -1,0 +1,13 @@
+%emits KEYWORD IDENT STRING
+KEYWORDS "class"|"def"|"end"
+IDENT [A-Za-z_][A-Za-z_0-9]*
+%%
+[ \t\r\n]+        skip
+{KEYWORDS}        emit :KEYWORD, text.to_sym
+{IDENT}           emit :IDENT, "#{text}:identifier"
+\"(?:\\.|[^"\\])*\"  emit :STRING, text[1...-1]
+%%
+module RubySubset
+  class Lexer < Flexr::Lexer
+  end
+end

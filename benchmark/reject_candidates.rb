@@ -29,10 +29,10 @@ module RejectCandidatesBenchmark
   end
 
   THROUGHPUT_SPECS = {
-    plain: 'rule(/a+/) { emit :RUN }',
-    option: "option :reject\n  rule(/a+/) { emit :RUN }",
-    other_state: "rule(/a+/) { emit :RUN }\n  state(:other) { rule(\"b\") { reject! } }",
-    rejecting: 'rule(/a+/) { text.bytesize > 2 ? reject! : emit(:RUN) }'
+    plain: "%%\na+  emit :RUN",
+    option: "%option reject\n%%\na+  emit :RUN",
+    other_state: "%x other\n%%\na+  emit :RUN\n<other>b  reject!",
+    rejecting: "%%\na+  text.bytesize > 2 ? reject! : emit(:RUN)"
   }.freeze
 
   module_function
@@ -43,15 +43,15 @@ module RejectCandidatesBenchmark
 
   def candidates_for(lexer, input)
     counts = []
-    interpreter = Flexr::Runtime::Interpreter
-    original = interpreter.instance_method(:reject_candidates)
-    interpreter.define_method(:reject_candidates) do |*arguments|
+    candidates = Flexr::Runtime::Reject::Candidates
+    original = candidates.instance_method(:reject_candidates)
+    candidates.define_method(:reject_candidates) do |*arguments|
       original.bind_call(self, *arguments).tap { |found| counts << found.length }
     end
     lexer.new(input, error_mode: :token, max_reject_candidates: UNLIMITED).tokens
     counts
   ensure
-    interpreter.define_method(:reject_candidates, original)
+    candidates.define_method(:reject_candidates, original) if original
   end
 
   def word_count
@@ -84,21 +84,20 @@ module RejectCandidatesBenchmark
 
   def throughput_lexers(generated)
     THROUGHPUT_SPECS.to_h do |name, body|
-      class_name = "#{name.to_s.split('_').map(&:capitalize).join}#{generated ? 'Generated' : 'Runtime'}"
-      source = "require \"flexr\"\nclass RejectCandidatesBenchmark::#{class_name} < Flexr::Lexer\n  #{body}\n  " \
-               "rule(\"aa\", emit: :PAIR)\n  rule(\" \", skip: true)\nend\n"
-      Dir.mktmpdir do |directory|
-        path = File.join(directory, "#{name}.flexr.rb")
-        File.binwrite(path, source)
-        if generated
-          output = File.join(directory, "#{name}.rb")
-          Flexr::Generator.new(path, output: output).generate
-          load output
-        else
-          load path
+      source = <<~RULES
+        #{body}
+        "aa"  emit :PAIR
+        " "   skip
+        %%
+        class CandidateLexer < Flexr::Lexer
         end
+      RULES
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "#{name}.flexr")
+        File.binwrite(path, source)
+        ruby = generated ? Flexr::Generator.new(path).generate : Flexr::Source.ruby_source(path)
+        [name, Flexr::Source.load_ruby(ruby)::CandidateLexer]
       end
-      [name, const_get(class_name)]
     end
   end
 

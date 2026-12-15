@@ -4,18 +4,18 @@ The executable is `flexr`, with usage:
 
 ```text
 flexr [COMMAND] SPEC [options]
-flexr diff LEFT.rb RIGHT.rb [options]
-flexr diff --base REF SPEC.rb [--format markdown]
-flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
+flexr diff LEFT.flexr RIGHT.flexr [options]
+flexr diff --base REF SPEC.flexr [--format markdown]
+flexr certify SPEC.flexr --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
 flexr certify --verify FILE
 flexr new NAME --parser lrama|racc
-flexr export SPEC.rb --to rouge|textmate|monarch [options]
-flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
+flexr export SPEC.flexr --to rouge|textmate|monarch [options]
+flexr lsp (--spec SPEC.flexr | --generated LEXER.rb) --token-map PATH
 ```
 
-Without a command, `flexr SPEC` generates Ruby. Pass a `.flexr.rb` Ruby
-DSL file or a rule file ending in `.l`, `.lex`, or `.flexr`.
-Use `flexr generate scanner.l` for Flexr rules with Ruby actions. To migrate
+Without a command, `flexr SPEC` generates Ruby. Pass a rule file ending in `.l`, `.lex`, or `.flexr`.
+By default, `flexr scanner.l` writes `scanner.l.generated.rb`, and the JavaScript
+target writes `scanner.l.mjs`. Choose a different path with `-o FILE`. To migrate
 a flex scanner with C actions, use `flexr import scanner.l`. The importer
 also accepts Rexical `.rex` files and `--from oedipus_lex` for Oedipus Lex.
 
@@ -45,9 +45,38 @@ rule. Double quotes match literal text. Use `{NAME}` to refer to an
 earlier pattern. Declare an exclusive state with `%x NAME`, switch to it
 in an action with `begin_state :NAME`, and prefix its rules with `<NAME>`.
 Use `<NAME><<EOF>>` for its end-of-input action. Flexr applies its usual
-longest-match policy and breaks ties in rule order. The Ruby footer can
-configure the backend and token type as in a Ruby DSL file. Automatic
-source edits with `flexr fix` are available for the Ruby DSL.
+longest-match policy and breaks ties by priority, then rule order.
+
+Declare settings above the first `%%`. Keep helpers in the Ruby class.
+Use the [Ruby DSL](dsl.md) directly at runtime for dynamic rule declarations.
+The generator accepts only rule files. For example, migrate a Ruby
+`rule(/[a-z]+/, emit: :WORD)` declaration to `[a-z]+  emit :WORD` in
+the rules section. Move multi-line action bodies into helper methods.
+
+| Declaration | Meaning |
+|---|---|
+| `%backend direct` | Choose `table`, `direct`, `auto`, or `firstmatch`. |
+| `%token_kind struct` | Produce structured tokens instead of arrays. |
+| `%encoding BINARY` | Scan binary input. The default is UTF-8. |
+| `%accel none` | Disable acceleration. |
+| `%emits WORD IF` | Declare token types for grammar checks. |
+| `%keywords WORD "if" "yes" => :TRUE` | Remap identifiers to keywords. An explicit type overrides the uppercased spelling. |
+| `%x comment` or `%s nested` | Declare an exclusive or inclusive state. |
+| `%shortest comment` | Select shortest matches in a declared state. |
+| `%option unicode` | Enable a boolean runtime option. |
+| `%option max_backreference_expansion: 32` | Limit backreference expansion. |
+| `%indentation newline: :NL, indent: :IN, dedent: :OUT` | Emit layout tokens. |
+
+Place rule options between the pattern and the action, as in
+`"if"  [priority: 2] emit :IF`. Supported keys are `priority`, `channel`,
+`emits`, `after_token` and `not_after_token`. Use literal values, including
+lists such as `[after_token: [nil, :IDENT]]`. An action of the form
+`emit :NAME` or `skip` can run directly in the scanner. Other Ruby actions
+are copied into the generated class and run when the rule matches.
+
+A line containing only `__END__` in the Ruby section also requires the
+optional `syntrix` gem (0.1.1 or later) during generation. Flexr uses it to distinguish the
+start of Ruby data from the same text inside a heredoc.
 
 ## Commands
 
@@ -55,7 +84,6 @@ source edits with `flexr fix` are available for the Ruby DSL.
 |---|---|---|
 | `generate SPEC` | Compile a lexer specification | Generated Ruby file |
 | `check SPEC` | Compile and render diagnostics | Human or JSON diagnostics |
-| `fix SPEC` | Verify and apply supported diagnostic fixes | Updated spec, or full source with `--dry-run` |
 | `diff LEFT RIGHT` | Compare the first rule selection in each lexical state | Shortest differences, or a proof status |
 | `certify SPEC` | Create or verify a certificate for a generated lexer | JSON certificate or verification status |
 | `stats SPEC` | Report DFA states, byte classes, table sizes, and lexer capabilities | JSON |
@@ -103,13 +131,12 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--isolate-runtime` | Embed the runtime in the lexer’s namespace | Static standalone generation |
 | `--recognizer` | Generate a standalone byte recognizer | Static generation |
 | `--target-ruby VERSION` | `3.0` or `2.5` | Static standalone generation |
-| `--eval` | Flag | Generation and check |
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
 | `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
 | `--rbs PATH` | Output path for an RBS signature of the lexer class | Static generation |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
 | `--table-format VALUE` | `packed` (default), `literal` | Generation |
-| `--max-dfa-states N` | Positive integer | Compilation and comparison search. For `fix`, it limits the comparison search. |
+| `--max-dfa-states N` | Positive integer | Compilation and comparison search. |
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
@@ -119,8 +146,6 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--target js` | ECMAScript module | Generation |
 | `--targets ruby,js` | Verification targets | Skeleton verification |
 | `--portable` | Flag | Static check of the [portable subset](#check-portability) |
-| `--dry-run` | Flag | Preview fixes on stdout |
-| `--accept-changes` | Flag | Approve changed or unverified fixes |
 | `--rule N` | Non-negative integer | Explain |
 | `--input STRING` | Literal input, including an empty string | Trace |
 | `--input-file PATH` | Input file | Trace and bench |
@@ -136,15 +161,15 @@ The complete help output is kept as a checked snapshot:
 
 <!-- flexr-help:start -->
 Usage: flexr [COMMAND] SPEC [options]
-       flexr diff LEFT.rb RIGHT.rb [options]
-       flexr diff --base REF SPEC.rb [--format markdown]
-       flexr certify SPEC.rb --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
+       flexr diff LEFT.flexr RIGHT.flexr [options]
+       flexr diff --base REF SPEC.flexr [--format markdown]
+       flexr certify SPEC.flexr --artifact LEXER.rb [--baseline REF] [--native] [-o FILE] [-- GENERATE-OPTIONS]
        flexr certify --verify FILE
        flexr new NAME --parser lrama|racc
-       flexr export SPEC.rb --to rouge|textmate|monarch [options]
-       flexr lsp (--spec SPEC.rb | --generated LEXER.rb) --token-map PATH
+       flexr export SPEC.flexr --to rouge|textmate|monarch [options]
+       flexr lsp (--spec SPEC.flexr | --generated LEXER.rb) --token-map PATH
 
-Commands: generate, check, fix, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
+Commands: generate, check, diff, certify, stats, tokens, dot, explain, trace, skeleton, bench, import, new, lsp
 Options:
   -o, --output PATH          generated output path
   -b, --backend NAME         table | direct | firstmatch | auto
@@ -156,7 +181,6 @@ Options:
       --isolate-runtime       Give a standalone lexer its own runtime namespace
       --recognizer            Generate a standalone byte recognizer
       --target-ruby VERSION   Generate standalone Ruby for 3.0 or 2.5
-      --eval
       --table-compression VALUE  none | rows | full
       --table-format VALUE       literal | packed
       --max-dfa-states N
@@ -178,8 +202,6 @@ Options:
       --target js             generate an ECMAScript module (generation only)
       --target 3.0            report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
-      --dry-run               print the fixed spec without writing (fix only)
-      --accept-changes        apply changed or unverified fixes (fix only)
       --from oedipus_lex      read an oedipus_lex .rex file (import only)
       --to TARGET             rouge | textmate | monarch (export only)
       --token-map PATH       JSON mapping of token kinds and channels (export only)
@@ -188,7 +210,7 @@ Options:
 ## Generate with a profile
 
 ```sh
-flexr generate lexer.flexr.rb --profile 'corpus/**/*.json' -o lexer.rb
+flexr generate lexer.flexr --profile 'corpus/**/*.json' -o lexer.rb
 ```
 
 Quote each glob so Flexr expands it. The profile records DFA state visits,
@@ -208,7 +230,7 @@ to reproduce the profile.
 
 ## Check parser-state ambiguity
 
-`flexr check lexer.flexr.rb --lrama-grammar parser.y` checks lexical rule
+`flexr check lexer.flexr --lrama-grammar parser.y` checks lexical rule
 selection for the terminal sets used by generated Lrama parser contexts.
 It reads the specification statically and requires the Lrama 0.8 gem.
 `--racc-grammar parser.y` runs the same check for a Racc grammar with the racc
@@ -236,7 +258,7 @@ Use `--format json` for machine-readable diagnostics. With
 ## Check portability
 
 ```sh
-flexr check lexer.flexr.rb --portable
+flexr check lexer.flexr --portable
 ```
 
 `--portable` lists the parts of a specification that a non-Ruby target cannot
@@ -249,12 +271,12 @@ accepts these constructs.
 
 - The `table`, `direct`, or `auto` backend with UTF-8 input.
 - Rules supported by compiled byte transition tables. This includes
-  pattern algebra, anchors, and trailing context when their predicates
+  anchors and trailing context when their predicates
   are compiled into tables.
 - Lexical states, shortest-match states, priorities, token channels, and
   declarative keyword remapping.
-- `emit:`, `skip: true`, actionless rules, and blocks composed of emit, skip,
-  push, pop, and begin-state operations. EOF actions can emit a token or skip.
+- One-line actions combining `emit`, `skip`, `push`, `pop`, and `begin_state`.
+  Separate operations with semicolons. EOF actions can emit a token or skip.
 
 Portable values include text, literal values, and the supported operations
 `text.to_f`, `text.upcase`, and `text.byteslice` with literal indices or
@@ -268,50 +290,20 @@ this subset.
 ## Generate JavaScript
 
 ```sh
-flexr generate examples/json/lexer.flexr.rb --target js -o lexer.mjs
-flexr skeleton examples/json/lexer.flexr.rb --verify --targets ruby,js
+flexr generate examples/json/lexer.flexr --target js -o lexer.mjs
+flexr skeleton examples/json/lexer.flexr --verify --targets ruby,js
 ```
 
 Use the emitted module in Node.js or a browser. See
 [Generate a JavaScript lexer](../how-to/generate-a-javascript-lexer.md)
 for token values, error modes, and resource limits.
 
-## Automatic fixes
-
-`flexr fix lexer.flexr.rb` compiles the proposed specification and compares
-rule selection before and after the change. It saves fixes that preserve rule
-selection and keeps the original line endings.
-
-When rule selection changes, the command shows the shortest input that
-demonstrates the change, with the selection before and after the fix. An
-inconclusive comparison reports its reason. This can happen when a fix repairs
-a specification that could not compile.
-
-In an interactive terminal, answer `y` or `yes` to apply either kind of fix.
-In a script, pass `--accept-changes` to approve such a fix. Without approval,
-the command exits with status 1 for a change or 2 for an inconclusive comparison.
-
-`flexr fix lexer.flexr.rb --dry-run` prints the proposed Ruby source to
-stdout. Any counterexample or inconclusive result goes to stderr. A valid
-preview exits with status 0 and leaves the file untouched.
-
-The command reads the specification statically. Ruby LSP offers the same edits
-as quick fixes for DFA backends.
-
-- `FLEXR-W013` makes ordinary groups in direct regexp rule arguments non-capturing.
-  Rules with named captures keep their original groups.
-- `FLEXR-W001` raises the priority of a shadowed literal with `emit:` when the
-  DFA shows that every previous winner can still win elsewhere. After the
-  change, the literal emits its own token type on equal-length matches.
-- `FLEXR-I003` groups adjacent literal rules into a keyword table when the
-  compiler verifies the change and there are no intervening comments.
-
 ## Compare lexer specifications
 
 ```sh
-flexr diff previous.flexr.rb updated.flexr.rb
-flexr diff previous.flexr.rb updated.flexr.rb --format json
-flexr diff --base origin/main path/to/lexer.flexr.rb --format markdown
+flexr diff previous.flexr updated.flexr
+flexr diff previous.flexr updated.flexr --format json
+flexr diff --base origin/main path/to/lexer.flexr --format markdown
 ```
 
 For each lexical state, `diff` compares one rule selection using each
@@ -366,8 +358,8 @@ compilation error or could not establish equality.
 ## Verify a generated artifact
 
 ```sh
-flexr generate lexer.flexr.rb -o lexer.rb
-flexr certify lexer.flexr.rb --artifact lexer.rb --baseline origin/main -o lexer.cert.json
+flexr generate lexer.flexr -o lexer.rb
+flexr certify lexer.flexr --artifact lexer.rb --baseline origin/main -o lexer.cert.json
 flexr certify --verify lexer.cert.json
 ```
 
@@ -401,8 +393,8 @@ flexr certify --verify lexer.cert.json
 Pass the `generate` options that produced the artifact after `--`:
 
 ```sh
-flexr generate lexer.flexr.rb --lrama-grammar parser.y --profile 'corpus/*.json' -o lexer.rb
-flexr certify lexer.flexr.rb --artifact lexer.rb -o lexer.cert.json -- --lrama-grammar parser.y --profile 'corpus/*.json'
+flexr generate lexer.flexr --lrama-grammar parser.y --profile 'corpus/*.json' -o lexer.rb
+flexr certify lexer.flexr --artifact lexer.rb -o lexer.cert.json -- --lrama-grammar parser.y --profile 'corpus/*.json'
 flexr certify --verify lexer.cert.json
 ```
 
@@ -434,7 +426,7 @@ Verification reads the recorded arguments with the same parser and accepts
 them only in the fixed order. Before it regenerates the artifact, it reports
 a missing input, an input whose digest differs, or a path outside the project.
 Grammar and corpus files are read as data, and verification never evaluates
-the specification with `--eval`.
+the specification.
 
 The `parity` field shows the modes that were compared:
 
@@ -457,7 +449,7 @@ the extension, or put its library and build directories on `RUBYLIB`, before
 running either command:
 
 ```sh
-flexr certify lexer.flexr.rb --artifact lexer.rb --native -o lexer.cert.json
+flexr certify lexer.flexr --artifact lexer.rb --native -o lexer.cert.json
 flexr certify --verify lexer.cert.json
 ```
 
@@ -502,8 +494,12 @@ only `--native` in `certify_arguments`. That option always loads
 ## Load a standalone lexer alongside Flexr
 
 ```sh
-flexr generate words.flexr.rb --standalone --isolate-runtime -o words.rb
+flexr generate words.flexr --standalone --isolate-runtime -o words.rb
 ```
+
+Add `gem "syntrix", "~> 0.1.1"` to the generator project's Gemfile for this
+option. Flexr uses token positions to change references to the embedded
+runtime while preserving string literals and comments.
 
 Use nested Ruby declarations for the lexer. For example, `module App` can
 enclose `class Words < Flexr::Lexer`. The generated file defines
@@ -523,10 +519,10 @@ option.
 ## Generate for Ruby 2.5 or 3.0
 
 ```sh
-flexr generate lexer.flexr.rb --standalone --target-ruby 2.5 -o lexer.rb
+flexr generate lexer.flexr --standalone --target-ruby 2.5 -o lexer.rb
 ```
 
-Add `gem "parser", "~> 3.3"` to the generator project's Gemfile and run
+Add `gem "syntrix", "~> 0.1.1"` to the generator project's Gemfile and run
 `bundle install` before using `--target-ruby`. Run the generator on Ruby
 3.4 or later. It embeds the compatible runtime and
 checks the artifact against the chosen Ruby grammar. The generated DFA lexer
@@ -567,18 +563,20 @@ actions. Use the default generator for longest-match rules or streamed input.
 ## Generate a standalone recognizer
 
 Use a recognizer when an existing lexer already creates tokens and tracks
-source locations. For example, save these rules in `words.flexr.rb`:
+source locations. For example, save these rules in `words.flexr`:
 
-```ruby
+```text
+%encoding BINARY
+%%
+"if"    emit :IF
+[a-z]+  emit :WORD
+%%
 class Words < Flexr::Lexer
-  encoding Encoding::BINARY
-  rule("if", emit: :IF)
-  rule(/[a-z]+/, emit: :WORD)
 end
 ```
 
 ```sh
-flexr generate --recognizer words.flexr.rb -o words.rb
+flexr generate --recognizer words.flexr -o words.rb
 ```
 
 The generated Ruby file runs without Flexr. Pass a string and a byte offset
@@ -596,8 +594,8 @@ Words.match("if iffy", 3) # => [:WORD, 7]
 If you pass a block, `match` yields the kind and end offset and returns the
 block's result. An unmatched offset returns `nil` without calling the block.
 
-Write rules in the initial state with `encoding Encoding::BINARY` and a
-static `emit:` token kind. Rules that need Ruby actions, skips, anchors, or
+Write rules in the initial state with `%encoding BINARY` and a
+static `emit :KIND` action. Rules that need Ruby actions, skips, anchors, or
 trailing context require the full lexer. For a namespaced matcher, nest the
 specification inside the enclosing `module` and `class` declarations so the
 generated file can create them when loaded on its own.
@@ -613,7 +611,7 @@ to install dependencies, build the parser, and run the tests.
 ## Export a Rouge lexer
 
 ```sh
-flexr export lexer.flexr.rb --to rouge --token-map tokens.json -o lexer_rouge.rb
+flexr export lexer.flexr --to rouge --token-map tokens.json -o lexer_rouge.rb
 ```
 
 The exported class subclasses `Rouge::RegexLexer` and appends `RougeLexer`
@@ -644,8 +642,8 @@ their source locations.
 ## Lexer capabilities
 
 ```sh
-flexr explain lexer.flexr.rb --capabilities
-flexr stats lexer.flexr.rb
+flexr explain lexer.flexr --capabilities
+flexr stats lexer.flexr
 ```
 
 The capability list describes the compiled lexer, including its match
@@ -663,8 +661,8 @@ include parser-state contexts for that grammar.
 ## Export an editor grammar
 
 ```sh
-flexr export lexer.flexr.rb --to textmate --token-map scopes.json -o lexer.tmLanguage.json
-flexr export lexer.flexr.rb --to monarch --token-map tokens.json -o lexer.monarch.json
+flexr export lexer.flexr --to textmate --token-map scopes.json -o lexer.tmLanguage.json
+flexr export lexer.flexr --to monarch --token-map tokens.json -o lexer.monarch.json
 ```
 
 `--to textmate` writes a TextMate grammar as JSON. Its `scopeName` is
@@ -726,9 +724,9 @@ Flexr's runtime limits.
 ## DFA residuals
 
 ```sh
-flexr explain lexer.flexr.rb --rule 0 --residuals
-flexr trace lexer.flexr.rb --residuals
-flexr trace lexer.flexr.rb --input 'abbc' --residuals --format json
+flexr explain lexer.flexr --rule 0 --residuals
+flexr trace lexer.flexr --residuals
+flexr trace lexer.flexr --input 'abbc' --residuals --format json
 ```
 
 A residual describes the bytes a rule can still match after the DFA has read
@@ -749,14 +747,17 @@ These views require a longest-match backend.
 ## Input trace
 
 ```sh
-flexr trace lexer.flexr.rb --input 'if == total'
-flexr trace lexer.flexr.rb --input-file input.txt --generated --format json
+flexr trace lexer.flexr --input 'if == total'
+flexr trace lexer.flexr --input-file input.txt --generated --format json
 ```
 
 Input tracing executes the specification's Ruby code and actions. Use trusted
 specifications, as with running a lexer normally. Actions run once, including
-actions that skip input or change state. `--generated` generates and evaluates
-the scanner in memory; it does not write an output file.
+actions that skip input or change state. `--generated` runs the compiled scanner.
+Both modes load Ruby from a temporary file and remove it after loading.
+`__FILE__` refers to that temporary file. When the code mentions
+`require_relative`, `__dir__`, or `__FILE__`, Flexr creates the file beside
+the specification to preserve relative paths. That directory must be writable.
 
 Each step reports byte offsets, matched text, the lexical state before and
 after the action, candidate rule numbers and lengths, the selected rule, and
@@ -785,8 +786,8 @@ lexer's buffer limit. Normal lexers do not load or run tracing code.
 ## DFA coverage with skeleton
 
 ```sh
-flexr skeleton examples/calculator/lexer.flexr.rb
-flexr skeleton examples/calculator/lexer.flexr.rb --format json --verify
+flexr skeleton examples/calculator/lexer.flexr
+flexr skeleton examples/calculator/lexer.flexr --format json --verify
 ```
 
 The command reads the specification statically. For each lexical state,
@@ -819,8 +820,8 @@ in the report and leave the exit status unchanged.
 Compare a lexer with Lrama/Bison-style declarations:
 
 ```sh
-flexr check lexer.flexr.rb --grammar parse.y --warn-as-error
-flexr tokens lexer.flexr.rb --format lrama
+flexr check lexer.flexr --grammar parse.y --warn-as-error
+flexr tokens lexer.flexr --format lrama
 ```
 
 The check compares named `%token` declarations before the grammar's first `%%`

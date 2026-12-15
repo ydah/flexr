@@ -115,29 +115,26 @@ RSpec.describe "lexer input stacks" do
 
   it "restores exclusive lexical state and input location in runtime, generated, and standalone lexers" do
     Dir.mktmpdir("flexr-input-stack") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       File.write(source, <<~'RUBY')
-        require "flexr"
+        %token_kind struct
+        %x outside
+        %%
+        "["  push(:outside)
+        "é"  emit :WORD
+        "\n"  skip
+        "!"  push_input("β", filename: "nested.lex")
+        "β"  emit :NESTED
+        "x"  emit :TAIL
+        <outside>"+"  push_input(StringIO.new("é\n!x"), filename: "child.lex"); emit :INCLUDE, [text, filename, state]
+        <outside>"z"  pop; emit :OUTER, state
+        <<EOF>>  emit :END, filename
+        %%
         require "stringio"
         class InputStackFixture < Flexr::Lexer
-          token_kind :struct
-          rule("[") { push(:outside) }
-          rule("é", emit: :WORD)
-          rule("\n", skip: true)
-          rule("!") { push_input("β", filename: "nested.lex") }
-          rule("β", emit: :NESTED)
-          rule("x", emit: :TAIL)
-          state(:outside) do
-            rule("+") do
-              push_input(StringIO.new("é\n!x"), filename: "child.lex")
-              emit :INCLUDE, [text, filename, state]
-            end
-            rule("z") { pop; emit :OUTER, state }
-          end
-          on_eof { emit :END, filename }
         end
       RUBY
-      variants = [[source, false]]
+      variants = [[runtime_file(source), false]]
       %i[table direct firstmatch].product([false, true]).each do |backend, standalone|
         path = File.join(dir, "lexer.#{backend}.#{standalone}.rb")
         Flexr::Generator.new(source, output: path, options: { backend: backend, standalone: standalone }).generate
@@ -145,7 +142,7 @@ RSpec.describe "lexer input stacks" do
       end
       script = <<~RUBY
         require "json"
-        load ARGV.fetch(0)
+        load ARGV.first
         lexer = InputStackFixture.new(StringIO.new("[+z"), filename: "root.lex", chunk_size: 1, retain_input: false)
         tokens = lexer.tokens.map do |token|
           loc = token.location
@@ -178,19 +175,23 @@ RSpec.describe "lexer input stacks" do
 
   it "drains nested source layout and restores its checkpoints across all scanner modes" do
     Dir.mktmpdir("flexr-input-layout-") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       generated = File.join(dir, "lexer.generated.rb")
       standalone = File.join(dir, "lexer.standalone.rb")
       File.write(source, <<~'RUBY')
-        require "flexr"
+        %token_kind struct
+        %indentation newline: :NL, indent: :IN, dedent: :OUT
+        %%
+        [ ]+  [channel: :space] emit :space
+        [#][^\n]*  [channel: :comment] emit :comment
+        \n  emit :NL
+        (?<marker>@)  [emits: :INCLUDE] include_child
+        [a-z]+  emit :WORD
+        <<EOF>>  emit :END, filename unless filename == "leaf.lex"
+        %%
         require "stringio"
         class NestedLayoutFixture < Flexr::Lexer
-          token_kind :struct
-          indentation newline: :NL, indent: :IN, dedent: :OUT
-          rule(/ +/, channel: :space)
-          rule(/#[^\n]*/, channel: :comment)
-          rule(/\n/, emit: :NL)
-          rule(/(?<marker>@)/, emits: :INCLUDE) do
+          def include_child
             if filename == "root.lex"
               push_input(StringIO.new("  child\n    @\n    peer"), filename: "child.lex")
             else
@@ -198,15 +199,13 @@ RSpec.describe "lexer input stacks" do
             end
             emit :INCLUDE, [filename, captures[:marker]]
           end
-          rule(/[a-z]+/, emit: :WORD)
-          on_eof { emit :END, filename unless filename == "leaf.lex" }
         end
       RUBY
       Flexr::Generator.new(source, output: generated, options: { backend: :direct }).generate
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       script = <<~'RUBY'
         require "json"
-        load ARGV.fetch(0)
+        load ARGV.first
         source = "root\n  before\n  @\n  after\nend"
         lexer = NestedLayoutFixture.new(StringIO.new(source), filename: "root.lex", chunk_size: 1)
         tokens = []
@@ -264,7 +263,7 @@ RSpec.describe "lexer input stacks" do
         ["OUT", nil, "root.lex", 26, []], ["WORD", "end", "root.lex", 26, []], ["END", "root.lex", "root.lex", 29, []]
       ]
       expected = [parent_head + child + leaf + child_tail + parent_tail, parent_tail, [["comment", "# tail", "leaf.lex", 14, []]]]
-      [source, generated, standalone].each do |path|
+      [runtime_file(source), generated, standalone].each do |path|
         command = [RbConfig.ruby]
         command << "-Ilib" unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", script, path)
@@ -292,18 +291,19 @@ RSpec.describe "lexer input stacks" do
 
   it "embeds the optional runtime when a caller outside a standalone grammar pushes input" do
     Dir.mktmpdir("flexr-input-stack-option") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       standalone = File.join(dir, "lexer.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %option input_stack
+        %%
+        .  emit :CHAR
+        %%
         class InputStackOptionFixture < Flexr::Lexer
-          option :input_stack
-          rule(/./, emit: :CHAR)
         end
       RUBY
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       script = <<~RUBY
-        load ARGV.fetch(0)
+        load ARGV.first
         lexer = InputStackOptionFixture.new("a")
         lexer.push_input("b", filename: "extra.lex")
         abort "wrong token order" unless lexer.tokens == [[:CHAR, "b"], [:CHAR, "a"]]

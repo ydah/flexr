@@ -9,6 +9,7 @@ RSpec.describe "standalone Ruby regexp generation" do
       spec = File.join(directory, "ordered.lex")
       artifact = File.join(directory, "ordered.rb")
       File.write(spec, <<~FLEXR)
+        %encoding BINARY
         %x INNER
 
         %%
@@ -24,7 +25,6 @@ RSpec.describe "standalone Ruby regexp generation" do
 
         %%
         class OrderedLexer < Flexr::Lexer
-          encoding Encoding::BINARY
         end
       FLEXR
       output, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "exe/flexr", spec,
@@ -102,19 +102,19 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
       end
     FLEXR
     expect { generate(spec) }.to raise_error(Flexr::CompileError, /trailing context cannot capture/)
-    unsupported = spec.sub('"x"/(?<trailer>y)', '"x"').sub("class ContextLexer < Flexr::Lexer\n", "class ContextLexer < Flexr::Lexer\n  backend :table\n")
+    unsupported = spec.sub('"x"/(?<trailer>y)', '"x"').prepend("%backend table\n")
     expect { generate(unsupported) }.to raise_error(Flexr::CompileError, /does not support backend/)
   end
 
   it "preserves order across scoped case-insensitive, byte, and catch-all rules" do
     artifact = generate(<<~FLEXR)
+      %encoding BINARY
       %%
       (?i:a)       emit(:FOLD)
       "A"          emit(:OTHER)
       (?m:.)       emit(:FALLBACK)
       %%
       class BinaryLexer < Flexr::Lexer
-        encoding Encoding::BINARY
       end
     FLEXR
     stdout, stderr, status = run(artifact, <<~'SCRIPT')
@@ -126,12 +126,12 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
 
   it "preserves binary trailing context and rejects patterns fixed to a different encoding" do
     spec = <<~'FLEXR'
+      %encoding BINARY
       %%
+      "b"/\xff  emit(:TRAIL)
+      \xff      emit(:RAW)
       %%
       class TrailingLexer < Flexr::Lexer
-        encoding Encoding::BINARY
-        rule("b", followed_by: /\xff/n) { emit(:TRAIL) }
-        rule(/\xff/n) { emit(:RAW) }
       end
     FLEXR
     artifact = generate(spec)
@@ -140,8 +140,8 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
     SCRIPT
     expect(status.success?).to be(true), stderr
     expect(stdout).to eq("[[:TRAIL, \"b\"], [:RAW, \"\\xFF\"]]\n")
-    incompatible = spec.sub("rule(/\\xff/n)", "rule(/(?i:\\u{017f})/)")
-    expect { generate(incompatible) }.to raise_error(Flexr::CompileError, /requires a pattern compatible with ASCII-8BIT/)
+    incompatible = spec.sub("\\xff      emit") { "(?i:\\u{017f})  emit" }
+    expect { generate(incompatible) }.to raise_error(Flexr::CompileError, /encoding|ASCII-8BIT/)
   end
 
   it "scopes local variables to their own action" do
@@ -166,11 +166,9 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
   it "reports source locations for multiline action content" do
     spec = <<~FLEXR
       %%
+      "x"  emit(:WORD, <<~WORD)
       %%
       class MultilineLexer < Flexr::Lexer
-        rule("x") { emit(:WORD, <<~WORD) }
-          word
-        WORD
       end
     FLEXR
     expect { generate(spec) }.to raise_error(Flexr::CompileError, /single-line Ruby action/) do |error|
@@ -178,15 +176,38 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
     end
   end
 
+  it "keeps strings and comments containing control-flow words inside actions" do
+    artifact = generate(<<~FLEXR)
+      %%
+      x  emit :WORD, "next <<VALUE" # return this literal
+      %%
+      class LiteralLexer < Flexr::Lexer
+      end
+    FLEXR
+    stdout, stderr, status = run(artifact, 'p LiteralLexer.new("x").tokens')
+    expect(status).to be_success, stderr
+    expect(stdout.chomp).to eq([[:WORD, "next <<VALUE"]].inspect)
+  end
+
+  it "rejects patterns that are not Ruby regular expressions" do
+    spec = <<~FLEXR
+      %%
+      (?<=a+)b  emit :B
+      %%
+      class LookbehindLexer < Flexr::Lexer
+      end
+    FLEXR
+    expect { generate(spec) }.to raise_error(Flexr::CompileError, /look-behind|Ruby regexp/)
+  end
+
   it "keeps literal interpolation markers and physical newlines in generated regexps" do
     artifact = generate(<<~'FLEXR')
       %%
       a#{1+1} emit(:INTERPOLATION, text)
       "a2" emit(:LITERAL, "RUBY_REGEXP_EOF")
+      "a\nb" emit(:NEWLINE, text)
       %%
       class LiteralRegexpLexer < Flexr::Lexer
-        rule(/a
-      b/) { emit(:NEWLINE, text) }
       end
     FLEXR
     stdout, stderr, status = run(artifact, <<~'SCRIPT')

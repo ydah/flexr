@@ -1,0 +1,13 @@
+%x block
+%shortest block
+IDENT    [a-z]+
+KEYWORD  "if"|"end"
+%%
+[ \t\n]+       skip
+{KEYWORD}      emit :KEYWORD
+{IDENT}        emit :IDENT
+"[["           push :block; more
+<block>.*aba   pop; emit :BLOCK
+%%
+class Lexer < Flexr::Lexer
+end

@@ -1,0 +1,7 @@
+%%
+[ \t\n]+  skip
+[a-z]+    emit :IDENT
+"if"      [priority: 10] emit :IF
+%%
+class Lexer < Flexr::Lexer
+end

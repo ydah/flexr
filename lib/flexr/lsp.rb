@@ -19,8 +19,8 @@ module Flexr
       pure_actions = false
       OptionParser.new do |options|
         options.require_exact = true
-        options.on("--spec PATH") { |path| paths << path }
-        options.on("--generated PATH") { |path| paths << path }
+        options.on("--spec PATH") { |path| paths << [:spec, path] }
+        options.on("--generated PATH") { |path| paths << [:generated, path] }
         options.on("--token-map PATH") { |path| map = path }
         options.on("--pure-actions") { pure_actions = true }
       end.parse!(arguments)
@@ -31,7 +31,8 @@ module Flexr
       mapping = token_map(JSON.parse(File.binread(map)))
       previous_stdout = $stdout
       $stdout = err
-      lexer = load_lexer(paths.first)
+      mode, path = paths.first
+      lexer = load_lexer(path, generated: mode == :generated)
       spec = lexer.__flexr_spec
       raise ArgumentError, "LSP requires a UTF-8 lexer" unless spec.encoding == Encoding::UTF_8
 
@@ -48,15 +49,19 @@ module Flexr
       status
     end
 
-    def load_lexer(path)
-      before = ObjectSpace.each_object(Class).select { |klass| klass < Lexer }
-      if Source.rule_file?(path)
-        Module.new.module_eval(Source.ruby_source(path), File.expand_path(path), 1)
-      else
-        load File.expand_path(path)
+    def load_lexer(path, generated: false)
+      unless generated
+        raise ArgumentError, "--spec requires a .flexr, .l or .lex rule file" unless Source.rule_file?(path)
+
+        parsed = Source.read(path)
+        return Source.load_lexer(parsed.source, parsed.class_name, path: path)
       end
+
+      before = ObjectSpace.each_object(Class).select { |klass| klass < Lexer }
+      load File.expand_path(path)
       added = ObjectSpace.each_object(Class).select { |klass| klass < Lexer } - before
       raise ArgumentError, "#{path} must define one Flexr::Lexer class" unless added.one?
+      raise ArgumentError, "--generated requires a generated lexer" unless added.first.__flexr_generated?
 
       added.first
     end

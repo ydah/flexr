@@ -363,7 +363,7 @@ RSpec.describe "regexp engine contracts" do
       /\0 11/x => ["\x0011", "\t"],
       /[\1-\3\89]/ => ["\x01", "\x02", "\x03", "\x04", "1", "8", "9"],
       /\303\251+/ => ["é", "éé", "Ã©", "e"],
-      /\xC3\251|\303\xA9/ => %w[é e],
+      Regexp.new('\xC3\251|\303\xA9') => %w[é e],
       /[\303\250-\303\252]/ => %w[é ê ë],
       /[\200-\377]/n => ["\x80".b, "\xff".b, "\x7f".b],
       /\377/n => ["\xff".b, "\xef".b],
@@ -419,23 +419,20 @@ RSpec.describe "regexp engine contracts" do
 
   it "uses the generated scanner fast path for Unicode properties" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "property.flexr.rb")
+      source = File.join(directory, "property.flexr")
       output = File.join(directory, "property.generated.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
-
+        %%
+        \\p{L}|\\p{L}{2}  emit :WORD
+        %%
         class GeneratedPropertyDfaLexer < Flexr::Lexer
-          rule(/\\p{L}|\\p{L}{2}/) { emit :WORD }
         end
       RUBY
       generated = Flexr::Generator.new(source, output: output).generate
-      load output
+      klass = load_fixture(output)::GeneratedPropertyDfaLexer
 
       expect(generated).not_to include("pattern.source.match?")
-      expect(GeneratedPropertyDfaLexer.new("ab").tokens).to eq([[:WORD, "ab"]])
-    ensure
-      Object.send(:remove_const, :GeneratedPropertyDfaLexer) if
-        Object.const_defined?(:GeneratedPropertyDfaLexer, false)
+      expect(klass.new("ab").tokens).to eq([[:WORD, "ab"]])
     end
   end
 

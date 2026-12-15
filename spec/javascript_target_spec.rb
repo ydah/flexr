@@ -29,12 +29,12 @@ RSpec.describe "JavaScript target" do
   end
 
   def example_path(name)
-    File.expand_path("../examples/#{name}/lexer.flexr.rb", __dir__)
+    File.expand_path("../examples/#{name}/lexer.flexr", __dir__)
   end
 
-  def write_spec(body, name: "lexer", guard: true)
-    path = File.join(@directory, "#{name}.flexr.rb")
-    File.binwrite(path, "#{"raise 'the specification must not execute'\n" if guard}class Lexer < Flexr::Lexer\n#{body}\nend\n")
+  def write_spec(body, name: "lexer", guard: true, preamble: "")
+    path = File.join(@directory, "#{name}.flexr")
+    File.binwrite(path, "#{preamble}%%\n#{body}\n%%\n#{"raise 'the specification must not execute'\n" if guard}class Lexer < Flexr::Lexer\nend\n")
     path
   end
 
@@ -45,7 +45,7 @@ RSpec.describe "JavaScript target" do
     [status, out.string, err.string]
   end
 
-  def generate_js(spec, *options, output: File.join(@directory, "#{File.basename(spec, '.flexr.rb')}.mjs"))
+  def generate_js(spec, *options, output: File.join(@directory, "#{File.basename(spec, '.flexr')}.mjs"))
     status, out, err = cli("generate", spec, "--target", "js", "-o", output, *options)
     expect([status, err]).to eq([Flexr::CLI::EXIT_OK, ""]), "generation failed: #{out}#{err}"
     output
@@ -81,23 +81,11 @@ RSpec.describe "JavaScript target" do
   end
 
   def load_lexer(path)
-    scope = Module.new
-    scope.module_eval(File.read(path).sub(/\Araise .*\n/, "").sub(/^require "flexr"\n/, ""), path)
-    klass = lexer_class(scope)
+    parsed = Flexr::Source.read(path)
+    scope = Flexr::Source.load_ruby(parsed.source.sub(/^raise .*\n/, ""))
+    klass = scope.const_get(parsed.class_name, false)
     klass.token_kind(:struct)
     klass
-  end
-
-  def lexer_class(scope)
-    scope.constants.each do |name|
-      value = scope.const_get(name, false)
-      return value if value.is_a?(Class) && value < Flexr::Lexer
-      next unless value.is_a?(Module)
-
-      found = lexer_class(value)
-      return found if found
-    end
-    nil
   end
 
   it "generates one ECMAScript module that matches the Ruby token stream for TOML" do
@@ -183,22 +171,16 @@ RSpec.describe "JavaScript target" do
   end
 
   it "runs lexical states, literal values, priorities, and begin_state like Ruby" do
-    path = write_spec(<<~SPEC)
-      emits :CHARS, :QUOTE, :BOOL, :WORD, :INT
-      rule(/"/) { push :string }
-      state :string do
-        rule(/[^"]+/) { emit :CHARS, text }
-        rule(/"/) do
-          emit :QUOTE, nil
-          pop
-        end
-      end
-      rule(/true/, priority: 1) { emit :BOOL, true }
-      rule(/[a-z]+/) { emit :WORD, :word }
-      rule(/[0-9]+/) { emit :INT, 42 }
-      rule(/ +/, skip: true)
-      rule(/[.]/) { begin_state :initial }
-      rule(/[$]/)
+    path = write_spec(<<~'SPEC', preamble: "%emits CHARS QUOTE BOOL WORD INT\n%x string\n")
+      \"             push :string
+      <string>[^"]+  emit :CHARS, text
+      <string>\"     emit :QUOTE, nil; pop
+      true           [priority: 1] emit :BOOL, true
+      [a-z]+         emit :WORD, :word
+      [0-9]+         emit :INT, 42
+      [ ]+           skip
+      [.]            begin_state :initial
+      [$]            emit nil
     SPEC
     output = generate_js(path)
     input = %(true trueish "in side" 12 . $ "日本")
@@ -217,11 +199,9 @@ RSpec.describe "JavaScript target" do
   end
 
   it "throws FLEXR-E025 when pushes exceed maxStateStack" do
-    path = write_spec(<<~SPEC)
-      rule(/[(]/) { push :inner }
-      state :inner, inclusive: true do
-        rule(/[)]/) { pop }
-      end
+    path = write_spec(<<~SPEC, preamble: "%s inner\n")
+      [(]         push :inner
+      <inner>[)]  pop
     SPEC
     output = generate_js(path)
     result = node_eval(output, <<~JS)
@@ -232,8 +212,8 @@ RSpec.describe "JavaScript target" do
 
   it "bounds token bytes, lookahead, steps, and cancellation" do
     path = write_spec(<<~SPEC)
-      rule(/a+/, emit: :A)
-      rule(/x/, followed_by: /b+/, emit: :X)
+      a+    emit :A
+      x/b+  emit :X
     SPEC
     output = generate_js(path)
     limits = node_eval(output, <<~JS)
@@ -252,22 +232,22 @@ RSpec.describe "JavaScript target" do
   end
 
   it "generates the same module twice and defaults to a .mjs path next to the spec" do
-    spec = File.join(@directory, "toml.flexr.rb")
+    spec = File.join(@directory, "toml.flexr")
     File.binwrite(spec, File.binread(example_path("toml")))
 
     expect(cli("generate", spec, "--target", "js")).to eq([Flexr::CLI::EXIT_OK, "", ""])
-    first = File.binread(File.join(@directory, "toml.mjs"))
+    first = File.binread(File.join(@directory, "toml.flexr.mjs"))
     cli("generate", spec, "--target", "js")
-    expect(File.binread(File.join(@directory, "toml.mjs"))).to eq(first)
+    expect(File.binread(File.join(@directory, "toml.flexr.mjs"))).to eq(first)
   end
 
   it "refuses non-portable specifications and names the first blocker" do
-    path = write_spec("  rule(/h/) { emit :H, Integer(text) }\n  rule(/a/) { more }")
+    path = write_spec("h  emit :H, Integer(text)\na  more")
     output = File.join(@directory, "lexer.mjs")
     status, _out, err = cli("generate", path, "--target", "js", "-o", output, "--color", "never")
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
-    expect(err).to include("error[FLEXR-E038]", "token value expression", "lexer.flexr.rb:3:24")
+    expect(err).to include("error[FLEXR-E038]", "token value expression", "lexer.flexr:2:1")
     expect(err).to include("flexr check --portable", "2 blockers")
     expect(File).not_to exist(output)
   end
@@ -331,23 +311,20 @@ RSpec.describe "JavaScript target" do
   end
 
   it "matches Ruby state, context, and channel effects including EOF" do
-    path = write_spec(<<~'SPEC', guard: false)
-      keywords({ "end" => :KEYWORD }, among: :WORD)
-      rule(/\Astart$/, emit: :FIRST, priority: 2)
-      rule(/(?<=^)stop\b/, emit: :STOP, priority: 1)
-      rule(/#[^\n]*/, emit: :COMMENT, channel: :comments)
-      rule(/[\r\n ]+/, skip: true)
-      rule(/a/, followed_by: /b+/, emit: :FOLLOWED, priority: 1)
-      rule(/ab/, emit: :LONGER)
-      rule(/x/) { push :brief }
-      state :brief, match: :shortest do
-        rule(/z+/, emit: :Z)
-        rule(/!/) { pop }
-        on_eof { emit :BRIEF_EOF, :brief }
-      end
-      rule(/[a-z]+/, emit: :WORD)
-      rule(/\R/, emit: :BREAK)
-      on_eof { emit :EOF, 2 }
+    path = write_spec(<<~'SPEC', guard: false, preamble: "%x brief\n%shortest brief\n%keywords WORD \"end\"\n")
+      \Astart$        [priority: 2] emit :FIRST
+      (?<=^)stop\b    [priority: 1] emit :STOP
+      "#"[^\n]*       [channel: :comments] emit :COMMENT
+      [\r\n ]+        skip
+      a/b+            [priority: 1] emit :FOLLOWED
+      ab              emit :LONGER
+      x               push :brief
+      <brief>z+       emit :Z
+      <brief>!        pop
+      <brief><<EOF>>  emit :BRIEF_EOF, :brief
+      [a-z]+          emit :WORD
+      \R              emit :BREAK
+      <<EOF>>         emit :EOF, 2
     SPEC
     require "flexr/javascript/conformance"
     cases = [
@@ -363,11 +340,28 @@ RSpec.describe "JavaScript target" do
     end
   end
 
+  it "keeps quoted literals and semicolons inside actions, and supports explicit receivers" do
+    path = write_spec(<<~'SPEC', guard: false)
+      a  self.emit(:A, "é;ok")
+      b  emit :B, 'it\'s'
+      c  emit :C, "ok\n"
+      d  emit :D, -3.75
+      e  emit :E, text.byteslice(..0)
+      f  emit(:F, text.byteslice(0...))
+      g  emit :G, "end\\"
+      h  emit :H, "a\sb"
+      i  emit :I, "é\n"
+    SPEC
+    require "flexr/javascript/conformance"
+    report = Flexr::JavaScript::Conformance.new(path).compare([{ state: :initial, input: "abcdefghi" }])
+    expect(report.fetch(:mismatches)).to be_empty
+  end
+
   it "keeps numeric, symbolic, and byte-slice values distinguishable" do
     path = write_spec(<<~SPEC, guard: false)
-      rule(/[^;]+/) { emit :BYTE, text.byteslice(1, 1) }
-      rule(/;/) { emit :BIG, 9007199254740993 }
-      on_eof { emit :EOF, :done }
+      [^;]+    emit :BYTE, text.byteslice(1, 1)
+      ;        emit :BIG, 9007199254740993
+      <<EOF>>  emit :EOF, :done
     SPEC
     require "flexr/javascript/conformance"
     cases = [
@@ -378,13 +372,12 @@ RSpec.describe "JavaScript target" do
     expect(report.fetch(:mismatches)).to be_empty
   end
 
-  it "accepts pattern algebra rules and matches Ruby on skeleton cases" do
+  it "accepts named patterns and absence rules and matches Ruby on skeleton cases" do
     # Skeleton verification loads the generated Ruby, which keeps top-level code.
-    path = write_spec(<<~SPEC, guard: false)
-      emits :COMMENT, :WORD
-      rule(pattern("/*") + upto("*/"), emit: :COMMENT)
-      rule(/[a-z]+/, emit: :WORD)
-      rule(/[ \\n]+/, skip: true)
+    path = write_spec(<<~'SPEC', guard: false, preamble: "%emits COMMENT WORD\nWORD [a-z]+\n")
+      "/*"(?~\*\/)"*/"  emit :COMMENT
+      {WORD}            emit :WORD
+      [ \n]+            skip
     SPEC
     status, out, err = cli("skeleton", path, "--verify", "--targets", "js", "--format", "json")
     report = JSON.parse(out)

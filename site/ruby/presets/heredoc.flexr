@@ -1,0 +1,12 @@
+%%
+<<(?<tag>[A-Z_]+)\r?\n  read_heredoc
+[a-z]+                  emit :WORD
+[ \t\r\n]+              skip
+%%
+class Lexer < Flexr::Lexer
+  def read_heredoc
+    body = scan_until_line(captures.fetch(:tag))
+    error!("missing heredoc terminator") unless body
+    emit :HEREDOC, body
+  end
+end

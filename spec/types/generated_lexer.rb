@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # Steep checks this file against spec/types/generated/json_lexer.rbs, which
-# `flexr generate --rbs` writes from examples/json/lexer.flexr.rb.
-require_relative "../../examples/json/lexer.flexr"
+# `flexr generate --rbs` writes from examples/json/lexer.flexr.
+require_relative "../../benchmark/golden/json_lexer"
 
 lexer = JsonExample::Lexer.new('{"answer": [42, true]}')
 # @type var structural: Array[JsonExample::Lexer::token_type]

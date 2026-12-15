@@ -5,7 +5,8 @@ pushing a release tag:
 
 ```sh
 bundle exec rake test
-bundle exec rubocop
+BUNDLE_GEMFILE=gemfiles/tools.gemfile bundle install
+BUNDLE_GEMFILE=gemfiles/tools.gemfile bundle exec rubocop
 bundle exec rake docs:verify
 bundle exec rake modes:equivalence golden:verify accel:equivalence dogfood:verify
 bundle exec rake generated:verify unicode:verify examples:check

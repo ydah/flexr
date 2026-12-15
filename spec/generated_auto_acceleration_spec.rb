@@ -8,20 +8,22 @@ RSpec.describe "generated automatic region acceleration" do
 
   def generated_lexer(accel, declarations: "")
     Dir.mktmpdir("flexr-generated-auto-accel-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       File.write(spec, <<~RUBY)
+        %backend direct
+        %accel #{accel}
+        #{'%x inside' unless declarations.empty?}
+        %%
+        [a-z]+  emit :WORD
+        "!"  emit :PUNCTUATION
+        \\x00  emit :NUL
+        #{declarations}
+        %%
         class GeneratedAutoAccelerationLexer < Flexr::Lexer
-          backend :direct
-          accel :#{accel}
-          rule(/[a-z]+/, emit: :WORD)
-          rule("!", emit: :PUNCTUATION)
-          rule(/\\x00/, emit: :NUL)
-          #{declarations}
         end
       RUBY
-      scope = Module.new
-      scope.module_eval(Flexr::Generator.new(spec).generate, spec, 1)
-      scope.const_get(:GeneratedAutoAccelerationLexer, false)
+      scope = Flexr::Source.load_ruby(Flexr::Generator.new(spec).generate)
+      scope::GeneratedAutoAccelerationLexer
     end
   end
 
@@ -40,11 +42,9 @@ RSpec.describe "generated automatic region acceleration" do
 
   it "reuses the direct scan layout when a lexical state resumes" do
     declarations = <<~RUBY
-      rule("@") { begin_state :inside }
-      state :inside do
-        rule("x", emit: :INSIDE)
-        rule("!") { begin_state :initial }
-      end
+      "@"  begin_state :inside
+      <inside>"x"  emit :INSIDE
+      <inside>"!"  begin_state :initial
     RUBY
     lexer = generated_lexer(:auto, declarations: declarations).new("a@x!b", max_steps: 100)
 

@@ -10,8 +10,8 @@ RSpec.describe "the default DFA compiler" do
     expect(lexer_class.new("ab").tokens).to eq([[:WORD, "ab"]])
 
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
-      File.write(path, 'class DefaultLexer < Flexr::Lexer; rule("ab", emit: :WORD); end')
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, "%%\nab  emit :WORD\n%%\nclass DefaultLexer < Flexr::Lexer\nend\n")
       expect(Flexr::Generator.new(path).generate).to include("install_compiled!")
     end
   end

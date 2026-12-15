@@ -206,9 +206,8 @@ capture. Named groups keep their name and matched text in `captures`, so
 A backreference that misses one of these limits reports `FLEXR-E014`. The
 diagnostic note names the limit that was reached, and the help shows a
 hand-written rewrite. Enumeration stops when it reaches a limit or a fixed work
-budget, before it builds the rejected set of strings. When a rule has numbered
-references, `flexr fix` leaves its unnamed groups in place because removing one
-would renumber them.
+budget, before it builds the rejected set of strings. Removing an unnamed
+capture group can change the numbering of later backreferences.
 
 ## Line breaks
 

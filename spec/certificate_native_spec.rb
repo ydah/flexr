@@ -16,22 +16,24 @@ RSpec.describe "flexr certify --native", skip: (native_available ? false : "flex
   it "records parity with the native scanner and replays it" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", <<~RUBY)
+        File.write("mini.flexr", <<~RUBY)
+          %%
+          [a-z]+  emit :WORD
+          [0-9]+  emit :NUM, text.to_i
+          [ ]+  emit(nil, text)
+          %%
           require 'flexr/native'
           class Mini < Flexr::Lexer
-            rule(/[a-z]+/, emit: :WORD)
-            rule(/[0-9]+/) { emit :NUM, text.to_i }
-            rule(/ +/)
           end
         RUBY
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb").generate
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o plain.json], err: err)).to eq(0), err.string
+        expect(Flexr::CLI.run(%w[certify mini.flexr --artifact mini.rb -o plain.json], err: err)).to eq(0), err.string
         plain = JSON.parse(File.binread("plain.json"))
         expect(plain).to include("schema" => 3, "certify_arguments" => [])
         expect(plain.fetch("parity")).not_to have_key("native")
 
-        args = %w[certify mini.flexr.rb --artifact mini.rb --native -o cert.json]
+        args = %w[certify mini.flexr --artifact mini.rb --native -o cert.json]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         first = File.binread("cert.json")
         report = JSON.parse(first)
@@ -55,9 +57,9 @@ RSpec.describe "flexr certify --native", skip: (native_available ? false : "flex
         expect(Flexr::CLI.run(%w[certify --verify forged.json], err: err)).to eq(1)
         expect(err.string).to include("certificate does not match")
 
-        Flexr::Generator.new("mini.flexr.rb", output: "direct.rb", options: { backend: :direct }).generate
+        Flexr::Generator.new("mini.flexr", output: "direct.rb", options: { backend: :direct }).generate
         err = StringIO.new
-        args = %w[certify mini.flexr.rb --artifact direct.rb --native -o direct.json -- -b direct]
+        args = %w[certify mini.flexr --artifact direct.rb --native -o direct.json -- -b direct]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         direct = JSON.parse(File.binread("direct.json"))
         expect(direct).to include("schema" => 3, "certify_arguments" => ["--native"], "generator_arguments" => %w[--backend direct])
@@ -70,20 +72,20 @@ RSpec.describe "flexr certify --native", skip: (native_available ? false : "flex
   it "refuses a lexer that the native adapter always leaves to Ruby" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("states.flexr.rb", <<~RUBY)
-          require 'flexr'
+        File.write("states.flexr", <<~'RUBY')
+          %x string
+          %%
+          [a-z]+  emit :WORD
+          \"  push :string
+          <string>[^"]+  emit :BODY
+          <string>\"  pop
+          %%
           class States < Flexr::Lexer
-            rule(/[a-z]+/, emit: :WORD)
-            rule(/"/) { push :string }
-            state(:string) do
-              rule(/[^"]+/, emit: :BODY)
-              rule(/"/) { pop }
-            end
           end
         RUBY
-        Flexr::Generator.new("states.flexr.rb", output: "states.rb").generate
+        Flexr::Generator.new("states.flexr", output: "states.rb").generate
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify states.flexr.rb --artifact states.rb --native], out: StringIO.new, err: err))
+        expect(Flexr::CLI.run(%w[certify states.flexr --artifact states.rb --native], out: StringIO.new, err: err))
           .to eq(1)
         expect(err.string).to include("native verification never called Flexr::Native::Table")
       end

@@ -131,22 +131,23 @@ RSpec.describe "action-free recognizers" do
 
   it "matches the same offsets in runtime, static generated and standalone lexers" do
     Dir.mktmpdir("flexr-recognizer") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       generated = File.join(dir, "lexer.generated.rb")
       standalone = File.join(dir, "lexer.standalone.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %%
+        "a"/"bc"  emit :CONTEXT
+        "ab"  emit :PAIR
+        "é"  raise "recognizer executed a dynamic action"
+        %%
         class RecognizerFixture < Flexr::Lexer
-          rule("a", followed_by: "bc", emit: :CONTEXT)
-          rule("ab", emit: :PAIR)
-          rule("é") { raise "recognizer executed a dynamic action" }
         end
       RUBY
       Flexr::Generator.new(source, output: generated).generate
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       script = <<~RUBY
         require "json"
-        load ARGV.fetch(0)
+        load ARGV.first
         recognizer = RecognizerFixture.recognizer
         abort "recognizer must be shareable" unless Ractor.shareable?(recognizer)
         worker = Ractor.new(recognizer) { |shared| shared.match("é", 0) }
@@ -156,7 +157,7 @@ RSpec.describe "action-free recognizers" do
                             recognizer.match("é", 0), recognizer.match("é", 1)])
       RUBY
 
-      [source, generated, standalone].each do |path|
+      [runtime_file(source), generated, standalone].each do |path|
         command = [RbConfig.ruby]
         command.push("-Ilib") unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", script, path)

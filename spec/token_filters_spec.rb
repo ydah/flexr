@@ -10,18 +10,18 @@ RSpec.describe "previous-token rule filters" do
   parallel_ruby = RUBY_ENGINE == "ruby" && Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("4.0.6")
 
   source = <<~'SPEC'
-    require "flexr"
+    %%
+    [ \t\n]+  skip
+    \/\/[^\n]*  [channel: :comment] emit :comment
+    [A-Za-z_]\w*  emit :IDENT
+    \d+  emit :NUMBER
+    "("  emit :LPAREN
+    ")"  emit :RPAREN
+    "="  emit :ASSIGN
+    "/"  [after_token: [:IDENT, :NUMBER, :RPAREN, :REGEX]] emit :DIV
+    \/(?:[^/\\\n]|\\.)+\/[a-z]*  [not_after_token: [:IDENT, :NUMBER, :RPAREN, :REGEX]] emit :REGEX
+    %%
     class SlashLexer < Flexr::Lexer
-      OPERANDS = %i[IDENT NUMBER RPAREN REGEX].freeze
-      rule(/[ \t\n]+/, skip: true)
-      rule(%r{//[^\n]*}, channel: :comment)
-      rule(/[A-Za-z_]\w*/, emit: :IDENT)
-      rule(/\d+/, emit: :NUMBER)
-      rule("(", emit: :LPAREN)
-      rule(")", emit: :RPAREN)
-      rule("=", emit: :ASSIGN)
-      rule("/", emit: :DIV, after_token: OPERANDS)
-      rule(%r{/(?:[^/\\\n]|\\.)+/[a-z]*}, emit: :REGEX, not_after_token: OPERANDS)
     end
   SPEC
 
@@ -161,8 +161,8 @@ RSpec.describe "previous-token rule filters" do
     expect(interpreter.singleton_class.include?(Flexr::Runtime::TokenFilters::FirstmatchRules)).to be(false)
 
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "plain.flexr.rb")
-      File.binwrite(path, "require \"flexr\"\nclass PlainSlash < Flexr::Lexer\n  rule(/[a-z]+/, emit: :IDENT)\n  rule(\"/\", emit: :DIV)\nend\n")
+      path = File.join(directory, "plain.flexr")
+      File.binwrite(path, "%%\n[a-z]+  emit :IDENT\n\"/\"  emit :DIV\n%%\nclass PlainSlash < Flexr::Lexer\nend\n")
       generated = Flexr::Generator.new(path).generate
       expect(generated).not_to include("token_filter")
       expect(generated).not_to include("token_context")
@@ -221,7 +221,7 @@ RSpec.describe "previous-token rule filters" do
       puts JSON.generate([plain, streamed, first, resumed, edited.tokens, expect])
     RUBY
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "slash.flexr.rb")
+      path = File.join(directory, "slash.flexr")
       generated = File.join(directory, "slash.generated.rb")
       direct = File.join(directory, "slash.direct.rb")
       standalone = File.join(directory, "slash.standalone.rb")
@@ -231,7 +231,9 @@ RSpec.describe "previous-token rule filters" do
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
       expect(File.read(generated)).to include("__flexr_token_filter_machine")
 
-      outcomes = [path, generated, direct, standalone].map do |file|
+      runtime = File.join(directory, "runtime.rb")
+      File.binwrite(runtime, Flexr::Source.ruby_source(path))
+      outcomes = [runtime, generated, direct, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, JSON.generate(inputs))
@@ -250,48 +252,35 @@ RSpec.describe "previous-token rule filters" do
 
   it "shares generated filter views with Ractors" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "shared.flexr.rb")
+      path = File.join(directory, "shared.flexr")
       File.binwrite(path, source.sub("SlashLexer", "SharedSlashLexer"))
       output = File.join(directory, "shared.rb")
       Flexr::Generator.new(path, output: output).generate
-      load output
-      Flexr::Generated.shareable!(SharedSlashLexer)
-      expect(Ractor.shareable?(SharedSlashLexer.__flexr_token_filters)).to be(true)
-      worker = Ractor.new { SharedSlashLexer.new("a / b / c").tokens + SharedSlashLexer.new("/ b / c").tokens }
+      klass = load_fixture(output)::SharedSlashLexer
+      Flexr::Generated.shareable!(klass)
+      expect(Ractor.shareable?(klass.__flexr_token_filters)).to be(true)
+      worker = Ractor.new(klass) { |shared| shared.new("a / b / c").tokens + shared.new("/ b / c").tokens }
       result = worker.respond_to?(:value) ? worker.value : worker.take
       expect(result.map(&:first)).to eq(%i[IDENT DIV IDENT DIV IDENT REGEX IDENT])
-    ensure
-      Object.send(:remove_const, :SharedSlashLexer) if Object.const_defined?(:SharedSlashLexer, false)
     end
   end
 
-  it "records filters from evaluated specifications" do
-    Dir.mktmpdir do |directory|
-      path = File.join(directory, "evaluated.flexr.rb")
-      File.binwrite(path, <<~SPEC)
-        require "flexr"
-        class EvaluatedSlash < Flexr::Lexer
-          def self.operands = %i[IDENT]
-          rule(/[a-z]+/, emit: :IDENT)
-          rule(/ +/, skip: true)
-          rule("/", emit: :DIV, after_token: operands)
-          rule(%r{/[^/]+/}, emit: :REGEX, not_after_token: operands)
-        end
-      SPEC
-      target = File.join(directory, "evaluated.generated.rb")
-      Flexr::Generator.new(path, output: target, eval_mode: true).generate
-      runner = 'load ARGV.fetch(0); puts JSON.generate([EvaluatedSlash.new("a / b / c").tokens, EvaluatedSlash.new("/ b / c").tokens])'
-      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-rjson", "-e", runner, target)
-      expect(status).to be_success, stderr
-      expect(JSON.parse(stdout)).to eq([[%w[IDENT a], %w[DIV /], %w[IDENT b], %w[DIV /], %w[IDENT c]],
-                                        [["REGEX", "/ b /"], %w[IDENT c]]])
+  it "supports computed filters in the runtime DSL" do
+    lexer = Class.new(Flexr::Lexer) do
+      def self.operands = %i[IDENT]
+      rule(/[a-z]+/, emit: :IDENT)
+      rule(/ +/, skip: true)
+      rule("/", emit: :DIV, after_token: operands)
+      rule(%r{/[^/]+/}, emit: :REGEX, not_after_token: operands)
     end
+    expect(kinds(lexer, "a / b / c")).to eq(%i[IDENT DIV IDENT DIV IDENT])
+    expect(kinds(lexer, "/ b / c")).to eq(%i[REGEX IDENT])
   end
 
   def generate_static(body, **options)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "static.flexr.rb")
-      File.binwrite(path, "require \"flexr\"\nclass StaticFilters < Flexr::Lexer\n#{body}end\n")
+      path = File.join(directory, "static.flexr")
+      File.binwrite(path, "#{body}%%\nclass StaticFilters < Flexr::Lexer\nend\n")
       Flexr::Generator.new(path, options: options).generate
     end
   end
@@ -299,14 +288,14 @@ RSpec.describe "previous-token rule filters" do
   def kinds(lexer, input, **) = lexer.new(input, **).tokens.map(&:first)
 
   it "applies previous-token filters to frozen direct input" do
-    source = generate_static(<<~SPEC, backend: :direct)
-        rule("x", emit: :X)
-        rule("a", emit: :AFTER_X, after_token: :X)
-        rule("a", emit: :OTHER)
+    generated = generate_static(<<~SPEC, backend: :direct)
+      %%
+      "x"  emit :X
+      "a"  [after_token: :X] emit :AFTER_X
+      "a"  emit :OTHER
     SPEC
-    namespace = Module.new
-    namespace.module_eval(source)
-    expect(kinds(namespace.const_get(:StaticFilters), "axa")).to eq(%i[OTHER X AFTER_X])
+    namespace = Flexr::Source.load_ruby(generated)
+    expect(kinds(namespace::StaticFilters, "axa")).to eq(%i[OTHER X AFTER_X])
   end
 
   it "rejects after_token: and not_after_token: on the same rule" do
@@ -315,7 +304,7 @@ RSpec.describe "previous-token rule filters" do
     end.to raise_error(Flexr::CompileError, /after_token: and not_after_token:/) { |error|
       expect(error.diagnostic.code).to eq("FLEXR-E018")
     }
-    body = "  rule(\"/\", emit: :DIV, after_token: :IDENT, not_after_token: :NUMBER)\n"
+    body = "%%\n\"/\"  [after_token: :IDENT, not_after_token: :NUMBER] emit :DIV\n"
     expect { generate_static(body) }.to raise_error(Flexr::CompileError) { |error|
       expect(error.diagnostic.code).to eq("FLEXR-E018")
       expect(error.diagnostic.location).not_to be_nil
@@ -343,9 +332,8 @@ RSpec.describe "previous-token rule filters" do
       rule("!", emit: :START)
     end
     expect(kinds(only_later, "!a!")).to eq(%i[START IDENT BANG])
-    namespace = Module.new
-    namespace.module_eval(generate_static("  rule(\"/\", emit: :DIV, after_token: [nil, :IDENT])\n"))
-    expect(namespace.const_get(:StaticFilters).__flexr_rules.first.after_token).to eq([nil, :IDENT])
+    namespace = Flexr::Source.load_ruby(generate_static("%%\n\"/\"  [after_token: [nil, :IDENT]] emit :DIV\n"))
+    expect(namespace::StaticFilters.__flexr_rules.first.after_token).to eq([nil, :IDENT])
   end
 
   it "uses the token type after keyword reclassification" do
@@ -449,15 +437,15 @@ RSpec.describe "previous-token rule filters" do
     expect(recovered.tokens.map(&:first)).to eq(%i[IDENT error REGEX])
 
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "renamed.flexr.rb")
-      File.binwrite(path, <<~SPEC)
-        require "flexr"
+      path = File.join(directory, "renamed.flexr")
+      File.binwrite(path, <<~'SPEC')
+        %%
+        [a-z]+  emit :WORD
+        [ ]+  skip
+        "/"  [after_token: [:IDENT, :error]] emit :DIV
+        \/[^/]+\/  [not_after_token: [:IDENT, :error]] emit :REGEX
+        %%
         class RenamedSlash < Flexr::Lexer
-          rule(/[a-z]+/, emit: :WORD)
-          rule(/ +/, skip: true)
-          rule("/", emit: :DIV, after_token: %i[IDENT error])
-          rule(%r{/[^/]+/}, emit: :REGEX, not_after_token: %i[IDENT error])
-
           def emit(type, value = text) = super(type == :WORD ? :IDENT : type, value)
         end
       SPEC
@@ -495,9 +483,15 @@ RSpec.describe "previous-token rule filters" do
     end
 
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "rouge.flexr.rb")
-      File.binwrite(path, "class RougeSlash < Flexr::Lexer\n  rule(/[a-z]+/, emit: :IDENT)\n  " \
-                          "rule(\"/\", emit: :DIV, after_token: :IDENT)\nend\n")
+      path = File.join(directory, "rouge.flexr")
+      File.binwrite(path, <<~SPEC)
+        %%
+        [a-z]+  emit :IDENT
+        "/"  [after_token: :IDENT] emit :DIV
+        %%
+        class RougeSlash < Flexr::Lexer
+        end
+      SPEC
       err = StringIO.new
       expect(Flexr::CLI.run(["export", path, "--to", "rouge"], out: StringIO.new, err: err)).not_to eq(0)
       expect(err.string).to include("after_token: or not_after_token:")
@@ -514,7 +508,7 @@ RSpec.describe "previous-token rule filters" do
       expect(error.diagnostic.code).to eq("FLEXR-E018")
       expect(error.diagnostic.help).to include("emits")
     }
-    body = "  emits :IDENT, :DIV\n  rule(/[a-z]+/, emit: :IDENT)\n  rule(\"/\", emit: :DIV, not_after_token: :NUMBR)\n"
+    body = "%emits IDENT DIV\n%%\n[a-z]+  emit :IDENT\n\"/\"  [not_after_token: :NUMBR] emit :DIV\n"
     expect { generate_static(body) }.to raise_error(Flexr::CompileError, /:NUMBR/) { |error|
       expect(error.diagnostic.location).not_to be_nil
     }
@@ -563,19 +557,20 @@ RSpec.describe "previous-token rule filters" do
 
   it "compares each lexical state after each previous token kind in flexr diff" do
     Dir.mktmpdir do |directory|
-      left = File.join(directory, "left.flexr.rb")
-      right = File.join(directory, "right.flexr.rb")
+      left = File.join(directory, "left.flexr")
+      right = File.join(directory, "right.flexr")
       body = <<~'SPEC'
-        require "flexr"
+        %%
+        [a-z]+  emit :IDENT
+        \d+  emit :NUMBER
+        "/"  [after_token: OPERANDS] emit :DIV
+        \/[^/]+\/  emit :REGEX
+        %%
         class DiffFilters < Flexr::Lexer
-          rule(/[a-z]+/, emit: :IDENT)
-          rule(/\d+/, emit: :NUMBER)
-          rule("/", emit: :DIV, after_token: OPERANDS)
-          rule(%r{/[^/]+/}, emit: :REGEX)
         end
       SPEC
       File.binwrite(left, body.sub("OPERANDS", ":IDENT"))
-      File.binwrite(right, body.sub("OPERANDS", "%i[IDENT NUMBER]"))
+      File.binwrite(right, body.sub("OPERANDS", "[:IDENT, :NUMBER]"))
       out = StringIO.new
       err = StringIO.new
       status = Flexr::CLI.run(["diff", left, right, "--format", "json"], out: out, err: err)
@@ -606,32 +601,34 @@ RSpec.describe "previous-token rule filters" do
 
   it "matches runtime selections in generated, standalone, streaming and push lexers" do
     child = <<~SPEC
-      require "flexr" unless defined?(Flexr::Lexer)
+      %%
+      [a-z]+  emit :IDENT
+      " "  skip
+      "="  emit :ASSIGN
+      %%
       class FilterChild < Flexr::Lexer
-        rule(/[a-z]+/, emit: :IDENT)
-        rule(" ", skip: true)
-        rule("=", emit: :ASSIGN)
       end
     SPEC
     scenario = <<~'SPEC'
-      require "flexr"
+      %indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT, brackets: ["()"]
+      %keywords IDENT "return"
+      %%
+      \n[ ]*  emit :NEWLINE
+      [ ]+  skip
+      [a-z]+  emit :IDENT
+      \{(?<code>[^}]*)\}  delegate FilterChild, capture: :code
+      "("  emit :LPAREN
+      ")"  emit :RPAREN
+      "-"  [after_token: [:INDENT, :DEDENT]] emit :BULLET
+      "-"  emit :MINUS
+      "/"  [after_token: [:IDENT, :RPAREN]] emit :DIV
+      \/[^/\n]+\/  [not_after_token: [:IDENT, :RPAREN]] emit :REGEX
+      %%
       require_relative "filter_child"
       class FilterScenario < Flexr::Lexer
-        indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT, brackets: ["()"]
-        rule(/\n */, emit: :NEWLINE)
-        rule(/ +/, skip: true)
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords %w[return], among: :IDENT
-        rule(/\{(?<code>[^}]*)\}/) { delegate FilterChild, capture: :code }
-        rule("(", emit: :LPAREN)
-        rule(")", emit: :RPAREN)
-        rule("-", emit: :BULLET, after_token: %i[INDENT DEDENT])
-        rule("-", emit: :MINUS)
-        rule("/", emit: :DIV, after_token: %i[IDENT RPAREN])
-        rule(%r{/[^/\n]+/}, emit: :REGEX, not_after_token: %i[IDENT RPAREN])
       end
     SPEC
-    inputs = ["a / b\nreturn /x/\n", "f\n  - (a\n/ b)\n- c", "{x =} /re/\n{= x} / c", "\n\nreturn /r/\nd / e"]
+    scenario_inputs = ["a / b\nreturn /x/\n", "f\n  - (a\n/ b)\n- c", "{x =} /re/\n{= x} / c", "\n\nreturn /r/\nd / e"]
     runner = <<~RUBY
       require "json"
       require "stringio"
@@ -646,8 +643,8 @@ RSpec.describe "previous-token rule filters" do
       puts JSON.generate(result)
     RUBY
     Dir.mktmpdir do |directory|
-      child_path = File.join(directory, "filter_child.flexr.rb")
-      path = File.join(directory, "scenario.flexr.rb")
+      child_path = File.join(directory, "filter_child.flexr")
+      path = File.join(directory, "scenario.flexr")
       File.binwrite(child_path, child)
       File.binwrite(path, scenario)
       variants = [nil, {}, { backend: :direct }, { standalone: true }].each_with_index.map do |options, index|
@@ -655,18 +652,18 @@ RSpec.describe "previous-token rule filters" do
         Dir.mkdir(variant)
         target = File.join(variant, "scenario.rb")
         if options
-          Flexr::Generator.new(child_path, output: File.join(variant, "filter_child.rb")).generate
+          Flexr::Generator.new(child_path, output: File.join(variant, "filter_child.rb"), options: options).generate
           Flexr::Generator.new(path, output: target, options: options).generate
         else
-          File.binwrite(File.join(variant, "filter_child.rb"), child)
-          File.binwrite(target, scenario)
+          File.binwrite(File.join(variant, "filter_child.rb"), Flexr::Source.ruby_source(child_path))
+          File.binwrite(target, Flexr::Source.ruby_source(path))
         end
         [target, options&.key?(:standalone)]
       end
       outcomes = variants.map do |file, standalone|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless standalone
-        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, JSON.generate(inputs))
+        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, JSON.generate(scenario_inputs))
         expect(status).to be_success, stderr
         JSON.parse(stdout)
       end

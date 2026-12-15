@@ -36,55 +36,52 @@ RSpec.describe "acceleration contracts" do
   end
 
   it "finds acceleration regions only for the DFA states a generated scan of an IO reaches" do
-    source_path = File.join(Dir.tmpdir, "flexr-lazy-accel-#{Process.pid}.flexr.rb")
+    source_path = File.join(Dir.tmpdir, "flexr-lazy-accel-#{Process.pid}.flexr")
     output_path = "#{source_path}.generated.rb"
     File.write(source_path, <<~RUBY)
+      %%
+      \\p{L}[\\p{L}\\p{N}_]*  emit :WORD
+      \\s+  skip
+      %%
       class GeneratedLazyAccelerationFixture < Flexr::Lexer
-        rule(/\\p{L}[\\p{L}\\p{N}_]*/, emit: :WORD)
-        rule(/\\s+/, skip: true)
       end
     RUBY
     Flexr::Generator.new(source_path, output: output_path).generate
-    load output_path
-    lexer = GeneratedLazyAccelerationFixture
+    lexer = load_fixture(output_path)::GeneratedLazyAccelerationFixture
     states = lexer.__flexr_runtime_compiled.machines.fetch(:initial).dfa.states
     allow(Flexr::Automaton::Accel).to receive(:self_loop_set).and_call_original
 
     expect(lexer.new(StringIO.new("ab dé_1 " * 20)).tokens).to eq([[:WORD, "ab"], [:WORD, "dé_1"]] * 20)
     expect(Flexr::Automaton::Accel).to have_received(:self_loop_set).at_most(states / 10).times
   ensure
-    Object.send(:remove_const, :GeneratedLazyAccelerationFixture) if
-      Object.const_defined?(:GeneratedLazyAccelerationFixture, false)
     FileUtils.rm_f(source_path)
     FileUtils.rm_f(output_path)
   end
 
   it "uses StringScanner for auto in generated lexers and preserves tokens" do
-    source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr.rb")
+    source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr")
     output_path = "#{source_path}.generated.rb"
     File.write(source_path, <<~RUBY)
-      require "flexr"
-
+      %encoding BINARY
+      %accel auto
+      %%
+      a+  emit :A
+      b/c  emit :B
+      %%
       class GeneratedAccelerationContractFixture < Flexr::Lexer
-        encoding Encoding::BINARY
-        accel :auto
-        rule(/a+/) { emit :A }
-        rule(/b/, followed_by: /c/) { emit :B }
       end
     RUBY
 
     Flexr::Generator.new(source_path, output: output_path).generate
-    load output_path
+    klass = load_fixture(output_path)::GeneratedAccelerationContractFixture
     regexp = runtime_lexer(:regexp)
 
     allow(StringScanner).to receive(:new).and_call_original
 
-    expect(GeneratedAccelerationContractFixture.new(input).tokens)
+    expect(klass.new(input).tokens)
       .to eq(regexp.new(input).tokens)
     expect(StringScanner).to have_received(:new).at_least(:once)
   ensure
-    Object.send(:remove_const, :GeneratedAccelerationContractFixture) if
-      Object.const_defined?(:GeneratedAccelerationContractFixture, false)
     FileUtils.rm_f(source_path) if source_path
     FileUtils.rm_f(output_path) if output_path
   end

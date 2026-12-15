@@ -60,11 +60,13 @@ RSpec.describe "vendored UTF-8 property automata" do
 
   it "runs standalone output without the vendored automata file" do
     Dir.mktmpdir("flexr-unicode-standalone") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(spec, <<~'RUBY')
+        %%
+        \p{L}[\p{L}\p{N}_]*  emit :WORD
+        %%
         class PropertyLexer < Flexr::Lexer
-          rule(/\p{L}[\p{L}\p{N}_]*/, emit: :WORD)
         end
       RUBY
       Flexr::Generator.new(spec, output: output, options: { standalone: true }).generate

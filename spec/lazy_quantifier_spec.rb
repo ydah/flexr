@@ -121,23 +121,23 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
 
   it "returns the same tokens from runtime, generated, and standalone lexers" do
     source = <<~'RUBY'
-      require "flexr"
-
+      %%
+      (?m:\/\*.*?\*\/)  emit :COMMENT
+      (?m:\"\"\".*?\"\"\")  emit :DOC
+      \".*?\"  emit :STRING
+      (?m:<!--.*?-->)  emit :MARKUP
+      '.+?'  emit :CHAR
+      [a-z]+  emit :WORD
+      \s+  skip
+      (?m:.)  emit :OTHER
+      %%
       class LazyModesLexer < Flexr::Lexer
-        rule(%r{/\*.*?\*/}m, emit: :COMMENT)
-        rule(/""".*?"""/m, emit: :DOC)
-        rule(/".*?"/, emit: :STRING)
-        rule(/<!--.*?-->/m, emit: :MARKUP)
-        rule(/'.+?'/, emit: :CHAR)
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/\s+/, skip: true)
-        rule(/./m, emit: :OTHER)
       end
     RUBY
     runner = <<~RUBY
       require "json"
       require "stringio"
-      load ARGV.fetch(0)
+      load ARGV.first
       outcomes = JSON.parse(ARGV.fetch(1)).flat_map do |input|
         [LazyModesLexer.new(input).tokens, LazyModesLexer.new(StringIO.new(input), chunk_size: 1).tokens].map do |tokens|
           tokens.map { |type, value| [type, value.dup.force_encoding(Encoding::UTF_8)] }
@@ -151,14 +151,14 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
              Array.new(30) { Array.new(random.rand(16)) { pieces.sample(random: random) }.join }
 
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "lazy.flexr.rb")
+      spec = File.join(directory, "lazy.flexr")
       generated = File.join(directory, "lazy.generated.rb")
       standalone = File.join(directory, "lazy.standalone.rb")
       File.binwrite(spec, source)
       Flexr::Generator.new(spec, output: generated).generate
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [spec, generated, standalone].map do |path|
+      outcomes = [runtime_file(spec), generated, standalone].map do |path|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, path, JSON.generate(inputs))
@@ -216,8 +216,8 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
     expect(info.note).to eq("lowered to `/\\*` · `.` · ((`.`* · `\\*/`) ∩ upto(`\\*/`))")
 
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lazy.flexr.rb")
-      File.binwrite(path, "class LazyExplainLexer < Flexr::Lexer\n  rule(/'.*?'/, emit: :Q)\nend\n")
+      path = File.join(directory, "lazy.flexr")
+      File.binwrite(path, "%%\n'.*?'  emit :Q\n%%\nclass LazyExplainLexer < Flexr::Lexer\nend\n")
       out = StringIO.new
       expect(Flexr::CLI.run(["explain", path, "--rule", "0"], out: out, err: StringIO.new)).to eq(0)
       expect(out.string).to include("/'.*?'/ lowered to `'` · ((`.`* · `'`) ∩ upto(`'`))")

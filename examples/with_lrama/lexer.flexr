@@ -1,0 +1,10 @@
+%emits INTEGER MINUS
+%%
+[ \t\r\n]+        skip
+[0-9]+            emit :INTEGER
+"-"               emit :MINUS
+%%
+module WithLrama
+  class LramaLexer < Flexr::Lexer
+  end
+end

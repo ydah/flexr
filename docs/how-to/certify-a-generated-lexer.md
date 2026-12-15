@@ -7,34 +7,34 @@ committed or published artifact.
 ## Generate and certify
 
 Run the commands from the root of a Git repository. Save this specification
-as `calc.flexr.rb` and commit it.
+as `calc.flexr` and commit it.
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+  skip
+[0-9]+    emit :NUMBER
+[a-z]+    emit :NAME
+[-+*/]    emit :OP
+%%
 class Calc < Flexr::Lexer
-  rule(/[ \t\n]+/, skip: true)
-  rule(/[0-9]+/, emit: :NUMBER)
-  rule(/[a-z]+/, emit: :NAME)
-  rule(/[-+*\/]/, emit: :OP)
 end
 ```
 
 ```sh
-git add calc.flexr.rb
+git add calc.flexr
 git commit -m "Add calculator lexer"
 ```
 
 Then change the number rule to accept a decimal part, generate the lexer, and
 certify it against the committed version:
 
-```ruby
-rule(/[0-9]+(\.[0-9]+)?/, emit: :NUMBER)
+```text
+[0-9]+(\.[0-9]+)?  emit :NUMBER
 ```
 
 ```sh
-flexr generate calc.flexr.rb -o calc.rb
-flexr certify calc.flexr.rb --artifact calc.rb --baseline HEAD -o calc.cert.json
+flexr generate calc.flexr -o calc.rb
+flexr certify calc.flexr --artifact calc.rb --baseline HEAD -o calc.cert.json
 ```
 
 Both commands exit with status 0. Certification executes the specification's
@@ -45,7 +45,7 @@ actions on skeleton inputs, so certify only code you trust.
 The certificate is JSON with these top-level fields:
 
 ```text
-schema spec artifact spec_digest artifact_digest payload_digest flexr_version unicode_version capabilities coverage parity baseline
+schema spec artifact certify_arguments generator_arguments generator_inputs spec_digest artifact_digest payload_digest flexr_version unicode_version capabilities coverage parity baseline
 ```
 
 Print the checks that it records:

@@ -236,23 +236,25 @@ RSpec.describe "lexer delegation" do
 
   it "delegates absence-group bodies in runtime, generated, and standalone parent and child artifacts" do
     Dir.mktmpdir("flexr-delegate") do |directory|
-      child = File.join(directory, "js.flexr.rb")
-      parent = File.join(directory, "html.flexr.rb")
+      child = File.join(directory, "js.flexr")
+      parent = File.join(directory, "html.flexr")
       File.write(child, <<~RUBY)
-        require "flexr" unless defined?(Flexr::Lexer)
+        %token_kind struct
+        %%
+        [a-z]+  emit :IDENT
+        [ ]+  [channel: :spaces] emit :SPACE
+        %%
         class JsLexer < Flexr::Lexer
-          token_kind :struct
-          rule(/[a-z]+/, emit: :IDENT)
-          rule(/[ ]+/, channel: :spaces, emit: :SPACE)
         end
       RUBY
-      File.write(parent, <<~RUBY)
-        require "flexr"
+      File.write(parent, <<~'RUBY')
+        %token_kind struct
+        %%
+        "<script>"(?<js>(?~<\/script>))<\/script>  delegate JsLexer, capture: :js
+        [^<]+  emit :HTML
+        %%
         require_relative "js"
         class HtmlLexer < Flexr::Lexer
-          token_kind :struct
-          rule(%r{<script>(?<js>(?~</script>))</script>}) { delegate JsLexer, capture: :js }
-          rule(/[^<]+/, emit: :HTML)
         end
       RUBY
 
@@ -262,8 +264,8 @@ RSpec.describe "lexer delegation" do
         js = File.join(path, "js.rb")
         html = File.join(path, "html.rb")
         if mode == :runtime
-          File.write(js, File.read(child))
-          File.write(html, File.read(parent))
+          File.write(js, Flexr::Source.ruby_source(child))
+          File.write(html, Flexr::Source.ruby_source(parent))
         else
           Flexr::Generator.new(child, output: js).generate
           Flexr::Generator.new(parent, output: html, options: { standalone: mode == :standalone }).generate

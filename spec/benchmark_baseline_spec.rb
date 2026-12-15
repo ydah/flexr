@@ -7,9 +7,9 @@ require "rbconfig"
 RSpec.describe "workload baseline benchmark" do
   it "emits three timed scans after checking the expected token count" do
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       input = File.join(directory, "input")
-      File.write(spec, "class BaselineSpecLexer < Flexr::Lexer; rule(/[a-z]+/, emit: :WORD); end")
+      File.write(spec, "%%\n[a-z]+  emit :WORD\n%%\nclass BaselineSpecLexer < Flexr::Lexer\nend\n")
       File.write(input, "example")
       arguments = ["--spec", spec, "--input-file", input, "--input-mode", "frozen"]
       command = [RbConfig.ruby, "-Ilib", "benchmark/workload_baseline.rb", "sample", "runtime"]

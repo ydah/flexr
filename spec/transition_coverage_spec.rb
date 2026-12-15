@@ -83,21 +83,21 @@ RSpec.describe "lexer transition coverage" do
 
   it "preserves generated actions while walking the direct backend's DFA" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %backend direct
+        %%
+        [a-z]+  emit :WORD, text.upcase
+        %%
         class CoverageGeneratedLexer < Flexr::Lexer
-          backend :direct
-          rule(/[a-z]+/) { emit :WORD, text.upcase }
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      coverage = Flexr::Testing::Coverage.new(CoverageGeneratedLexer)
-      expect(coverage.lexer("abc").tokens).to eq(CoverageGeneratedLexer.new("abc").tokens)
+      klass = load_fixture(output)::CoverageGeneratedLexer
+      coverage = Flexr::Testing::Coverage.new(klass)
+      expect(coverage.lexer("abc").tokens).to eq(klass.new("abc").tokens)
       expect(coverage.report.fetch(:transitions).sum { |edge| edge[:hits] }).to eq(3)
-    ensure
-      Object.send(:remove_const, :CoverageGeneratedLexer) if Object.const_defined?(:CoverageGeneratedLexer, false)
     end
   end
 
@@ -115,12 +115,14 @@ RSpec.describe "lexer transition coverage" do
 
   it "collects and replays a witness with standalone output loaded first" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %backend direct
+        %%
+        (?<=é)b  emit :LETTER, text.upcase
+        %%
         class CoverageStandaloneLexer < Flexr::Lexer
-          backend :direct
-          rule(/(?<=é)b/) { emit :LETTER, text.upcase }
         end
       RUBY
       Flexr::Generator.new(source, output: output, options: {standalone: true}).generate

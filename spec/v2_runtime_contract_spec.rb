@@ -45,21 +45,22 @@ RSpec.describe "v2 runtime contracts" do
   %i[table direct auto firstmatch].each do |backend|
     it "shares generated #{backend} tables while keeping lexer instances local to each Ractor" do
       Dir.mktmpdir do |directory|
-        source = File.join(directory, "ractor.flexr.rb")
+        source = File.join(directory, "ractor.flexr")
         output = File.join(directory, "ractor.rb")
         File.write(source, <<~RUBY)
+          %token_kind struct
+          %backend #{backend}
+          %%
+          [a-z]+  emit :WORD
+          [0-9]+  emit :INT, text.to_i
+          "!"  emit :BANG
+          [ ]+  skip
+          %%
           class RactorGeneratedFixture < Flexr::Lexer
-            backend :#{backend}
-            token_kind :struct
-            rule(/[a-z]+/) { emit :WORD }
-            rule(/[0-9]+/) { emit :INT, text.to_i }
-            rule("!", emit: :BANG)
-            rule(/ +/, skip: true)
           end
         RUBY
         Flexr::Generator.new(source, output: output).generate
-        load output
-        klass = RactorGeneratedFixture
+        klass = load_fixture(output)::RactorGeneratedFixture
         expect(Flexr::Generated.shareable!(klass)).to eq(klass)
         expect(Ractor.shareable?(klass.__flexr_compiled)).to be(true)
         workers = Array.new(2) do
@@ -69,35 +70,33 @@ RSpec.describe "v2 runtime contracts" do
         end
         results = workers.map { |worker| worker.respond_to?(:value) ? worker.value : worker.take }
         expect(results).to eq(Array.new(2) { [[:WORD, "abc"], [:INT, 12], [:BANG, "!"]] })
-      ensure
-        Object.send(:remove_const, :RactorGeneratedFixture) if Object.const_defined?(:RactorGeneratedFixture, false)
       end
     end
   end
 
   it "preserves whole-token acceleration plans when sharing generated tables" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "accelerated.flexr.rb")
+      source = File.join(directory, "accelerated.flexr")
       output = File.join(directory, "accelerated.rb")
       File.write(source, <<~RUBY)
+        %accel strscan
+        %%
+        x[0-9]+;  emit :NUMBER
+        %%
         class AcceleratedRactorFixture < Flexr::Lexer
-          accel :strscan
-          rule(/x[0-9]+;/, emit: :NUMBER)
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      original = AcceleratedRactorFixture.__flexr_compiled.machines.fetch(:initial).whole_tokens
+      klass = load_fixture(output)::AcceleratedRactorFixture
+      original = klass.__flexr_compiled.machines.fetch(:initial).whole_tokens
       expect(original.fetch("x".ord)).not_to be_nil
-      Flexr::Generated.shareable!(AcceleratedRactorFixture)
-      shared = AcceleratedRactorFixture.__flexr_compiled.machines.fetch(:initial).whole_tokens
+      Flexr::Generated.shareable!(klass)
+      shared = klass.__flexr_compiled.machines.fetch(:initial).whole_tokens
       expect(shared).to eq(original)
       expect(Ractor.shareable?(shared)).to be(true)
-      worker = Ractor.new { AcceleratedRactorFixture.new("x123;").tokens }
+      worker = Ractor.new(klass) { |shared_lexer| shared_lexer.new("x123;").tokens }
       result = worker.respond_to?(:value) ? worker.value : worker.take
       expect(result).to eq([[:NUMBER, "x123;"]])
-    ensure
-      Object.send(:remove_const, :AcceleratedRactorFixture) if Object.const_defined?(:AcceleratedRactorFixture, false)
     end
   end
 
@@ -106,79 +105,65 @@ RSpec.describe "v2 runtime contracts" do
     expect { Flexr::Generated.shareable!(lexer) }.to raise_error(ArgumentError, /generated.*method actions/)
   end
 
-  it "keeps interpolated strings bound to their captured locals and rejects sharing them" do
+  it "keeps local variables in opaque actions and rejects sharing closures" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "closure.flexr.rb")
+      source = File.join(directory, "closure.flexr")
       output = File.join(directory, "closure.rb")
-      File.write(source, <<~'RUBY')
+      File.write(source, <<~'RULES')
+        %%
+        a  prefix = "captured"; emit :A, "#{prefix}"
+        %%
         class CapturedRactorFixture < Flexr::Lexer
-          prefix = "captured"
-          rule(/a/) { emit :A, "#{prefix}" }
         end
-      RUBY
+      RULES
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(CapturedRactorFixture.new("a").tokens).to eq([[:A, "captured"]])
-      expect { Flexr::Generated.shareable!(CapturedRactorFixture) }.to raise_error(ArgumentError, /captured closures/)
-    ensure
-      Object.send(:remove_const, :CapturedRactorFixture) if Object.const_defined?(:CapturedRactorFixture, false)
+      klass = load_fixture(output)::CapturedRactorFixture
+      expect(klass.new("a").tokens).to eq([[:A, "captured"]])
+      expect { Flexr::Generated.shareable!(klass) }.to raise_error(ArgumentError, /captured closures/)
     end
   end
 
-  %w[text line lineno].each do |name|
-    it "keeps captured #{name} locals instead of inlining runtime method calls" do
-      Dir.mktmpdir do |directory|
-        source = File.join(directory, "shadow.flexr.rb")
-        output = File.join(directory, "shadow.rb")
-        File.write(source, <<~RUBY)
-          class ShadowedRactorFixture < Flexr::Lexer
-            #{name} = "captured"
-            rule(/a/) { emit :A, #{name} }
-          end
-        RUBY
-        load source
-        expected = ShadowedRactorFixture.new("a").tokens
-        Object.send(:remove_const, :ShadowedRactorFixture)
-        Flexr::Generator.new(source, output: output).generate
-        load output
-        expect(ShadowedRactorFixture.new("a").tokens).to eq(expected)
-        expect { Flexr::Generated.shareable!(ShadowedRactorFixture) }.to raise_error(ArgumentError, /captured closures/)
-      ensure
-        Object.send(:remove_const, :ShadowedRactorFixture) if Object.const_defined?(:ShadowedRactorFixture, false)
-      end
+  it "keeps captured locals that shadow runtime methods" do
+    text = line = lineno = "captured"
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/a/) { emit :A, [text, line, lineno] }
     end
+    expect(lexer.new("a").tokens).to eq([[:A, ["captured"] * 3]])
+    expect { Flexr::Generated.shareable!(lexer) }.to raise_error(ArgumentError)
   end
 
   it "rejects firstmatch reference patterns before preparing Ractor data" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "reference.flexr.rb")
+      source = File.join(directory, "reference.flexr")
       output = File.join(directory, "reference.rb")
       File.write(source, <<~'RUBY')
+        %backend firstmatch
+        %%
+        \p{L}+  emit :WORD
+        %%
         class ReferenceRactorFixture < Flexr::Lexer
-          backend :firstmatch
-          rule(/\p{L}+/, emit: :WORD)
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(ReferenceRactorFixture.new("é").tokens).to eq([[:WORD, "é"]])
-      expect { Flexr::Generated.shareable!(ReferenceRactorFixture) }
+      klass = load_fixture(output)::ReferenceRactorFixture
+      expect(klass.new("é").tokens).to eq([[:WORD, "é"]])
+      expect { Flexr::Generated.shareable!(klass) }
         .to raise_error(ArgumentError, /firstmatch reference patterns/)
-      expect(ReferenceRactorFixture.new("a").tokens).to eq([[:WORD, "a"]])
-    ensure
-      Object.send(:remove_const, :ReferenceRactorFixture) if Object.const_defined?(:ReferenceRactorFixture, false)
+      expect(klass.new("a").tokens).to eq([[:WORD, "a"]])
     end
   end
 
   it "shares standalone firstmatch data in a fresh Ruby process without the gem" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "standalone.flexr.rb")
+      source = File.join(directory, "standalone.flexr")
       output = File.join(directory, "standalone.rb")
       script = File.join(directory, "run.rb")
       File.write(source, <<~RUBY)
+        %backend firstmatch
+        %%
+        a  emit :A
+        %%
         class StandaloneRactorFixture < Flexr::Lexer
-          backend :firstmatch
-          rule(/a/, emit: :A)
         end
       RUBY
       Flexr::Generator.new(source, output: output, options: { standalone: true }).generate

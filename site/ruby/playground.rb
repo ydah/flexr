@@ -6,9 +6,8 @@ module FlexrPlayground
   module_function
 
   def run(request)
-    path = "/playground.flexr.rb"
-    source = request.fetch("source")
-    File.write(path, source)
+    path = "/playground.flexr"
+    File.write(path, request.fetch("source"))
     stdout = $stdout
     stderr = $stderr
     $stdout = StringIO.new
@@ -21,10 +20,10 @@ module FlexrPlayground
     Flexr::CLI.check(path, options, diagnostics)
     generated = Flexr::Generator.new(path, options: options.generator_options).generate
     parsed = Flexr::CLI.read_spec(path)
+    File.binwrite("/lexer.rb", request["mode"] == "generated" ? generated : parsed.source)
     scope = Module.new
-    scope.module_eval(request["mode"] == "generated" ? generated : source, path, 1)
-    namespace = parsed.class_name.start_with?("::") ? Object : scope
-    klass = parsed.class_name.split("::").reject(&:empty?).inject(namespace) { |parent, name| parent.const_get(name, false) }
+    load "/lexer.rb", scope
+    klass = scope.const_get(parsed.class_name, false)
     unless request["mode"] == "generated"
       klass.__flexr_config.options[:max_dfa_states] = 1024
       klass.__flexr_config.options[:warn_level] = :all
@@ -44,7 +43,6 @@ module FlexrPlayground
     Flexr::CLI.print_dot(path, options, dot)
     JSON.generate(tokens: tokens, steps: trace.steps, diagnostics: diagnostics.string,
                   generated: generated, dot: dot.string, ruby_version: RUBY_VERSION,
-                  prism_version: Prism::VERSION,
                   console: ($stdout.string + $stderr.string).byteslice(0, 4096).force_encoding(Encoding::UTF_8).scrub)
   rescue StandardError, SyntaxError, LoadError, SystemExit => e
     if e.is_a?(Flexr::LexError) && !e.diagnostic && e.byte_pos
@@ -53,8 +51,7 @@ module FlexrPlayground
       e = Flexr::LexError.new(e.message, diagnostic: diagnostic,
                              filename: e.filename, byte_pos: e.byte_pos, line: e.line, text: e.text)
     end
-    JSON.generate(error: Flexr::CLI.render_error(e, options: options, path: path),
-                  ruby_version: RUBY_VERSION, prism_version: defined?(Prism::VERSION) && Prism::VERSION)
+    JSON.generate(error: Flexr::CLI.render_error(e, options: options, path: path), ruby_version: RUBY_VERSION)
   ensure
     $stdout = stdout
     $stderr = stderr

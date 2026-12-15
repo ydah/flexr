@@ -1,24 +1,19 @@
 # Ruby LSP integration
 
-flexr includes an optional add-on for [Ruby LSP](https://shopify.github.io/ruby-lsp/add-ons.html).
-It supports Ruby LSP `~> 0.26.11`; incompatible server versions skip activation.
+Flexr includes an optional add-on for [Ruby LSP](https://shopify.github.io/ruby-lsp/add-ons.html)
+for editing runtime lexer classes in Ruby files named `*.flexr.rb`. The
+add-on uses Ruby LSP `~> 0.26.11`. Incompatible versions skip activation.
 The lexer runtime does not depend on Ruby LSP.
 
-Keep flexr in the project's bundle and enable its linter in the editor's Ruby
-LSP configuration. For VS Code, add `flexr` to the existing list:
+To generate a lexer, write a rule file with a `.flexr`, `.l`, or `.lex`
+extension. To highlight documents in the language your lexer recognizes,
+use the [Flexr language server](language-server.md).
 
-```json
-{
-  "rubyLsp.linters": ["flexr"]
-}
-```
-
-Keep any other linters you use in that array. Ruby LSP discovers the add-on
-automatically. It displays flexr diagnostics for `.flexr.rb` files using the
-current editor contents, including unsaved edits. Rule hovers show compiler
-warnings, counterexamples, and overlap information. Diagnostics and hovers
-use the static reader: they do not evaluate specifications or run actions.
-Syntax errors are reported by Ruby LSP's Prism integration.
+Keep Flexr in the project's bundle. Ruby LSP discovers the add-on
+automatically. Hover over a rule to see its literal priority and channel.
+Hover over a keyword table for a description of token remapping. The
+add-on uses the editor's current syntax tree without evaluating the Ruby
+file. Use `flexr check` on a rule file to see compiler diagnostics.
 
 ## Navigation and completion
 
@@ -32,14 +27,11 @@ Syntax errors are reported by Ruby LSP's Prism integration.
 - The document outline shows rules and nested lexical state blocks under
   the lexer class. Select an entry to jump to its pattern or state name.
 
-Navigation uses the unsaved `.flexr.rb` buffer and Prism's recovered syntax
-tree. It is available while an action is unfinished.
+Navigation uses the syntax tree Ruby LSP recovers from the unsaved
+`.flexr.rb` buffer. It is available while an action is unfinished.
 
-The add-on uses the same static specification subset as `flexr check`, so
-dynamic Ruby DSL construction must be checked separately. Compilation is
-cached for the most recent document contents. Timing-dependent `FLEXR-W016`
-is omitted; other diagnostics include their help and notes. The add-on honors
-the server's negotiated UTF-8, UTF-16, or UTF-32 position encoding.
+The add-on honors the server's negotiated UTF-8, UTF-16, or UTF-32
+position encoding.
 
 To run the integration tests against the real Ruby LSP server:
 

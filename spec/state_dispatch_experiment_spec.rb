@@ -5,7 +5,7 @@ require "stringio"
 RSpec.describe "state dispatch experiment" do
   it "preserves every transition and token while replacing generated table dispatch" do
     require_relative "../benchmark/state_dispatch"
-    path = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
+    path = File.expand_path("../examples/json/lexer.flexr", __dir__)
     table, direct, switched = Flexr::Benchmarking::StateDispatch.lexers(path)
     source = '{"answer":42,"text":"hello"}'
     expect(switched.new(source).tokens).to eq(table.new(source).tokens)

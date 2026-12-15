@@ -53,32 +53,23 @@ module FlexrDocumentation
   end
 
   def verify_tutorial
-    spec = File.join(ROOT, "examples/calculator/lexer.flexr.rb")
+    spec = File.join(ROOT, "examples/calculator/lexer.flexr")
     input = "if ifx == = 12 + 3"
     expected = [["IF", "if"], ["IDENT", "ifx"], ["EQ", "=="], ["ASSIGN", "="],
                 ["INTEGER", 12], ["PLUS", "+"], ["INTEGER", 3]]
-    runtime = ruby_json(<<~RUBY, spec, input)
-      require "json"
-      load ARGV.fetch(0)
-      puts JSON.generate(CalculatorExample::Lexer.new(ARGV.fetch(1)).tokens)
-    RUBY
-    raise "tutorial runtime output mismatch: #{runtime.inspect}" unless JSON.parse(runtime) == expected
+    stdout, stderr, status = command("check", spec, "--format", "json")
+    raise "tutorial check failed: #{stderr}#{stdout}" unless status.success? && JSON.parse(stdout) == []
 
     Dir.mktmpdir("flexr-docs") do |directory|
       output = File.join(directory, "calculator.rb")
-      stdout, stderr, status = command("examples/calculator/lexer.flexr.rb", "-o", output)
+      stdout, stderr, status = command(spec, "-o", output)
       raise "tutorial generation failed: #{stderr}#{stdout}" unless status.success?
 
-      generated = ruby_json(<<~RUBY, output, input)
-        require "json"
-        load ARGV.fetch(0)
-        puts JSON.generate(CalculatorExample::Lexer.new(ARGV.fetch(1)).tokens)
-      RUBY
-      raise "tutorial runtime/generated mismatch" unless generated == runtime
+      script = 'puts JSON.generate(CalculatorExample::Lexer.new(ARGV.fetch(0)).tokens)'
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-rjson", "-r", output, "-e", script, input, chdir: ROOT)
+      raise "Ruby example failed: #{stderr}" unless status.success?
+      raise "tutorial output mismatch: #{stdout}" unless JSON.parse(stdout) == expected
     end
-
-    stdout, stderr, status = command("check", spec, "--format", "json")
-    raise "tutorial check failed: #{stderr}#{stdout}" unless status.success? && JSON.parse(stdout) == []
   end
 
   def verify_cli_snapshot
@@ -104,13 +95,6 @@ module FlexrDocumentation
 
   def command(*)
     Open3.capture3(RbConfig.ruby, "-Ilib", "exe/flexr", *, chdir: ROOT)
-  end
-
-  def ruby_json(script, path, input)
-    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, path, input, chdir: ROOT)
-    raise "Ruby example failed: #{stderr}" unless status.success?
-
-    stdout.strip
   end
 end
 

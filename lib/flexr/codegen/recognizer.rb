@@ -55,14 +55,15 @@ module Flexr
       private
 
       def validate!(parsed, backend)
-        raise CompileError, "--recognizer requires encoding Encoding::BINARY" unless parsed.config[:encoding] == Encoding::BINARY
+        raise CompileError, "--recognizer requires nested module or class declarations" unless
+          parsed.rule_file.simple_nesting? && parsed.declarations.none? { |_, name| name.include?("::") }
+        raise CompileError, "--recognizer cannot include a custom lexer body" unless parsed.declarative_require_span
+        raise CompileError, "--recognizer requires %encoding BINARY" unless parsed.config[:encoding] == Encoding::BINARY
         raise CompileError, "--recognizer supports only the initial lexer state" unless parsed.states.one?
         raise CompileError, "--recognizer requires a longest-match backend" if backend == :firstmatch
         raise CompileError, "--recognizer does not support empty matches" if parsed.config.dig(:options, :allow_empty_match)
         parsed.rules.each do |rule|
-          unless compiled.rules.fetch(rule.index).emit? && !rule.action_source
-            raise CompileError, "--recognizer requires emit: :TOKEN on rule #{rule.index} and does not support action blocks or skip"
-          end
+          raise CompileError, "--recognizer requires emit :TOKEN on rule #{rule.index} and does not support action blocks or skip" unless compiled.rules.fetch(rule.index).emit? && !rule.action_source
         end
         capabilities = Capabilities.derive(parsed, compiled, backend: backend)
         unsupported = capabilities.names - %i[longest priority]

@@ -14,7 +14,7 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.4.0"
   spec.metadata["rubygems_mfa_required"] = "true"
-  spec.metadata["generator_ruby_version"] = ">= 3.4 (Prism)"
+  spec.metadata["generator_ruby_version"] = ">= 3.4"
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = "https://github.com/ydah/flexr/tree/main"
   spec.metadata["bug_tracker_uri"] = "https://github.com/ydah/flexr/issues"

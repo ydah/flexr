@@ -19,8 +19,8 @@ task test: :spec
 
 module FlexrVerification
   ROOT = File.expand_path(__dir__)
-  EXAMPLES = Dir[File.join(ROOT, "examples/**/*.flexr.rb")].freeze
-  TOKENIZER_SPEC = File.join(ROOT, "lib/flexr/regexp/tokenizer.flexr.rb").freeze
+  EXAMPLES = Dir[File.join(ROOT, "examples/**/*.flexr")].freeze
+  TOKENIZER_SPEC = File.join(ROOT, "lib/flexr/regexp/tokenizer.flexr").freeze
   TOKENIZER_GENERATED = File.join(ROOT, "lib/flexr/regexp/tokenizer.rb").freeze
   VERIFICATION_SPECS = (EXAMPLES + [TOKENIZER_SPEC]).freeze
   FUZZ_OPTIONS = { error_mode: :panic }.freeze
@@ -34,7 +34,7 @@ module FlexrVerification
     %r{/examples/ruby_subset/} => 'class Foo "ok" end',
     %r{/examples/with_racc/} => "12 + 3",
     %r{/examples/with_lrama/} => "12 - 3",
-    %r{/lib/flexr/regexp/tokenizer\.flexr\.rb\z} => "a|[a-z]+\\p{L}?"
+    %r{/lib/flexr/regexp/tokenizer\.flexr\z} => "a|[a-z]+\\p{L}?"
   }.freeze
   TOKENIZER_REFERENCE_INPUTS = [
     "a|[a-z]+\\p{L}?",
@@ -43,18 +43,6 @@ module FlexrVerification
     "é|あ",
     "\\xffa".b
   ].freeze
-  RUNTIME_CLASS_NAMES = {
-    %r{/examples/calculator/} => "CalculatorExample::Lexer",
-    %r{/examples/json/} => "JsonExample::Lexer",
-    %r{/examples/toy_lang/} => "ToyLang::Lexer",
-    %r{/examples/toml/} => "TomlExample::Lexer",
-    %r{/examples/graphql/} => "GraphqlExample::Lexer",
-    %r{/examples/sql/} => "SqlExample::Lexer",
-    %r{/examples/ruby_subset/} => "RubySubset::Lexer",
-    %r{/examples/with_racc/} => "WithRacc::RaccLexer",
-    %r{/examples/with_lrama/} => "WithLrama::LramaLexer",
-    %r{/lib/flexr/regexp/tokenizer\.flexr\.rb\z} => "Flexr::Regexp::SourceLexer"
-  }.freeze
   module_function
 
   def input_for(spec)
@@ -63,7 +51,7 @@ module FlexrVerification
   end
 
   def golden_path(spec)
-    name = "#{File.basename(File.dirname(spec))}_#{File.basename(spec, '.flexr.rb')}.rb"
+    name = "#{File.basename(File.dirname(spec))}_#{File.basename(spec, '.flexr')}.rb"
     File.join(ROOT, "benchmark/golden", name)
   end
 
@@ -168,25 +156,13 @@ module FlexrVerification
     "differential mismatch: #{pattern.inspect} #{input.inspect} expected=#{expected.inspect} actual=#{actual.inspect}"
   end
 
-  def with_fuzz_lexers(spec)
-    runtime_lexer = load_runtime(spec)
-    class_name = runtime_lexer.name
-    remove_constant(class_name)
-    Dir.mktmpdir("flexr-fuzz-") do |directory|
-      generated_path = File.join(directory, File.basename(spec))
-      File.binwrite(generated_path, generated_source(spec))
-      load generated_path
-      generated_lexer = constantize(class_name)
-      raise "no generated lexer found for #{spec}" unless generated_lexer&.__flexr_generated?
+  def with_verification_lexers(spec)
+    parsed = Flexr::Source.read(spec)
+    runtime = Flexr::Source.load_lexer(parsed.source, parsed.class_name)
+    generated = Flexr::Source.load_lexer(generated_source(spec), parsed.class_name)
+    raise "no generated lexer found for #{spec}" unless generated.__flexr_generated?
 
-      yield runtime_lexer, generated_lexer
-    end
-  ensure
-    if class_name
-      remove_constant(class_name)
-      parent, _, name = class_name.rpartition("::")
-      constantize(parent).const_set(name, runtime_lexer)
-    end
+    yield runtime, generated
   end
 
   def fuzz_mismatch(spec, input, expected, actual)
@@ -219,7 +195,7 @@ module FlexrVerification
       raise ArgumentError, "unsupported fuzz options" unless record.fetch("options") == options
 
       warn "Fuzz lexer specification has changed: #{path}" unless Digest::SHA256.file(spec).hexdigest == recorded_spec.fetch("sha256")
-      with_fuzz_lexers(spec) do |runtime_lexer, generated_lexer|
+      with_verification_lexers(spec) do |runtime_lexer, generated_lexer|
         expected = lexer_outcome(runtime_lexer, input, **FUZZ_OPTIONS)
         actual = lexer_outcome(generated_lexer, input, **FUZZ_OPTIONS)
         abort fuzz_mismatch(spec, input, expected, actual) unless expected == actual
@@ -242,46 +218,8 @@ module FlexrVerification
   end
 
   def load_runtime(spec)
-    class_name = runtime_class_name(spec)
-    existing = constantize(class_name)
-    return existing if runtime_lexer?(existing)
-    remove_constant(class_name) if existing
-
-    before = ObjectSpace.each_object(Class).to_a
-    load spec
-    loaded = (ObjectSpace.each_object(Class).to_a - before).find { |klass| runtime_lexer?(klass) }
-    return loaded if loaded
-
-    resolved = constantize(class_name)
-    return resolved if runtime_lexer?(resolved)
-
-    raise "no lexer class loaded from #{spec}"
-  end
-
-  def runtime_class_name(spec)
-    normalized = normalized_path(spec)
-    RUNTIME_CLASS_NAMES.find { |pattern, _class_name| normalized.match?(pattern) }&.last
-  end
-
-  def constantize(class_name)
-    return unless class_name
-
-    class_name.split("::").reject(&:empty?).reduce(Object) { |parent, name| parent.const_get(name) }
-  rescue NameError
-    nil
-  end
-
-  def remove_constant(class_name)
-    return unless class_name
-
-    parts = class_name.split("::").reject(&:empty?)
-    parent = constantize(parts[0...-1].join("::"))
-    parent.send(:remove_const, parts.last) if parent&.const_defined?(parts.last, false)
-  end
-
-  def runtime_lexer?(klass)
-    klass.is_a?(Class) && klass != Flexr::Lexer && klass.respond_to?(:__flexr_spec) &&
-      (!klass.respond_to?(:__flexr_generated?) || !klass.__flexr_generated?)
+    parsed = Flexr::Source.read(spec)
+    Flexr::Source.load_lexer(parsed.source, parsed.class_name)
   end
 
   def verify_acceleration(spec)
@@ -291,13 +229,11 @@ module FlexrVerification
       Array.new(random.rand(48..96)) { random.rand(32..126) }.pack("C*")
     end
     accelerated = inputs.map { |input| lexer.new(input, error_mode: :panic).tokens }
-    remove_constant(runtime_class_name(spec))
     reference_lexer = load_runtime(spec)
     reference_lexer.accel(:none)
     reference = inputs.map { |input| reference_lexer.new(input, error_mode: :panic).tokens }
     raise "acceleration token mismatch in #{spec}" unless accelerated == reference
 
-    remove_constant(runtime_class_name(spec))
     whole_token_lexer = load_runtime(spec)
     whole_token_lexer.accel(:strscan)
     whole_tokens = inputs.map { |input| whole_token_lexer.new(input.dup.freeze, error_mode: :panic).tokens }
@@ -316,8 +252,15 @@ module FlexrVerification
     end
   end
 
+  LOAD_LEXER = <<~RUBY
+    require "flexr"
+    parsed = Flexr::Source.read(ARGV.fetch(0))
+    source = ARGV[2] ? File.binread(ARGV[2]) : parsed.source
+    lexer = Flexr::Source.load_lexer(source, parsed.class_name)
+  RUBY
+
   def verify_dogfood(spec)
-    generated_path = File.join(Dir.tmpdir, "flexr-dogfood-#{Process.pid}-#{File.basename(spec)}")
+    generated_path = File.join(Dir.tmpdir, "flexr-dogfood-#{Process.pid}-#{File.basename(spec)}.rb")
     source = generated_source(spec)
     File.binwrite(generated_path, source)
     _, stderr, status = Open3.capture3(RbConfig.ruby, "-c", generated_path)
@@ -327,15 +270,13 @@ module FlexrVerification
 
     script = <<~RUBY
       require "json"
-      load ARGV.fetch(0)
-      lexer = ObjectSpace.each_object(Class).find { |klass| klass.respond_to?(:__flexr_spec) && klass != Flexr::Lexer }
-      abort "no generated lexer" unless lexer
+      #{LOAD_LEXER}
       puts JSON.generate(lexer.new(ARGV.fetch(1)).tokens)
     RUBY
     runtime_output, runtime_error, runtime_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
                                                                       spec, input_for(spec))
     generated_output, generated_error, generated_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                         generated_path, input_for(spec))
+                                                                         spec, input_for(spec), generated_path)
     raise "dogfood token mismatch for #{spec}: #{runtime_error}#{generated_error}" unless
       runtime_status.success? && generated_status.success? && runtime_output == generated_output
 
@@ -357,45 +298,33 @@ module FlexrVerification
   end
 
   def verify_tokenizer_reference
-    runtime_lexer = load_runtime(TOKENIZER_SPEC)
-    generated_path = File.join(Dir.tmpdir, "flexr-tokenizer-reference-#{Process.pid}.rb")
-    remove_constant("Flexr::Regexp::SourceLexer")
-    File.binwrite(generated_path, generated_source(TOKENIZER_SPEC))
-    load generated_path
-    generated_lexer = Flexr::Regexp.const_get(:SourceLexer, false)
+    with_verification_lexers(TOKENIZER_SPEC) do |runtime_lexer, generated_lexer|
+      TOKENIZER_REFERENCE_INPUTS.each do |input|
+        expected = RegexpTokenizerReference.tokens(input)
+        runtime = runtime_lexer.new(input).tokens
+        generated = generated_lexer.new(input).tokens
+        next if runtime == expected && generated == expected
 
-    TOKENIZER_REFERENCE_INPUTS.each do |input|
-      expected = RegexpTokenizerReference.tokens(input)
-      runtime = runtime_lexer.new(input).tokens
-      generated = generated_lexer.new(input).tokens
-      next if runtime == expected && generated == expected
-
-      raise "tokenizer reference mismatch for #{input.inspect}: " \
-            "runtime=#{runtime.inspect}, generated=#{generated.inspect}, reference=#{expected.inspect}"
+        raise "tokenizer reference mismatch for #{input.inspect}: " \
+              "runtime=#{runtime.inspect}, generated=#{generated.inspect}, reference=#{expected.inspect}"
+      end
     end
-  ensure
-    FileUtils.rm_f(generated_path) if generated_path
-    remove_constant("Flexr::Regexp::SourceLexer")
-    Flexr::Regexp.const_set(:SourceLexer, runtime_lexer) if runtime_lexer
   end
-
 end
 
 namespace :modes do
   task :equivalence do
     FlexrVerification::VERIFICATION_SPECS.each do |spec|
-      generated_path = File.join(Dir.tmpdir, "flexr-mode-#{Process.pid}-#{File.basename(spec)}")
+      generated_path = File.join(Dir.tmpdir, "flexr-mode-#{Process.pid}-#{File.basename(spec)}.rb")
       File.binwrite(generated_path, FlexrVerification.generated_source(spec))
       script = <<~RUBY
-        load ARGV.fetch(0)
-        lexer = ObjectSpace.each_object(Class).find { |klass| klass.respond_to?(:__flexr_spec) && klass != Flexr::Lexer }
-        abort "no lexer found" unless lexer
+        #{FlexrVerification::LOAD_LEXER}
         p lexer.new(ARGV.fetch(1)).tokens
       RUBY
       runtime_output, runtime_error, runtime_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
                                                                        spec, FlexrVerification.input_for(spec))
       generated_output, generated_error, generated_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                            generated_path, FlexrVerification.input_for(spec))
+                                                                            spec, FlexrVerification.input_for(spec), generated_path)
       abort "mode mismatch: #{spec}\n#{runtime_error}#{generated_error}" unless runtime_status.success? && generated_status.success? && runtime_output == generated_output
     ensure
       FileUtils.rm_f(generated_path) if generated_path
@@ -476,7 +405,7 @@ task "generated:verify" do
 end
 
 task "dot:verify" do
-  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr.rb")
+  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr")
   dot_source, dot_error, dot_status = Open3.capture3(
     RbConfig.ruby, "-Ilib", "exe/flexr", "dot", spec, chdir: FlexrVerification::ROOT
   )
@@ -491,7 +420,7 @@ rescue Errno::ENOENT => e
 end
 
 task "direct:verify" do
-  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr.rb")
+  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr")
   { packed: /direct: \{encoding: :base64, bits: (16|32), nxt: "/, literal: /direct: \{nxt: \[/ }.each do |format, table|
     source = Flexr::Generator.new(spec, options: { backend: :direct, table_format: format }).generate
     abort "#{format} direct payload is missing its flattened transition representation" unless
@@ -726,7 +655,7 @@ task :fuzz do
 
   random = Random.new(seed)
   FlexrVerification::VERIFICATION_SPECS.each do |spec|
-    FlexrVerification.with_fuzz_lexers(spec) do |runtime_lexer, generated_lexer|
+    FlexrVerification.with_verification_lexers(spec) do |runtime_lexer, generated_lexer|
       cases.times do |index|
         input = case random.rand(4)
         when 0

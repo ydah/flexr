@@ -276,16 +276,17 @@ RSpec.describe "trailing context rule examples" do
   %i[table direct auto firstmatch].each do |backend|
     it "preserves #{backend} examples in CLI JSON and generated artifacts" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        a/b  emit :A
+        a/b  emit :HIDDEN
+        b  emit :B
+        %%
         class TrailingExampleLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/a/, followed_by: /b/, emit: :A)
-          rule(/a/, followed_by: /b/, emit: :HIDDEN)
-          rule(/b/, emit: :B)
         end
       RUBY
       Dir.mktmpdir("flexr-trailing-example-") do |directory|
-        path = File.join(directory, "lexer.flexr.rb")
+        path = File.join(directory, "lexer.flexr")
         output = File.join(directory, "lexer.rb")
         File.binwrite(path, source)
         stdout = StringIO.new

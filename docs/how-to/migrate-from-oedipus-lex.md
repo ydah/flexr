@@ -4,11 +4,11 @@ Select the source format explicitly because both Rexical and oedipus_lex use
 `.rex` files.
 
 ```sh
-flexr import lexer.rex --from oedipus_lex -o lexer.flexr.rb
-flexr check lexer.flexr.rb
+flexr import lexer.rex --from oedipus_lex -o lexer.flexr
+flexr check lexer.flexr
 ```
 
-The generated specification uses `backend :firstmatch`. Rules retain their
+The generated specification uses `%backend firstmatch`. Rules retain their
 source order, and alternatives within a regexp retain Ruby's matching order.
 Compare the old and new token pairs on your inputs before switching parsers.
 

@@ -23,7 +23,7 @@ module FlexrVerification
         revision: revision(root),
         ruby: RUBY_DESCRIPTION,
         unicode: Flexr::Unicode::VERSION,
-        gems: Gem.loaded_specs.slice("bundler", "flexr", "json", "prism", "rake").transform_values { |gem| gem.version.to_s },
+        gems: Gem.loaded_specs.slice("bundler", "flexr", "json", "syntrix", "rake").transform_values { |gem| gem.version.to_s },
         **details,
         input: encode_bytes(input),
         expected: snapshot(expected),

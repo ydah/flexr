@@ -1,0 +1,7 @@
+%keywords IDENT "if" "else" "end"
+%%
+[ \t\n]+          skip
+[a-z_][a-z0-9_]*  emit :IDENT
+%%
+class Lexer < Flexr::Lexer
+end

@@ -5,16 +5,17 @@ require_relative "../tools/golden"
 RSpec.describe FlexrVerification::Golden do
   let(:spec_source) do
     <<~RUBY
-      # frozen_string_literal: true
+      %%
+      a  emit :A
+      %%
       class GoldenFixture < Flexr::Lexer
-        rule(/a/) { emit :A }
       end
     RUBY
   end
 
   around do |example|
     Dir.mktmpdir("flexr-golden-") do |directory|
-      @spec_path = File.join(directory, "lexer.flexr.rb")
+      @spec_path = File.join(directory, "lexer.flexr")
       File.binwrite(@spec_path, spec_source)
       example.run
     end
@@ -43,7 +44,7 @@ RSpec.describe FlexrVerification::Golden do
     end
   end
 
-  { "pattern" => ["/a/", "/b/"], "action" => ["emit :A", "emit :B"] }.each do |name, (before_text, after_text)|
+  { "pattern" => ["a  ", "b  "], "action" => ["emit :A", "emit :B"] }.each do |name, (before_text, after_text)|
     it "retains changes to the #{name}" do
       before = generated_source
       File.binwrite(@spec_path, spec_source.sub(before_text, after_text))
@@ -54,7 +55,9 @@ RSpec.describe FlexrVerification::Golden do
 
   it "preserves Unicode and metadata-like text in constants, heredocs, and DATA" do
     source = <<~RUBY
-      # frozen_string_literal: true
+      %%
+      a  emit :A, NOTE
+      %%
       class GoldenFixture < Flexr::Lexer
         NOTE = '日本語 compiler_version: "2.0.0"'
         TEXT = <<'TEXT'
@@ -63,7 +66,6 @@ RSpec.describe FlexrVerification::Golden do
       # artifact-schema: 3
           Flexr::Generated.install_compiled!(self, { artifact: { compiler_version: "2.0.0" } })
       TEXT
-        rule(/a/) { emit :A, NOTE }
       end
       __END__
       # spec-digest: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

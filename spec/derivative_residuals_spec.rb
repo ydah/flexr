@@ -5,19 +5,20 @@ require "stringio"
 RSpec.describe "DFA residual diagnostics" do
   let(:source) do
     <<~SPEC
+      %x nested
+      %%
+      a(?<middle>b*)c  emit :WORD, captures[:middle]
+      a[x-z]+  emit :OTHER
+      <nested>pq  emit :PAIR
+      %%
       class ResidualLexer < Flexr::Lexer
-        rule(/a(?<middle>b*)c/) { emit :WORD, captures[:middle] }
-        rule(/a[x-z]+/, emit: :OTHER)
-        state :nested do
-          rule(/pq/, emit: :PAIR)
-        end
       end
     SPEC
   end
 
   def run_diagnostic(command, *args)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, source)
       output = StringIO.new
       errors = StringIO.new
@@ -92,9 +93,9 @@ RSpec.describe "DFA residual diagnostics" do
 
   it "reports byte-level residuals for binary input without invalid display encoding" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "bytes.flexr.rb")
+      path = File.join(directory, "bytes.flexr")
       input = File.join(directory, "bytes.bin")
-      File.write(path, 'class ByteLexer < Flexr::Lexer; encoding Encoding::BINARY; rule(/a\xFF/n, emit: :BYTE); end')
+      File.write(path, "%encoding BINARY\n%%\na\\xFF  emit :BYTE\n%%\nclass ByteLexer < Flexr::Lexer\nend\n")
       File.binwrite(input, "a\xff".b)
       output = StringIO.new
       errors = StringIO.new

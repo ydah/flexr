@@ -6,23 +6,25 @@ Use `flexr check SPEC --format json` to consume the structured form.
 ## Source context in human output
 
 When a diagnostic has a source range, human output includes the file, line,
-column, source line, and carets. For example, given `lexer.flexr.rb`:
+column, source line, and carets. For example, given `lexer.flexr`:
 
-```ruby
+```text
+%%
+[a-z]+  skip
+if  skip
+%%
 class Lexer < Flexr::Lexer
-  rule(/[a-z]+/, skip: true)
-  rule(/if/, skip: true)
 end
 ```
 
-`flexr check lexer.flexr.rb --color never` prints:
+`flexr check lexer.flexr --color never` prints:
 
 ```text
 warning[FLEXR-W001]: rule /if/ is unreachable (shadowed by rule /[a-z]+/)
-  --> lexer.flexr.rb:3:3
+  --> lexer.flexr:3:1
   |
-3 |   rule(/if/, skip: true)
-  |   ^^^^^^^^^^^^^^^^^^^^^^
+3 | if  skip
+  | ^^^^^^^^
   help: remove it, reorder the rules, or make its language distinct
   note: example: "if" selects rule /[a-z]+/ (same length, earlier rule wins)
 ```
@@ -34,11 +36,8 @@ caret alignment differ from terminal display widths.
 
 Source ranges are available for:
 
-- Ruby syntax errors (`FLEXR-E010`).
-- Static DSL errors: unsupported encoding (`FLEXR-E011`), `reject` actions
-  (`FLEXR-E013`), unresolved expressions or unsupported DSL structure
-  (`FLEXR-E017`), and invalid pattern, trailing-context, or previous-token
-  filter values (`FLEXR-E018`).
+- Rule-file syntax errors (`FLEXR-E010`).
+- Invalid rule patterns, trailing context, or token filters (`FLEXR-E018`).
 - Rule compilation errors, including empty matches (`FLEXR-E005`), repetition
   limits (`FLEXR-E007`), misplaced anchors (`FLEXR-E009`), and unsupported regexp
   constructs (`FLEXR-E014`), including errors in trailing context.
@@ -72,7 +71,7 @@ without running actions. The note identifies the first rule selected and its
 matched byte count, which can be shorter than the example input. For example,
 `"ab"` can select an earlier `/a/` rule with a one-byte match.
 
-For states using `followed_by:`, the candidate includes the shortest trailing
+For states using trailing context, the candidate includes the shortest trailing
 input and is checked using the active rules. Longest-match states compare
 the combined body and lookahead length. Shortest-match states choose the
 shortest body with eligible trailing context. `firstmatch` uses rule order.
@@ -128,10 +127,6 @@ or unreadable input file also produces the diagnostic without an excerpt.
 
 ## Errors
 
-If Prism cannot be loaded (`FLEXR-E019`), the diagnostic points to the start of
-the specification and suggests installing the dependency. This is a file-level
-failure; no Ruby syntax has been parsed yet.
-
 Incompatible generated artifacts (`FLEXR-E020`) identify the start of the file
 that installs the artifact, when that file exists. Direct installation calls
 without a readable caller file still report the regeneration guidance. A
@@ -149,14 +144,12 @@ artifact records, the message and the note, for example
 | `FLEXR-E006` | DFA state limit exceeded | Raise `max_dfa_states` or split rules |
 | `FLEXR-E007` | Bounded repetition exceeds 1000 | Use a smaller bound or split the rule |
 | `FLEXR-E009` | A pattern value begins with `^` | Use the anchored regexp directly as a rule pattern |
-| `FLEXR-E010` | Prism reported source syntax errors | Fix Ruby syntax in the specification |
+| `FLEXR-E010` | Rule-file syntax is invalid | Check the named directive, rule or section boundary |
 | `FLEXR-E011` | Encoding is not UTF-8 or binary | Change `encoding` |
 | `FLEXR-E012` | Runtime token exceeded the size limit | Raise `max_token_size` or split the token |
 | `FLEXR-E013` | `reject` is not supported, or `reject!` ran after an action effect, outside a rule action, without `option :reject`, with `firstmatch`, or with more than `max_reject_candidates` candidates | Use `reject!` before any effect in a longest-match lexer, raise the candidate limit, or use states and `less` |
 | `FLEXR-E014` | Regexp construct is not DFA-compatible | Follow the diagnostic alternative |
-| `FLEXR-E017` | Pattern is not statically resolvable | Rewrite as a static expression or use trusted `--eval` |
 | `FLEXR-E018` | A rule pattern, trailing context, channel, priority, `emits:`, `after_token:`, or `not_after_token:` annotation is invalid | Check the accepted values for the option named in the diagnostic |
-| `FLEXR-E019` | Prism is unavailable for generation | Install the generator dependencies |
 | `FLEXR-E020` | Generated artifact metadata is missing or incompatible, or the runtime lacks a recorded capability | Regenerate with the installed flexr version |
 | `FLEXR-E021` | An action or state cycle made no input progress | Consume input or break the state cycle |
 | `FLEXR-E022` | The retained streaming buffer is too large | Shorten tokens, raise the limit, or disable retention |
@@ -168,7 +161,7 @@ artifact records, the message and the note, for example
 | `FLEXR-E028` | A keyword spelling or declaration is invalid, or the default-channel base rule cannot consume the full spelling | Correct the spelling or widen a default-channel rule declared with the base `emit:` type |
 | `FLEXR-E029` | A pattern operation has an empty language | Review the operands or the terminator |
 | `FLEXR-E036` | `flexr export` cannot represent a rule in the target, or the target would select a different match | Rewrite the rule at the location, using the witness input when one is given |
-| `FLEXR-E037` | The generator cannot load the optional parser gem for a legacy Ruby target | Add `gem "parser", "~> 3.3"` to the generator's Gemfile and run `bundle install` |
+| `FLEXR-E037` | The generator needs Syntrix 0.1.1 or later for `--target-ruby`, `--isolate-runtime`, or `__END__` | Add `gem "syntrix", "~> 0.1.1"` to the generator's Gemfile and run `bundle install` |
 | `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
 
 ### Pattern operations
@@ -383,13 +376,13 @@ the specification. See the
 
 `check --warn all` also reports `FLEXR-I001` when multiple rules match the same
 input at the same length. This can happen even when both rules are reachable.
-For example, `rule(%w[a c], emit: :FIRST)` followed by
-`rule(%w[b c], emit: :SECOND)` produces:
+For example, `[ac]  emit :FIRST` followed by `[bc]  emit :SECOND` yields
+the following diagnostic.
 
 ```text
-info[FLEXR-I001]: rule ["b", "c"] overlaps rule ["a", "c"] at the same length
+info[FLEXR-I001]: rule /[bc]/ overlaps rule /[ac]/ at the same length
   help: reorder the rules if the later rule should take priority
-  note: example: "c" selects rule ["a", "c"] (1 byte, earlier rule wins)
+  note: example: "c" selects rule /[ac]/ (1 byte, earlier rule wins)
 ```
 
 Source context highlights the later rule. At most one shortest nonempty example
@@ -405,13 +398,12 @@ two. The note reports the actual matched byte count, including zero when empty
 matches are allowed. No actions run during the check. If the shortest candidate
 does not confirm a tie, no alternative candidate is searched.
 
-For states using `followed_by:`, the candidate combines the shortest body with
+For states using trailing context, the candidate combines the shortest body with
 the shortest trailing input. In longest-match states, the check compares the
 total length, so rules can overlap even when they consume different numbers
 of bytes. In shortest-match states, the check compares body lengths after
 verifying both rules' trailers. For example, in a longest-match state,
-`rule(/a/, followed_by: /bc/, emit: :FIRST)` followed by
-`rule(/ab/, followed_by: /c/, emit: :SECOND)` produces:
+`a/bc  emit :FIRST` followed by `ab/c  emit :SECOND` yields this diagnostic.
 
 ```text
 info[FLEXR-I001]: rule /ab/, followed_by: /c/ overlaps rule /a/, followed_by: /bc/ at the same total length

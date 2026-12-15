@@ -170,138 +170,129 @@ RSpec.describe Flexr do
   end
 
   it "generates source while preserving constants and actions" do
-    path = File.expand_path("fixtures/generated.flexr.rb", __dir__)
+    path = File.expand_path("fixtures/generated.flexr", __dir__)
     output = File.join(Dir.tmpdir, "flexr-generated-test.rb")
     Flexr::Generator.new(path, output: output).generate
     generated = File.read(output)
-    expect(generated).to include("DIGIT = /[0-9]/")
+    expect(generated).to include('DIGIT = ::Regexp.new("[0-9]", 0)')
     expect(generated).to include(
       "def scan_one", "def __flexr_generated_execute", "def __flexr_generated_accelerate",
       "Flexr::Automaton::Accel.region"
     )
     expect(generated).not_to include("rule(/")
-    load output
-    expect(GeneratedFixture::Lexer.new("42").tokens).to eq([[:INT, 42]])
+    klass = load_fixture(output)::GeneratedFixture::Lexer
+    expect(klass.new("42").tokens).to eq([[:INT, 42]])
   ensure
     FileUtils.rm_f(output) if output
   end
 
   it "keeps generated Unicode shorthand rules on the reference path" do
-    path = File.join(Dir.tmpdir, "flexr-unicode-shorthand-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-unicode-shorthand-#{Process.pid}.flexr")
     output = "#{path}.generated.rb"
     File.write(path, <<~RUBY)
-      require "flexr"
-
+      %option unicode
+      %%
+      \\w+  emit :WORD
+      .  emit :CHAR
+      %%
       class UnicodeShorthandGeneratedFixture < Flexr::Lexer
-        option :unicode
-        rule(/\\w+/) { emit :WORD }
-        rule(/./) { emit :CHAR }
       end
     RUBY
 
     Flexr::Generator.new(path, output: output).generate
-    load output
+    klass = load_fixture(output)::UnicodeShorthandGeneratedFixture
 
-    expect(UnicodeShorthandGeneratedFixture.new("abc١!").tokens)
+    expect(klass.new("abc١!").tokens)
       .to eq([[:WORD, "abc١"], [:CHAR, "!"]])
   ensure
-    Object.send(:remove_const, :UnicodeShorthandGeneratedFixture) if
-      Object.const_defined?(:UnicodeShorthandGeneratedFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
 
   it "uses acceleration in generated binary lexers that borrow input" do
-    path = File.join(Dir.tmpdir, "flexr-generated-accel-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-generated-accel-#{Process.pid}.flexr")
     output = "#{path}.generated.rb"
     File.write(path, <<~RUBY)
-      require "flexr"
-
+      %encoding BINARY
+      %%
+      a+  emit :A
+      .  emit :CHAR
+      %%
       class BinaryAccelFixture < Flexr::Lexer
-        encoding Encoding::BINARY
-        rule(/a+/) { emit :A }
-        rule(/./) { emit :CHAR }
       end
     RUBY
 
-    load path
-    Object.send(:remove_const, :BinaryAccelFixture)
     Flexr::Generator.new(path, output: output).generate
-    load output
+    scope = load_fixture(output)
 
     expect(Flexr::Automaton::Accel).to receive(:region).at_least(:once).and_call_original
-    expect(BinaryAccelFixture.new("a".b * 100, freeze_input: false).tokens).to eq([[:A, "a".b * 100]])
+    expect(scope::BinaryAccelFixture.new("a".b * 100, freeze_input: false).tokens).to eq([[:A, "a".b * 100]])
   ensure
-    Object.send(:remove_const, :BinaryAccelFixture) if Object.const_defined?(:BinaryAccelFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
 
   it "keeps generated anchor conditions when acceleration is disabled" do
-    path = File.join(Dir.tmpdir, "flexr-generated-anchor-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-generated-anchor-#{Process.pid}.flexr")
     output = "#{path}.generated.rb"
     File.write(path, <<~RUBY)
-      require "flexr"
-
+      %accel none
+      %%
+      ^a  emit :BOL_A
+      a  emit :A
+      \\n  skip
+      %%
       class GeneratedAnchorFixture < Flexr::Lexer
-        option accel: :none
-        rule(/^a/) { emit :BOL_A }
-        rule(/a/) { emit :A }
-        rule(/\n/) { skip }
       end
     RUBY
 
     Flexr::Generator.new(path, output: output).generate
-    load output
+    klass = load_fixture(output)::GeneratedAnchorFixture
 
     input = "aa\na"
-    expect(GeneratedAnchorFixture.new(input).tokens)
+    expect(klass.new(input).tokens)
       .to eq([[:BOL_A, "a"], [:A, "a"], [:BOL_A, "a"]])
   ensure
-    Object.send(:remove_const, :GeneratedAnchorFixture) if
-      Object.const_defined?(:GeneratedAnchorFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
 
-  it "preserves captured locals in generated action blocks" do
-    path = File.join(Dir.tmpdir, "flexr-captured-action-#{Process.pid}.flexr.rb")
+  it "calls helper methods from generated action blocks" do
+    path = File.join(Dir.tmpdir, "flexr-captured-action-#{Process.pid}.flexr")
     output = "#{path}.generated.rb"
     File.write(path, <<~RUBY)
-      require "flexr"
-
+      %%
+      a  emit :A, value
+      %%
       class CapturedActionFixture < Flexr::Lexer
-        value = 42
-        rule(/a/) { emit :A, value }
+        def value = 42
       end
     RUBY
 
-    load path
-    runtime_tokens = CapturedActionFixture.new("a").tokens
-    Object.send(:remove_const, :CapturedActionFixture)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
+    runtime_tokens = runtime::CapturedActionFixture.new("a").tokens
     generated = Flexr::Generator.new(path, output: output).generate
     expect(generated).to include("instance_exec(&rule.action)")
-    load output
+    scope = load_fixture(output)
 
-    expect(CapturedActionFixture.new("a").tokens).to eq(runtime_tokens)
+    expect(scope::CapturedActionFixture.new("a").tokens).to eq(runtime_tokens)
   ensure
-    Object.send(:remove_const, :CapturedActionFixture) if Object.const_defined?(:CapturedActionFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
 
   it "loads generated tables from the packed representation" do
-    path = File.expand_path("fixtures/generated.flexr.rb", __dir__)
+    path = File.expand_path("fixtures/generated.flexr", __dir__)
     output = File.join(Dir.tmpdir, "flexr-packed-test.rb")
     generated = Flexr::Generator.new(path, output: output, options: { table_format: :packed }).generate
 
     expect(generated).to include("encoding: :base64")
     expect(generated).not_to include("transitions:")
-    load output
-    dfa = GeneratedFixture::Lexer.compile!.machines.fetch(:initial).dfa
+    klass = load_fixture(output)::GeneratedFixture::Lexer
+    dfa = klass.compile!.machines.fetch(:initial).dfa
     expect(dfa.transitions).to be_a(Flexr::Automaton::TransitionRows)
     expect(dfa.transitions.materialized_count).to eq(0)
-    expect(GeneratedFixture::Lexer.new("42").tokens).to eq([[:INT, 42]])
+    expect(klass.new("42").tokens).to eq([[:INT, 42]])
     # Small tables build dense rows on the first scan, as literal tables do.
     expect(dfa.transitions.materialized_count).to eq(dfa.states)
   ensure
@@ -309,13 +300,13 @@ RSpec.describe Flexr do
   end
 
   it "loads row-compressed generated tables without Base64 encoding" do
-    path = File.expand_path("fixtures/generated.flexr.rb", __dir__)
+    path = File.expand_path("fixtures/generated.flexr", __dir__)
     output = nil
     %i[rows full].each do |compression|
       output = File.join(Dir.tmpdir, "flexr-compressed-#{compression}-#{Process.pid}.rb")
       Flexr::Generator.new(path, output: output, options: { table_compression: compression }).generate
-      load output
-      expect(GeneratedFixture::Lexer.new("42").tokens).to eq([[:INT, 42]])
+      klass = load_fixture(output)::GeneratedFixture::Lexer
+      expect(klass.new("42").tokens).to eq([[:INT, 42]])
       FileUtils.rm_f(output)
     end
   ensure
@@ -323,30 +314,30 @@ RSpec.describe Flexr do
   end
 
   it "loads full compressed generated tables from Base64" do
-    path = File.expand_path("fixtures/generated.flexr.rb", __dir__)
+    path = File.expand_path("fixtures/generated.flexr", __dir__)
     output = File.join(Dir.tmpdir, "flexr-compressed-full-packed-#{Process.pid}.rb")
     generated = Flexr::Generator.new(path, output: output,
                                      options: { table_compression: :full, table_format: :packed }).generate
 
     expect(generated).to include("encoding: :base64", "fallback:")
-    load output
-    expect(GeneratedFixture::Lexer.new("42").tokens).to eq([[:INT, 42]])
+    klass = load_fixture(output)::GeneratedFixture::Lexer
+    expect(klass.new("42").tokens).to eq([[:INT, 42]])
   ensure
     FileUtils.rm_f(output) if output
   end
 
   it "loads the direct dispatch representation for generated direct lexers" do
-    spec = File.join(Dir.tmpdir, "flexr-direct-#{Process.pid}.flexr.rb")
+    spec = File.join(Dir.tmpdir, "flexr-direct-#{Process.pid}.flexr")
     output = File.join(Dir.tmpdir, "flexr-direct-#{Process.pid}.rb")
     File.write(spec, <<~RUBY)
-      require "flexr"
+      %backend direct
+      %x number
+      %%
+      <  push :number; skip
+      [a-z]+  emit :WORD
+      <number>[0-9]+  pop; emit :NUMBER
+      %%
       class GeneratedDirectFixture < Flexr::Lexer
-        backend :direct
-        rule(/</) { push :number; skip }
-        rule(/[a-z]+/) { emit :WORD }
-        state :number do
-          rule(/[0-9]+/) { pop; emit :NUMBER }
-        end
       end
     RUBY
 
@@ -357,13 +348,13 @@ RSpec.describe Flexr do
     expect(generated).to include("direct: {encoding: :base64, bits: 16, nxt: \"")
     expect([literal, generated]).to all(satisfy { |source| !source.match?(/dispatch:|__flexr_generated_direct_transition|case class_id/) })
     expect([literal, generated]).to all(satisfy { |source| !source.match?(/packed:|transitions:/) })
-    load output
-    dfa = GeneratedDirectFixture.compile!.machines.fetch(:initial).dfa
+    klass = load_fixture(output)::GeneratedDirectFixture
+    dfa = klass.compile!.machines.fetch(:initial).dfa
     expect(dfa.direct).not_to be_nil
     expect(dfa.packed).to be_nil
     expect(dfa.transitions).to be_a(Flexr::Automaton::TransitionRows)
     expect(dfa.transitions.materialized_count).to eq(0)
-    expect(GeneratedDirectFixture.new("abc<123").tokens).to eq([[:WORD, "abc"], [:NUMBER, "123"]])
+    expect(klass.new("abc<123").tokens).to eq([[:WORD, "abc"], [:NUMBER, "123"]])
     expect(dfa.transitions.materialized_count).to eq(0)
   ensure
     FileUtils.rm_f(spec) if spec
@@ -371,60 +362,60 @@ RSpec.describe Flexr do
   end
 
   it "generates firstmatch lexers with the same semantics as runtime mode" do
-    spec = File.join(Dir.tmpdir, "flexr-firstmatch-#{Process.pid}.flexr.rb")
+    spec = File.join(Dir.tmpdir, "flexr-firstmatch-#{Process.pid}.flexr")
     output = File.join(Dir.tmpdir, "flexr-firstmatch-#{Process.pid}.rb")
     File.write(spec, <<~RUBY)
-      require "flexr"
+      %backend firstmatch
+      %%
+      a  emit :A
+      aa  emit :AA
+      %%
       class FirstmatchFixture < Flexr::Lexer
-        backend :firstmatch
-        rule(/a/) { emit :A }
-        rule(/aa/) { emit :AA }
       end
     RUBY
 
-    load spec
-    runtime_tokens = FirstmatchFixture.new("aa").tokens
-    Object.send(:remove_const, :FirstmatchFixture)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(spec))
+    runtime_tokens = runtime::FirstmatchFixture.new("aa").tokens
     generator = Flexr::Generator.new(spec, output: output)
     generator.generate
-    load output
+    scope = load_fixture(output)
 
-    expect(FirstmatchFixture.new("aa").tokens).to eq(runtime_tokens).and eq([[:A, "a"], [:A, "a"]])
+    expect(scope::FirstmatchFixture.new("aa").tokens).to eq(runtime_tokens).and eq([[:A, "a"], [:A, "a"]])
     expect(generator.diagnostics.map(&:code)).to include("FLEXR-W010")
   ensure
-    Object.send(:remove_const, :FirstmatchFixture) if Object.const_defined?(:FirstmatchFixture, false)
     FileUtils.rm_f(spec) if spec
     FileUtils.rm_f(output) if output
   end
 
   it "removes nested DSL spans as one source transformation" do
-    spec = File.join(Dir.tmpdir, "flexr-state-source-#{Process.pid}.flexr.rb")
+    spec = File.join(Dir.tmpdir, "flexr-state-source-#{Process.pid}.flexr")
     output = File.join(Dir.tmpdir, "flexr-state-source-#{Process.pid}.rb")
     File.write(spec, <<~RUBY)
-      require "flexr"
+      %x tag
+      %%
+      <  more; push :tag; skip
+      <tag>[^>]+  more; skip
+      <tag>>  pop; emit :TAG
+      %%
       module NestedSourceFixture
         class Lexer < Flexr::Lexer
-          rule(/</) { more; push :tag; skip }
-          state :tag do
-            rule(/[^>]+/) { more; skip }
-            rule(/>/) { pop; emit :TAG }
-          end
         end
       end
     RUBY
 
     Flexr::Generator.new(spec, output: output).generate
     expect { RubyVM::InstructionSequence.compile(File.read(output)) }.not_to raise_error
-    load output
-    expect(NestedSourceFixture::Lexer.new("<value>").tokens).to eq([[:TAG, "<value>"]])
+    klass = load_fixture(output)::NestedSourceFixture::Lexer
+    expect(klass.new("<value>").tokens).to eq([[:TAG, "<value>"]])
   ensure
     FileUtils.rm_f(spec)
     FileUtils.rm_f(output)
   end
 
   it "supports EOF actions and Unicode properties" do
-    load File.expand_path("fixtures/eof.flexr.rb", __dir__)
-    expect(EofFixture::Lexer.new("ok").tokens).to eq([[:WORD, "ok"], %i[EOF_TOKEN done]])
+    path = File.expand_path("fixtures/eof.flexr", __dir__)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
+    expect(runtime::EofFixture::Lexer.new("ok").tokens).to eq([[:WORD, "ok"], %i[EOF_TOKEN done]])
 
     lexer_class = Class.new(Flexr::Lexer) { rule(/\p{Hiragana}+/) { emit :WORD } }
     expect(lexer_class.new("あいう").tokens).to eq([[:WORD, "あいう"]])
@@ -460,12 +451,13 @@ RSpec.describe Flexr do
   end
 
   it "preserves unrelated dynamic constants during generation" do
-    spec = File.join(Dir.tmpdir, "flexr-dynamic-constant-#{Process.pid}.flexr.rb")
+    spec = File.join(Dir.tmpdir, "flexr-dynamic-constant-#{Process.pid}.flexr")
     File.write(spec, <<~RUBY)
-      require "flexr"
+      %%
+      a  emit :A
+      %%
       class DynamicConstantLexer < Flexr::Lexer
         HELPER = Time.now
-        rule(/a/) { emit :A }
       end
     RUBY
 
@@ -477,7 +469,7 @@ RSpec.describe Flexr do
   end
 
   it "generates deterministic source despite compilation timing diagnostics" do
-    path = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
+    path = File.expand_path("../examples/json/lexer.flexr", __dir__)
 
     first = Flexr::Generator.new(path).generate
     second = Flexr::Generator.new(path).generate
@@ -486,8 +478,8 @@ RSpec.describe Flexr do
   end
 
   it "normalizes Windows line endings before generation" do
-    path = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
-    crlf_path = File.join(Dir.tmpdir, "flexr-crlf-#{Process.pid}.flexr.rb")
+    path = File.expand_path("../examples/json/lexer.flexr", __dir__)
+    crlf_path = File.join(Dir.tmpdir, "flexr-crlf-#{Process.pid}.flexr")
     source = File.binread(path).gsub(/\r\n?/, "\n")
     File.binwrite(crlf_path, source.gsub("\n", "\r\n"))
 

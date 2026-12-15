@@ -7,23 +7,23 @@ action effect, so a reviewer can see the effect of a rule change.
 ## Commit a specification
 
 Run these steps in a Git repository. Save the specification as
-`calc.flexr.rb` and commit it.
+`calc.flexr` and commit it.
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+  skip
+[0-9]+    emit :NUMBER
+[a-z]+    emit :NAME
+[-+*/]    emit :OP
+%%
 class Calc < Flexr::Lexer
-  rule(/[ \t\n]+/, skip: true)
-  rule(/[0-9]+/, emit: :NUMBER)
-  rule(/[a-z]+/, emit: :NAME)
-  rule(/[-+*\/]/, emit: :OP)
 end
 ```
 
 ```sh
-git add calc.flexr.rb
+git add calc.flexr
 git commit -m "Add calculator lexer"
-flexr diff --base HEAD calc.flexr.rb
+flexr diff --base HEAD calc.flexr
 ```
 
 ```text
@@ -37,12 +37,12 @@ The command exits with status 0.
 
 Change the number rule to accept a decimal part:
 
-```ruby
-rule(/[0-9]+(\.[0-9]+)?/, emit: :NUMBER)
+```text
+[0-9]+(\.[0-9]+)?  emit :NUMBER
 ```
 
 ```sh
-flexr diff --base HEAD calc.flexr.rb
+flexr diff --base HEAD calc.flexr
 ```
 
 ```text
@@ -61,7 +61,7 @@ declaration order.
 ## Paste the report into a review
 
 ```sh
-flexr diff --base HEAD calc.flexr.rb --format markdown
+flexr diff --base HEAD calc.flexr --format markdown
 ```
 
 ````text
@@ -71,8 +71,8 @@ flexr diff --base HEAD calc.flexr.rb --format markdown
       "0.0" at byte 0
       left  :NUMBER("0") (1 byte, rule 1)
       right :NUMBER("0.0") (3 bytes, rule 1)
-      left rule at line 5
-      right rule at line 5
+      left rule at line 3
+      right rule at line 3
 ````
 
 The Markdown report adds the source line of each selected rule. Use
@@ -85,7 +85,7 @@ Fetch it first in a shallow CI checkout.
 
 ```sh
 git fetch origin main
-flexr diff --base origin/main calc.flexr.rb --format markdown
+flexr diff --base origin/main calc.flexr --format markdown
 ```
 
 An unknown revision stops the command with status 2:
@@ -96,7 +96,7 @@ error: cannot resolve Git revision "nosuchref"
 
 Status 2 also means that Flexr could not establish equality. For example,
 when a Ruby action decides the token at runtime, the report shows
-`inconclusive (a winning rule has an opaque action)`. Rules that use `emit:`
-and `skip:` give the comparison statically known actions. See
+`inconclusive (a winning rule has an opaque action)`. Rules that use `emit :KIND`
+and `skip` give the comparison statically known actions. See
 [Compare lexer specifications](../reference/cli.md#compare-lexer-specifications)
 for the comparison rules and JSON fields.

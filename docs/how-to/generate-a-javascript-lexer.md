@@ -6,7 +6,7 @@ Node.js or a browser. The module has no dependencies and embeds its runtime.
 ## Check that the specification is portable
 
 ```sh
-flexr check examples/toml/lexer.flexr.rb --portable
+flexr check examples/toml/lexer.flexr --portable
 ```
 
 The check prints nothing for the TOML example. Resolve each `FLEXR-E038`
@@ -17,28 +17,28 @@ A Ruby value conversion is a blocker. The calculator example converts each
 integer with `text.to_i`:
 
 ```sh
-flexr check examples/calculator/lexer.flexr.rb --portable
+flexr check examples/calculator/lexer.flexr --portable
 ```
 
 ```text
 error[FLEXR-E038]: token value expression cannot be reproduced outside Ruby
-  --> examples/calculator/lexer.flexr.rb:14:37
-   |
-14 |     rule(/[0-9]+/) { emit :INTEGER, text.to_i }
-   |                                     ^^^^^^^^^
+  --> examples/calculator/lexer.flexr:8:1
+  |
+8 | [0-9]+            emit :INTEGER, text.to_i
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: emit text, a literal, or apply a supported String operation directly to text
 ```
 
 ## Generate the module
 
 ```sh
-flexr generate examples/toml/lexer.flexr.rb --target js -o lexer.mjs
+flexr generate examples/toml/lexer.flexr --target js -o lexer.mjs
 ```
 
 Without `-o`, flexr writes `examples/toml/lexer.mjs`. Generation reads the
 specification statically and reports the first `FLEXR-E038` blocker.
 The `--standalone`,
-`--target-ruby`, `--profile`, `--lrama-grammar`, and `--eval` options apply
+`--target-ruby`, `--profile` and `--lrama-grammar` options apply
 only to Ruby output.
 
 ## Scan input
@@ -104,7 +104,7 @@ offset.
 ## Verify against Ruby
 
 ```sh
-flexr skeleton lexer.flexr.rb --verify --targets ruby,js
+flexr skeleton lexer.flexr --verify --targets ruby,js
 ```
 
 The command runs each skeleton input through the generated Ruby lexer and the
@@ -116,7 +116,7 @@ Ruby modes.
 Run it on the TOML example:
 
 ```sh
-flexr skeleton examples/toml/lexer.flexr.rb --verify --targets ruby,js
+flexr skeleton examples/toml/lexer.flexr --verify --targets ruby,js
 ```
 
 The report ends with these lines:

@@ -3,7 +3,7 @@
 Import a Rexical specification with:
 
 ```sh
-flexr import scanner.rex -o lexer.flexr.rb
+flexr import scanner.rex -o lexer.flexr
 ```
 
 Rexical uses first-match semantics while flexr uses longest-match semantics.
@@ -14,11 +14,11 @@ as a migration review item.
 After rewriting actions and reviewing overlaps:
 
 ```sh
-flexr check lexer.flexr.rb --warn all
-flexr lexer.flexr.rb -o lexer.rb
+flexr check lexer.flexr --warn all
+flexr lexer.flexr -o lexer.rb
 ```
 
-Do not enable `backend :firstmatch` merely to hide a migration difference.
+Do not enable `%backend firstmatch` merely to hide a migration difference.
 Choose it when the lexer must keep Rexical's rule order. It selects the first
 matching rule in declaration order and needs no `option`. `flexr check` uses
 `FLEXR-W010` to report potential differences from longest match. See
@@ -28,20 +28,21 @@ matching rule in declaration order and needs no `option`. `flexr check` uses
 
 A string rule that must close with its opening quote uses a backreference.
 Flexr expands a backreference when the referenced group can match only a few
-strings, 16 by default. Save this specification as `quotes.flexr.rb`:
+strings, 16 by default. Save this specification as `quotes.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+  skip
+(?<quote>["'])[^"'\n]*\k<quote>  emit :STRING
+%%
 class Quotes < Flexr::Lexer
-  rule(/[ \t\n]+/, skip: true)
-  rule(/(?<quote>["'])[^"'\n]*\k<quote>/, emit: :STRING)
 end
 ```
 
 ```sh
-flexr check quotes.flexr.rb
-ruby -e 'require "./quotes.flexr"; p Quotes.new(%q{"it" '"'"'x'"'"'}).tokens'
+flexr check quotes.flexr
+flexr quotes.flexr -o quotes.rb
+ruby -e 'require "./quotes"; p Quotes.new(%q{"it" '"'"'x'"'"'}).tokens'
 ```
 
 ```text
@@ -57,25 +58,25 @@ for the expansion limit and the forms that remain unsupported.
 Rexical rules are Ruby regexps, and many stop at the first closing delimiter
 with `*?` or `+?`. Flexr compiles these when a literal prefix comes first, the
 repeated part is one character, and only terminators of one length follow.
-Save this specification as `comments.flexr.rb`:
+Save this specification as `comments.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+  skip
+[a-z]+  emit :WORD
+(?m:<!--.*?-->)  emit :COMMENT
+%%
 class Comments < Flexr::Lexer
-  rule(/[ \t\n]+/, skip: true)
-  rule(/[a-z]+/, emit: :WORD)
-  rule(/<!--.*?-->/m, emit: :COMMENT)
 end
 ```
 
 ```sh
-flexr explain comments.flexr.rb --rule 2
+flexr explain comments.flexr --rule 2
 ```
 
 ```text
-rule 2: [/<!--.*?-->/m]
-  /<!--.*?-->/m lowered to `<!--` · ((`.`* · `-->`) ∩ upto(`-->`))
+rule 2: [/(?m:<!--.*?-->)/]
+  /(?m:<!--.*?-->)/ lowered to `<!--` · ((`.`* · `-->`) ∩ upto(`-->`))
 ```
 
 The lowered expression ends at the first `-->`, as Ruby does. `flexr check`

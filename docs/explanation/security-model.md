@@ -1,17 +1,14 @@
 # Security model
 
-flexr is a code generator, not a sandbox. A specification is ordinary Ruby and
-its actions can perform any operation available to the Ruby process. Generated
-files retain those actions as Ruby code.
+Rule files contain Ruby actions and a Ruby class body. Ordinary generation
+reads the rules and compiles the patterns without running those actions.
+Loading the generated file executes its Ruby class body. Scanning input can
+then run actions with all the permissions of the Ruby process.
 
-Static generation parses the specification and evaluates only a constrained set
-of literal and constant forms. This reduces accidental build-time execution but
-does not make the generated artifact safe to load if its source is untrusted.
-
-`--eval` is an explicit execution boundary: it evaluates the full specification
-to discover dynamic patterns. Use it only with trusted files and a trusted
-environment. The same rule applies to generated output: review or sign the
-artifact before loading it in a process with sensitive access.
+Review the source before loading a generated lexer, running a Ruby DSL class,
+or using commands that execute actions, such as `flexr certify`. If your
+application accepts untrusted input, keep the lexer specification under your
+control.
 
 The runtime's `max_token_size`, `max_lookahead_size`, `max_buffer_size`,
 `max_state_stack`, and optional `max_steps` limits provide resource guards for

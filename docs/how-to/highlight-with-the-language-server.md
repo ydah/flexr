@@ -7,8 +7,8 @@ Neovim.
 
 ## Map token kinds
 
-Copy [`examples/toml/lexer.flexr.rb`](../../examples/toml/lexer.flexr.rb) to
-`toml.flexr.rb`. Then map the token kinds you want highlighted to standard
+Copy [`examples/toml/lexer.flexr`](../../examples/toml/lexer.flexr) to
+`toml.flexr`. Then map the token kinds you want highlighted to standard
 LSP token types in `tokens.json`:
 
 ```json
@@ -44,7 +44,7 @@ require "open3"
 LEGEND = %w[namespace type class enum interface struct typeParameter parameter variable property enumMember event
             function method macro keyword modifier comment string number regexp operator decorator].freeze
 
-Open3.popen3("flexr", "lsp", "--spec", "toml.flexr.rb", "--token-map", "tokens.json") do |stdin, stdout, stderr, _wait|
+Open3.popen3("flexr", "lsp", "--spec", "toml.flexr", "--token-map", "tokens.json") do |stdin, stdout, stderr, _wait|
   stdin.binmode
   stdout.binmode
   send = lambda do |message|
@@ -116,7 +116,7 @@ Neovim 0.11 or later can start the server for TOML buffers. Add this to
 
 ```lua
 vim.lsp.config("flexr_toml", {
-  cmd = { "flexr", "lsp", "--spec", "toml.flexr.rb", "--token-map", "tokens.json" },
+  cmd = { "flexr", "lsp", "--spec", "toml.flexr", "--token-map", "tokens.json" },
   filetypes = { "toml" },
   root_markers = { "tokens.json" },
 })

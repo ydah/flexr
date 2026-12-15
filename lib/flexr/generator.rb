@@ -65,36 +65,26 @@ module Flexr
 
     def generate
       @rule_file = nil
+      raise ArgumentError, "expected a rule file (.flexr, .l, .lex), got #{@path}" unless Source.rule_file?(@path)
+      raise ArgumentError, "rule files are static; remove --eval" if @eval_mode
       validate_ruby_regexp_options! if @options[:ruby_regexp]
-      raise ArgumentError, "--isolate-runtime requires static generation; remove --eval" if @options[:isolate_runtime] && @eval_mode
       validate_recognizer_options! if @options[:recognizer]
       return generate_javascript if @options[:target].to_s == "js"
-      raise ArgumentError, "--profile requires static generation; remove --eval" if @eval_mode && @options[:profile]
       raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
         @options[:lrama_grammar] && @options[:racc_grammar]
-      raise ArgumentError, "--racc-grammar requires static generation; remove --eval" if @eval_mode && @options[:racc_grammar]
-      raise ArgumentError, "--rbs requires static generation; remove --eval" if @eval_mode && @options[:rbs]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
       grammar = @options[:lrama_grammar] || @options[:racc_grammar]
       ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
       ensure_distinct_signature!(grammar)
       @legacy_ruby = legacy_target
-      # Keep generated source stable when a checkout presents the spec with
-      # Windows line endings. All offsets consumed by the parser and
-      # passthrough writer are relative to this normalized source.
-      source = ruby_source
-      result = if @eval_mode
-        generate_from_runtime(source)
+      parsed = read_spec
+      validate_legacy_source!(parsed) if @legacy_ruby
+      result = if @options[:ruby_regexp]
+        require_relative "codegen/ruby_regexp"
+        Codegen::RubyRegexp.new(parsed).source
       else
-        parsed = Source::PrismReader.new(source, path: @path).read(recognizer: @options[:recognizer])
-        validate_legacy_source!(parsed) if @legacy_ruby
-        if @options[:ruby_regexp]
-          require_relative "codegen/ruby_regexp"
-          Codegen::RubyRegexp.new(parsed).source
-        else
-          generate_static(parsed)
-        end
+        generate_static(parsed)
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
       ArtifactWriter.write!(@output, result, source_path: @path) if @output
@@ -108,8 +98,10 @@ module Flexr
 
     private
 
-    def ruby_source
-      Source.ruby_source(@path) { |file| @rule_file = file }.gsub(/\r\n?/, "\n")
+    def read_spec
+      parsed = Source.read(@path)
+      @rule_file = parsed.rule_file
+      parsed
     end
 
     def ensure_distinct_signature!(grammar)
@@ -129,15 +121,13 @@ module Flexr
     private_constant :JAVASCRIPT_INCOMPATIBLE_OPTIONS
 
     def generate_javascript
-      raise ArgumentError, "--target js requires static generation; remove --eval" if @eval_mode
       JAVASCRIPT_INCOMPATIBLE_OPTIONS.each do |name|
         raise ArgumentError, "--target js cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
       end
 
       require_relative "javascript"
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
-      source = ruby_source
-      parsed = Source::PrismReader.new(source, path: @path).read
+      parsed = read_spec
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
       validate_diagnostics!(compiled)
@@ -158,7 +148,6 @@ module Flexr
     def validate_ruby_regexp_options!
       raise ArgumentError, "--ruby-regexp requires a rule file (.l, .lex, or .flexr) and --standalone" unless
         Source.rule_file?(@path) && @options[:standalone]
-      raise ArgumentError, "--ruby-regexp requires static generation; remove --eval" if @eval_mode
 
       compatible = %i[ruby_regexp standalone isolate_runtime target_ruby color]
       compatible << :warn_as_error unless @options[:warn_as_error]
@@ -170,8 +159,6 @@ module Flexr
     end
 
     def validate_recognizer_options!
-      raise ArgumentError, "--recognizer requires static generation; remove --eval" if @eval_mode
-
       %i[target target_ruby isolate_runtime profile lrama_grammar racc_grammar rbs token_kind accel table_format table_compression].each do |name|
         raise ArgumentError, "--recognizer cannot be combined with --#{name.to_s.tr('_', '-')}" if @options[name]
       end
@@ -180,7 +167,6 @@ module Flexr
     def legacy_target
       target = @options[:target_ruby]
       return unless target
-      raise ArgumentError, "--target-ruby requires static generation; remove --eval" if @eval_mode
 
       require_relative "source/legacy_ruby"
       Source::LegacyRuby.new(target)
@@ -279,7 +265,7 @@ module Flexr
       prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)
       if @options[:isolate_runtime]
         require_relative "source/isolated_runtime"
-        result = Source::IsolatedRuntime.render(result, prefix, parsed.class_name)
+        result = Source::IsolatedRuntime.render(result, prefix, parsed)
         prefix = nil
       end
       notice = Source.generated_notice(parsed.path)
@@ -510,7 +496,7 @@ module Flexr
       end
       # W016 is derived from wall-clock compilation time and must not make
       # generated source (or its golden digest) vary between runs.
-      diagnostics = compiled.diagnostics.reject { |diagnostic| diagnostic.code == "FLEXR-W016" }.map(&:to_h)
+      diagnostics = self.diagnostics.reject { |diagnostic| diagnostic.code == "FLEXR-W016" }.map(&:to_h)
       "{ machines: { #{machines.join(', ')} }, states: #{ruby_literal(compiled.states)}, " \
         "stats: #{ruby_literal(compiled.stats)}, diagnostics: #{ruby_literal(diagnostics)} }"
     end
@@ -613,8 +599,7 @@ module Flexr
         sources.insert(sources.index("unicode/data/properties.rb") + 1, "unicode/data/extended_properties.rb") if
           extended_unicode_properties?(parsed)
       end
-      sources.insert(after_ir, "pattern.rb") if parsed.uses_patterns ||
-        parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
+      sources.insert(after_ir, "pattern.rb") if parsed.rules.any? { |rule| rule.trailing.is_a?(Pattern) || rule.patterns.any?(Pattern) }
       sources.concat(feature_runtime_sources(parsed, compiled, parser_contexts))
       extensions = %w[automaton/lookahead.rb runtime/lookbehind.rb generated/tagged_capture_programs.rb]
       index = sources.index { |path| extensions.include?(path) }
@@ -643,7 +628,7 @@ module Flexr
 
     def feature_runtime_sources(parsed, compiled, parser_contexts)
       sources = []
-      sources << "runtime/channels.rb" if parsed.uses_rule_sets || parsed.rules.any?(&:channel) || uses_delegation?(parsed)
+      sources << "runtime/channels.rb" if parsed.rules.any?(&:channel) || uses_delegation?(parsed)
       sources << "runtime/captures.rb" if compiled.rules.any?(&:capture_patterns)
       sources << "runtime/token_filters.rb" if token_filters?(parsed)
       sources.push("runtime/reject_limit_error.rb", "runtime/reject.rb") if reject?(parsed)
@@ -653,7 +638,6 @@ module Flexr
       sources << "runtime/parser_contexts.rb" if parser_contexts
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)
-      sources << "rules.rb" if parsed.uses_rule_sets
       sources
     end
 
@@ -714,7 +698,7 @@ module Flexr
       return unless effective_backend(parsed) == :firstmatch
 
       diagnostic = Diagnostics.error(
-        "FLEXR-E013", "reject! requires a longest-match backend",
+        "FLEXR-E013", "reject! requires a longest-match backend", location: parsed.rules.find(&:rejects)&.span,
         help: "use backend :table, :direct, or :auto; firstmatch has no ranked candidates to retry"
       )
       raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
@@ -880,63 +864,6 @@ module Flexr
       return unless diagnostic
 
       raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
-    end
-
-    def generate_from_runtime(source)
-      loader = Object.new
-      loader.define_singleton_method(:load_spec) do
-        # --eval is opt-in and intentionally executes trusted specification code.
-        eval(source, TOPLEVEL_BINDING, @path, 1) # rubocop:disable Security/Eval
-      end
-      loader.instance_variable_set(:@path, @path)
-      loader.load_spec
-      passthrough = Source::PrismReader.new(source, path: @path).read(allow_dynamic: true)
-      classes = ObjectSpace.each_object(Class).select { |klass| klass.respond_to?(:__flexr_spec) }
-      classes.select! do |klass|
-        name = klass.name.to_s
-        (passthrough.class_name.nil? || name == passthrough.class_name || name.end_with?("::#{passthrough.class_name}")) &&
-          klass != Flexr::Lexer && klass.__flexr_rules.any?
-      end
-      klass = classes.last
-      raise CompileError, "--eval could not find a Flexr::Lexer class" unless klass
-
-      # --eval is intentionally explicit; the generated file still contains
-      # executable action source, but its metadata is deterministic for this run.
-      parsed = klass.__flexr_spec
-      if (indentation = parsed.options[:indentation])
-        (passthrough.config[:options] ||= {})[:indentation] = indentation
-      end
-      if (shortest = parsed.options[:shortest_states])
-        (passthrough.config[:options] ||= {})[:shortest_states] = shortest
-      end
-      if (limit = parsed.options[:max_backreference_expansion])
-        (passthrough.config[:options] ||= {})[:max_backreference_expansion] = limit
-      end
-      if (tables = parsed.options[:keyword_tables])
-        (passthrough.config[:options] ||= {})[:keyword_tables] = tables
-        passthrough.config[:declared_tokens] |= parsed.declared_tokens
-      end
-      runtime_rules = parsed.rules.to_h { |rule| [rule.index, rule] }
-      passthrough.rules.each do |rule|
-        runtime_rule = runtime_rules.fetch(rule.index)
-        rule.patterns = runtime_rule.patterns
-        rule.trailing = runtime_rule.trailing
-        rule.emits = runtime_rule.emits
-        rule.priority = runtime_rule.priority
-        rule.after_token = runtime_rule.after_token
-        rule.not_after_token = runtime_rule.not_after_token
-        next unless rule.dynamic_channel || rule.channel || runtime_rule.channel
-
-        rule.channel = runtime_rule.channel
-        next unless runtime_rule.skip? || runtime_rule.emit?
-
-        rule.action = runtime_rule.action
-        next unless rule.bind_action
-
-        rule.bind_action = false
-        passthrough.dsl_edits.map! { |edit| edit.first(2) == rule.span ? [*rule.span, ""] : edit }
-      end
-      generate_static(passthrough)
     end
   end
 end

@@ -4,7 +4,7 @@ require "spec_helper"
 
 RSpec.describe "diagnostic contracts" do
   def write_spec(name, source)
-    path = File.join(Dir.tmpdir, "flexr-diagnostic-#{name}-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-diagnostic-#{name}-#{Process.pid}.flexr")
     File.binwrite(path, source)
     path
   end
@@ -17,23 +17,11 @@ RSpec.describe "diagnostic contracts" do
     expect { lexer_class.new("a").tokens }
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E003") }
 
-    path = write_spec("syntax", "class Broken < Flexr::Lexer\n  rule(/a/) { emit :A }\n")
+    path = write_spec("syntax", "%%\n[bad  emit :A\n%%\nclass Broken < Flexr::Lexer\nend\n")
     expect { Flexr::Generator.new(path).generate }
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E010") }
   ensure
     FileUtils.rm_f(path) if path
-  end
-
-  it "reports a missing Prism dependency as FLEXR-E019" do
-    reader = Flexr::Source::PrismReader.new("class Lexer < Flexr::Lexer; end")
-    allow(reader).to receive(:require).with("prism").and_raise(LoadError, "missing prism")
-
-    expect { reader.read }
-      .to raise_error(Flexr::CompileError) do |error|
-        expect(error.diagnostic.code).to eq("FLEXR-E019")
-        expect(error.diagnostic.location).to eq([0, 0])
-        expect(error.diagnostic.help).to include("gem install prism")
-      end
   end
 
   it "emits exact warning codes for semantic and performance boundaries" do
@@ -68,15 +56,13 @@ RSpec.describe "diagnostic contracts" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "stale.rb")
       File.write(path, "class ArtifactLocationFixture < Flexr::Lexer\n  Flexr::Generated.install_compiled!(self, artifact: nil)\nend\n")
-      expect { load path }.to raise_error(Flexr::CompileError) do |error|
+      expect { load_fixture(path) }.to raise_error(Flexr::CompileError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E020")
         expect(error.diagnostic.location).to eq([0, 0])
         expect(error.filename).to eq(File.realpath(path))
         rendered = Flexr::CLI.render_error(error)
         expect(rendered).to include("#{File.realpath(path)}:1:1", "1 | class ArtifactLocationFixture", "^")
       end
-    ensure
-      Object.send(:remove_const, :ArtifactLocationFixture) if Object.const_defined?(:ArtifactLocationFixture, false)
     end
   end
 

@@ -16,9 +16,10 @@ RSpec.describe "parser-state token selection" do
 
   let(:rules) do
     <<~LEXER
-      rule(/[a-z]+/, emit: :IDENT)
-      rule(%r{/}, emit: :DIV)
-      rule(%r{/[a-z]+/}, emit: :REGEXP)
+      %%
+      [a-z]+  emit :IDENT
+      "/"  emit :DIV
+      "/"[a-z]+"/"  emit :REGEXP
     LEXER
   end
 
@@ -31,9 +32,9 @@ RSpec.describe "parser-state token selection" do
   def with_parser_sources
     Dir.mktmpdir("flexr-parser-context-") do |directory|
       grammar = File.join(directory, "parser.y")
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       File.write(grammar, grammar_source)
-      File.write(source, "require \"flexr\"\nclass ParserContextLexer < Flexr::Lexer\n#{rules}\nend\n")
+      File.write(source, "#{rules}%%\nclass ParserContextLexer < Flexr::Lexer\nend\n")
       yield source, grammar, directory
     end
   end
@@ -122,9 +123,10 @@ RSpec.describe "parser-state token selection" do
 
     let(:rules) do
       <<~'LEXER'
-        rule("x", emit: :IDENT)
-        rule("+", emit: :+)
-        rule("\n", emit: :"\n")
+        %%
+        "x"  emit :IDENT
+        "+"  emit :"+"
+        "\n"  emit :"\n"
       LEXER
     end
 
@@ -150,18 +152,18 @@ RSpec.describe "parser-state token selection" do
   context "when eligibility depends on the lexeme or lexical state" do
     let(:rules) do
       <<~LEXER
-        token_kind :struct
-        rule(" ", skip: true)
-        rule("#", channel: :hidden, emit: :NOTE)
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords({"if" => :REGEXP}, among: :IDENT)
-        rule("!") { emit :OPAQUE, text }
-        rule("?", emits: :DIV) { emit :DIV, text }
-
-        state :raw, match: :shortest do
-          rule(/^a/, followed_by: "bc", emit: :IDENT)
-          rule("ab", emit: :REGEXP)
-        end
+        %token_kind struct
+        %keywords IDENT "if" => :REGEXP
+        %x raw
+        %shortest raw
+        %%
+        " "  skip
+        "#"  [channel: :hidden] emit :NOTE
+        [a-z]+  emit :IDENT
+        "!"  emit :OPAQUE, text
+        "?"  [emits: :DIV] emit :DIV, text
+        <raw>^a/"bc"  emit :IDENT
+        <raw>"ab"  emit :REGEXP
       LEXER
     end
 
@@ -192,21 +194,14 @@ RSpec.describe "parser-state token selection" do
   context "when a rule asks for an unrestricted token" do
     let(:rules) do
       <<~LEXER
-        rule(%r{/}, emit: :DIV)
-        rule(%r{/[a-z]+/}, emit: :REGEXP)
-        rule("@") do
-          nested = next_token
-          emit :IDENT, nested
-        end
-        rule("~") do
-          begin_state(:raw)
-          skip
-        end
-
-        state :raw do
-          rule(%r{/}, emit: :DIV)
-          rule(%r{/[a-z]+/}, emit: :REGEXP)
-        end
+        %x raw
+        %%
+        "/"  emit :DIV
+        "/"[a-z]+"/"  emit :REGEXP
+        "@"  nested = next_token; emit :IDENT, nested
+        "~"  begin_state(:raw); skip
+        <raw>"/"  emit :DIV
+        <raw>"/"[a-z]+"/"  emit :REGEXP
       LEXER
     end
 
@@ -228,8 +223,9 @@ RSpec.describe "parser-state token selection" do
   context "when a rule accepts a partial UTF-8 scalar" do
     let(:rules) do
       <<~'LEXER'
-        rule(/\xC3/n, emit: :IDENT)
-        rule("é", emit: :REGEXP)
+        %%
+        \xC3  emit :IDENT
+        "é"  emit :REGEXP
       LEXER
     end
 
@@ -252,8 +248,9 @@ RSpec.describe "parser-state token selection" do
   context "when a parser-state scan reports incomplete input" do
     let(:rules) do
       <<~LEXER
-        rule("ab", emit: :DIV)
-        rule("ac", emit: :IDENT)
+        %%
+        "ab"  emit :DIV
+        "ac"  emit :IDENT
       LEXER
     end
 

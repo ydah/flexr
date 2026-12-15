@@ -3,18 +3,21 @@
 Lrama generates a C parser that reads tokens from its C `yylex` function.
 The Flexr lexer supplies the token kinds and values. A Ruby driver can send
 those pairs to the compiled parser, as in the generated calculator project.
+Save this rule file as `lexer.flexr`.
 
-```ruby
+```text
+%emits INTEGER MINUS
+%%
+[ \t\r\n]+  skip
+[0-9]+      emit :INTEGER
+"-"         emit :MINUS
+%%
 class Lexer < Flexr::Lexer
-  emits :INTEGER, :MINUS
-  rule(/[ \t\r\n]+/, skip: true)
-  rule(/[0-9]+/, emit: :INTEGER)
-  rule(/-/, emit: :MINUS)
 end
 ```
 
-Keep the names in `emits` aligned with the grammar's `%token` declarations.
-Use `flexr check lexer.flexr.rb --grammar parser.y` to compare the names.
+Keep the names in `%emits` aligned with the grammar's `%token` declarations.
+Use `flexr check lexer.flexr --grammar parser.y` to compare the names.
 
 Generate a working project with `flexr new NAME --parser lrama`.
 The [calculator tutorial](../tutorial/build-a-calculator-parser.md#lrama)
@@ -28,7 +31,7 @@ lexer and parser from the same grammar so their LR state numbers agree.
 [Lrama 0.8.0](https://rubygems.org/gems/lrama/versions/0.8.0)
 
 ```sh
-flexr --lrama-grammar parser.y --standalone -o lexer.rb lexer.flexr.rb
+flexr --lrama-grammar parser.y --standalone -o lexer.rb lexer.flexr
 ```
 
 Pass the current LR state to the lexer when the parser requests a token.
@@ -57,7 +60,7 @@ Before generating the lexer, check whether two eligible terminals tie at the
 winning match length in any LR state.
 
 ```sh
-flexr check lexer.flexr.rb --lrama-grammar parser.y --warn-as-error
+flexr check lexer.flexr --lrama-grammar parser.y --warn-as-error
 ```
 
 A tie report includes an example input and a grammar-symbol path to the LR

@@ -21,7 +21,8 @@ module Flexr
         request = JSON.parse(STDIN.binmode.read)
         require "flexr"
         load path
-        klass = class_name.split("::").reject(&:empty?).inject(Object) { |scope, name| scope.const_get(name, false) }
+        name = class_name.delete_prefix("::")
+        klass = Flexr::Lexer.subclasses.find { |lexer| lexer.name == name } or abort "missing lexer: \#{name}"
         encode = lambda do |value|
           case value
           when nil then { null: true }
@@ -135,7 +136,7 @@ module Flexr
       end
 
       def class_name
-        @class_name ||= Source::PrismReader.new(Source.ruby_source(@spec), path: @spec).read.class_name
+        @class_name ||= Source.read(@spec).class_name
       end
 
       def mismatch(ruby, js)

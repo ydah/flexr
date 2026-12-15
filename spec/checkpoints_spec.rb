@@ -171,8 +171,8 @@ RSpec.describe "lexer checkpoints and seeking" do
   it "adds positioning to an existing installed ABI 2 artifact" do
     fixture = File.expand_path("fixtures/generated.rb", __dir__)
     scope = Module.new
-    scope.module_eval(File.read(fixture), fixture)
-    lexer = scope.const_get(:GeneratedFixture).const_get(:Lexer).new("12 34")
+    load fixture, scope
+    lexer = scope::GeneratedFixture::Lexer.new("12 34")
     bookmark = lexer.checkpoint
 
     expect(lexer.seek(3).next_token).to eq([:INT, 34])
@@ -181,18 +181,19 @@ RSpec.describe "lexer checkpoints and seeking" do
 
   it "has the same positioning and EOF behavior in runtime, generated and standalone lexers" do
     source = <<~'RUBY'
-      require "flexr"
+      %token_kind struct
+      %%
+      [a-zé]+  emit :WORD
+      \n  skip
+      ^!  emit :BOL
+      <<EOF>>  emit(:EOF, "")
+      %%
       class ReplayingLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/[a-zé]+/, emit: :WORD)
-        rule(/\n/, skip: true)
-        rule(/^!/, emit: :BOL)
-        on_eof { emit(:EOF, "") }
       end
     RUBY
     consumer = <<~'RUBY'
       require "json"
-      load ARGV.fetch(0)
+      load ARGV.first
       lexer = ReplayingLexer.new("é\n!b")
       checkpoint = lexer.checkpoint
       lexer.seek(3)
@@ -201,14 +202,14 @@ RSpec.describe "lexer checkpoints and seeking" do
       puts JSON.generate([rows, lexer.next_token.value, lexer.byte_pos, lexer.lineno])
     RUBY
     Dir.mktmpdir("flexr-checkpoints-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
       File.binwrite(path, source)
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         output, errors, status = Open3.capture3(*command, "-e", consumer, file)

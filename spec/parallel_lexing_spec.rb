@@ -116,12 +116,14 @@ RSpec.describe "parallel lexing" do
   [[:table, false], [:direct, true]].each do |backend, standalone|
     it "matches a full scan in generated #{backend} mode with standalone=#{standalone}" do
       source = <<~'RUBY'
+        %token_kind struct
+        %%
+        ^é+  emit :LINE_START
+        é+  emit :WORD
+        "!"  emit :MARK
+        \r?\n  skip
+        %%
         class ParallelParityLexer < Flexr::Lexer
-          token_kind :struct
-          rule(/^é+/, emit: :LINE_START)
-          rule(/é+/, emit: :WORD)
-          rule("!", emit: :MARK)
-          rule(/\r?\n/, skip: true)
         end
       RUBY
       runner = <<~'RUBY'
@@ -141,7 +143,7 @@ RSpec.describe "parallel lexing" do
       RUBY
 
       Dir.mktmpdir("flexr-parallel-") do |directory|
-        specification = File.join(directory, "parallel.flexr.rb")
+        specification = File.join(directory, "parallel.flexr")
         artifact = File.join(directory, "parallel.rb")
         File.binwrite(specification, source)
         Flexr::Generator.new(specification, output: artifact, options: {backend: backend, standalone: standalone}).generate

@@ -96,20 +96,20 @@ RSpec.describe "lexer language assertions" do
       rule(/b|bc/, emit: :OTHER)
     end
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %backend firstmatch
+        %%
+        [a]+  emit :WORD
+        b|bc  emit :OTHER
+        %%
         class LanguageAssertionsGenerated < Flexr::Lexer
-          backend :firstmatch
-          rule(/[a]+/, emit: :WORD)
-          rule(/b|bc/, emit: :OTHER)
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(LanguageAssertionsGenerated).to tokenize_like(runtime)
-    ensure
-      Object.send(:remove_const, :LanguageAssertionsGenerated) if Object.const_defined?(:LanguageAssertionsGenerated, false)
+      klass = load_fixture(output)::LanguageAssertionsGenerated
+      expect(klass).to tokenize_like(runtime)
     end
   end
 
@@ -153,12 +153,14 @@ RSpec.describe "lexer language assertions" do
 
   it "reports the compiler requirement in a standalone-only process" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %%
+        a  emit :A
+        b  emit :B
+        %%
         class StandaloneLanguageLexer < Flexr::Lexer
-          rule(/a/, emit: :A)
-          rule(/b/, emit: :B)
         end
       RUBY
       Flexr::Generator.new(source, output: output, options: {standalone: true}).generate

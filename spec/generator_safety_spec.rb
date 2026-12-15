@@ -5,11 +5,12 @@ require "rbconfig"
 require "stringio"
 
 RSpec.describe "generated artifact safety" do
-  def lexer_source(preamble = "", suffix: "")
-    <<~RUBY.sub("PREAMBLE", preamble).concat(suffix)
-      PREAMBLErequire "flexr"
+  def lexer_source
+    <<~RUBY
+      %%
+      a  emit :A
+      %%
       class GeneratorSafetyLexer < Flexr::Lexer
-        rule(/a/) { emit :A }
       end
     RUBY
   end
@@ -22,9 +23,9 @@ RSpec.describe "generated artifact safety" do
       original.call(klass, payload)
     end
     Dir.mktmpdir("flexr-metadata-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.binwrite(path, lexer_source)
-      Module.new.module_eval(Flexr::Generator.new(path).generate, path)
+      Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)
     end
 
     expect(artifacts.last).to eq(
@@ -36,9 +37,9 @@ RSpec.describe "generated artifact safety" do
 
   it "names the generator and source at the top and records the body digest at the end" do
     Dir.mktmpdir("flexr-digest-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
-      preamble = "#!/usr/bin/env ruby\n# encoding: UTF-8\n"
-      File.binwrite(path, lexer_source("#{preamble}\n"))
+      path = File.join(directory, "lexer.flexr")
+      preamble = "# frozen_string_literal: true\n"
+      File.binwrite(path, lexer_source)
       generated = Flexr::Generator.new(path).generate
       notice = <<~TEXT
         #
@@ -47,7 +48,7 @@ RSpec.describe "generated artifact safety" do
         # from lexer specification #{path.inspect}.
         #
       TEXT
-      expect(generated).to match(/\A#{Regexp.escape(preamble + notice)}\n\S/)
+      expect(generated).to match(/\A#{Regexp.escape(preamble + notice)}\S/)
       footer = generated.match(/\n# spec-digest: sha256:([a-f0-9]{64})\n(?:#[^\n]*\n)+\z/)
       expect(footer).not_to be_nil
       body = generated.sub(notice, "").delete_suffix(footer[0])
@@ -57,7 +58,7 @@ RSpec.describe "generated artifact safety" do
 
   it "writes the same UTF-8 source name under the C and UTF-8 locales" do
     Dir.mktmpdir("flexr-locale-") do |directory|
-      name = "日本語 lexer.flexr.rb"
+      name = "日本語 lexer.flexr"
       File.binwrite(File.join(directory, name), lexer_source)
       cli = File.expand_path("../exe/flexr", __dir__)
       generated = %w[C en_US.UTF-8].map do |locale|
@@ -78,8 +79,8 @@ RSpec.describe "generated artifact safety" do
   end
 
   {
-    "spec/fixtures/generated.flexr.rb" => "spec/fixtures/generated.rb",
-    "lib/flexr/regexp/tokenizer.flexr.rb" => "lib/flexr/regexp/tokenizer.rb"
+    "spec/fixtures/generated.flexr" => "spec/fixtures/generated.rb",
+    "lib/flexr/regexp/tokenizer.flexr" => "lib/flexr/regexp/tokenizer.rb"
   }.each do |source, artifact|
     it "keeps #{artifact} reproducible including its metadata and digest" do
       root = File.expand_path("..", __dir__)
@@ -90,41 +91,37 @@ RSpec.describe "generated artifact safety" do
     end
   end
 
-  it "inserts normal and standalone headers after supported Ruby preambles" do
+  it "keeps supported Ruby preambles before inserted code" do
     preambles = [
       "",
       "#!/usr/bin/env ruby\n",
       "# encoding: UTF-8\n",
       "# frozen_string_literal: true\n",
-      "#!/usr/bin/env ruby\n# encoding: UTF-8\n# frozen_string_literal: true\n",
-      "\n"
+      "#!/usr/bin/env ruby\n# encoding: UTF-8\n# frozen_string_literal: true\n"
     ]
+    preambles.each do |preamble|
+      expect(Flexr::Source::Passthrough.insert_after_preamble("#{preamble}\nclass Lexer\nend\n", "# notice\n"))
+        .to eq("#{preamble}# notice\n\nclass Lexer\nend\n")
+    end
+  end
 
+  it "inserts normal and standalone headers after the generated Ruby preamble" do
     Dir.mktmpdir("flexr-preamble-") do |directory|
-      preambles.each_with_index do |preamble, index|
-        path = File.join(directory, "lexer-#{index}.flexr.rb")
-        File.binwrite(path, lexer_source(preamble).gsub("\n", "\r\n"))
+      path = File.join(directory, "lexer.flexr")
+      File.binwrite(path, lexer_source.gsub("\n", "\r\n"))
+      [false, true].each do |standalone|
+        generated = Flexr::Generator.new(path, options: { standalone: standalone }).generate
+        expect(generated).to start_with("# frozen_string_literal: true\n#\n# DO NOT EDIT.")
+        expect(generated).to include("# from lexer specification #{path.inspect}.", "Flexr::Generated.install_compiled!")
+        expect(generated).to include("module Flexr") if standalone
+        expect(generated).not_to include(%(require "flexr")) if standalone
 
-        [false, true].each do |standalone|
-          generated = Flexr::Generator.new(path, options: { standalone: standalone }).generate
-          expect(generated).to include("# from lexer specification #{path.inspect}.", "Flexr::Generated.install_compiled!")
-          expect(generated).to include("module Flexr") if standalone
-          expect(generated).not_to include(%(require "flexr")) if standalone
-          expect(generated).to start_with("#!/usr/bin/env ruby\n") if preamble.start_with?("#!")
-
-          header_offset = generated.index("# DO NOT EDIT.")
-          %w[encoding frozen_string_literal].each do |marker|
-            marker_offset = generated.index(marker)
-            expect(header_offset).to be > marker_offset if marker_offset && marker_offset < 200
-          end
-
-          Tempfile.create(["flexr-preamble-", ".rb"]) do |file|
-            file.binmode
-            file.write(generated)
-            file.flush
-            _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-c", file.path)
-            expect(status).to be_success, stderr
-          end
+        Tempfile.create(["flexr-preamble-", ".rb"]) do |file|
+          file.binmode
+          file.write(generated)
+          file.flush
+          _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-c", file.path)
+          expect(status).to be_success, stderr
         end
       end
     end
@@ -132,7 +129,7 @@ RSpec.describe "generated artifact safety" do
 
   it "loads a standalone lexer generated without a magic comment" do
     Dir.mktmpdir("flexr-standalone-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(path, lexer_source)
       Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
@@ -165,11 +162,11 @@ RSpec.describe "generated artifact safety" do
       end
 
       Dir.mktmpdir("flexr-standalone-core-") do |directory|
-        path = File.join(directory, "lexer.flexr.rb")
+        path = File.join(directory, "lexer.flexr")
         output = File.join(directory, "lexer.rb")
-        File.binwrite(path, lexer_source.sub("rule(/a/)", "rule(/a+/)"))
+        File.binwrite(path, lexer_source.sub("a  emit", "a+  emit"))
         generated = Dir.chdir(directory) do
-          Flexr::Generator.new("lexer.flexr.rb", output: output, options: { standalone: true }).generate
+          Flexr::Generator.new("lexer.flexr", output: output, options: { standalone: true }).generate
         end
 
         # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 512 bytes for the generated next_token loop, and 256 bytes for the expectation and location caches.
@@ -200,16 +197,17 @@ RSpec.describe "generated artifact safety" do
 
   it "adds the reference matcher only when a standalone lexer needs it" do
     source = <<~RUBY
-      require "flexr"
+      %backend firstmatch
+      %%
+      a|ab  emit :ALTERNATIVE
+      \\p{L}+  emit :WORD
+      %%
       class GeneratorSafetyFirstmatchLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(/a|ab/, emit: :ALTERNATIVE)
-        rule(/\\p{L}+/) { emit :WORD }
       end
     RUBY
 
     Dir.mktmpdir("flexr-standalone-matcher-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(path, source)
       generated = Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
@@ -239,23 +237,24 @@ RSpec.describe "generated artifact safety" do
 
   it "preserves heredoc and DATA contents during standalone transformation" do
     source = <<~RUBY
+      %%
+      a  skip
+      %%
       PAYLOAD = <<'TEXT'
-      	 
+      \t\s
       require "flexr"
       __END__
       日本語
       TEXT
-      require "flexr"
       class GeneratorSafetyLexer < Flexr::Lexer
-        rule(/a/, skip: true)
       end
       __END__
-      	 
+      \t\s
       require "flexr"
     RUBY
 
     Dir.mktmpdir("flexr-passthrough-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.binwrite(path, source)
       generated = Flexr::Generator.new(path, options: { standalone: true }).generate
 
@@ -266,19 +265,20 @@ RSpec.describe "generated artifact safety" do
 
   it "scans generated trailing context without a compiler for buffered and chunked input" do
     source = <<~'RUBY'
-      require "flexr"
+      %option unicode
+      %%
+      a/(?i:b+$)  emit :A
+      x/\w+  emit :X
+      é/"日"  emit :E
+      p+/p+  emit :P
+      .  emit :CHAR
+      %%
       class GeneratedTrailingLexer < Flexr::Lexer
-        option :unicode
-        rule(/a/, followed_by: /b+$/i, emit: :A)
-        rule(/x/, followed_by: /\w+/, emit: :X)
-        rule(/é/, followed_by: "日", emit: :E)
-        rule(/p+/, followed_by: /p+/, emit: :P)
-        rule(/./, emit: :CHAR)
       end
     RUBY
 
     Dir.mktmpdir("flexr-generated-trailing-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(path, source)
       formats = [{ table_compression: :none }, { table_compression: :rows },
@@ -328,10 +328,10 @@ RSpec.describe "generated artifact safety" do
 
   it "locates errors found while compiling trailing context before replacing an artifact" do
     Dir.mktmpdir("flexr-invalid-trailing-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
-      statement = "rule(/a/, followed_by: /b*/, skip: true)"
-      source = "class InvalidTrailingLexer < Flexr::Lexer\n  #{statement}\nend\n"
+      statement = "a/b*  skip"
+      source = "%%\n#{statement}\n%%\nclass InvalidTrailingLexer < Flexr::Lexer\nend\n"
       File.binwrite(path, source)
       File.binwrite(output, "previous artifact")
 
@@ -347,7 +347,7 @@ RSpec.describe "generated artifact safety" do
 
   it "rejects direct, symlink, and hard-link input collisions without changing the source" do
     Dir.mktmpdir("flexr-collision-") do |directory|
-      path = File.join(directory, "lexer.rb")
+      path = File.join(directory, "lexer.flexr")
       source = lexer_source
       File.binwrite(path, source)
       aliases = [path, File.join(directory, "lexer-link.rb"), File.join(directory, "lexer-hard.rb")]
@@ -362,23 +362,24 @@ RSpec.describe "generated artifact safety" do
     end
   end
 
-  it "uses a non-colliding default for ordinary Ruby filenames" do
-    expect(Flexr::ArtifactWriter.default_generated_path("lexer.rb")).to eq("lexer.generated.rb")
-    expect(Flexr::ArtifactWriter.default_generated_path("lexer.flexr.rb")).to eq("lexer.rb")
+  it "uses a non-colliding default for each rule file extension" do
+    %w[flexr l lex].each do |extension|
+      expect(Flexr::ArtifactWriter.default_generated_path("lexer.#{extension}")).to eq("lexer.#{extension}.generated.rb")
+    end
   end
 
-  it "keeps an ordinary Ruby input intact when the CLI chooses its default output" do
+  it "keeps an ordinary Ruby input intact when the CLI rejects it" do
     Dir.mktmpdir("flexr-cli-output-") do |directory|
       path = File.join(directory, "lexer.rb")
       output = File.join(directory, "lexer.generated.rb")
-      source = lexer_source
+      source = "class ManualLexer < Flexr::Lexer\nend\n"
       File.binwrite(path, source)
 
       status = Flexr::CLI.run([path], out: StringIO.new, err: StringIO.new)
 
-      expect(status).to eq(Flexr::CLI::EXIT_OK)
+      expect(status).to eq(Flexr::CLI::EXIT_USAGE)
       expect(File.binread(path)).to eq(source)
-      expect(File).to exist(output)
+      expect(File).not_to exist(output)
     end
   end
 
@@ -403,7 +404,7 @@ RSpec.describe "generated artifact safety" do
 
   it "does not change the timestamp when generated contents are unchanged" do
     Dir.mktmpdir("flexr-noop-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(path, lexer_source)
       generator = Flexr::Generator.new(path, output: output)

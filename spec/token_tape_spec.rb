@@ -130,13 +130,15 @@ RSpec.describe Flexr::Lexer, ".tape" do
 
   it "uses the embedded implementation in standalone artifacts" do
     Dir.mktmpdir("flexr-tape-") do |directory|
-      specification = File.join(directory, "tape.flexr.rb")
+      specification = File.join(directory, "tape.flexr")
       artifact = File.join(directory, "tape.rb")
       File.write(specification, <<~'LEXER')
+        %token_kind struct
+        %%
+        "é"  emit :WORD
+        "\n"  skip
+        %%
         class TapeStandaloneLexer < Flexr::Lexer
-          token_kind :struct
-          rule("é", emit: :WORD)
-          rule("\n", skip: true)
         end
       LEXER
       Flexr::Generator.new(specification, output: artifact, options: {standalone: true}).generate

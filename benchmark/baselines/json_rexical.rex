@@ -1,5 +1,5 @@
 # Optional Rexical comparison specification for the JSON corpus.
-# The action values intentionally mirror examples/json/lexer.flexr.rb.
+# The action values intentionally mirror examples/json/lexer.flexr.
 
 class JsonRexicalLexer
   macro

@@ -82,32 +82,30 @@ RSpec.describe "adversarial regressions" do
 
   it "preserves source bytes, configuration, actions, and EOF bindings when generating" do
     Dir.mktmpdir("flexr-adversarial-") do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(source, <<~'RUBY')
-        require "flexr"
+        %encoding BINARY
+        %%
+        \xFF  emit :VALUES, [1, 2].reject(&:odd?)
+        a  emit :WORD, "reject"
+        <<EOF>>  emit MARKER, ""
+        %%
         # 日本語
         class AdversarialGeneratedLexer < Flexr::Lexer
-          encoding "BINARY"
-          marker = :DONE
-          rule(/\xFF/n) { emit :VALUES, [1, 2].reject(&:odd?) }
-          rule(/a/) { emit :WORD, "reject" }
-          on_eof { emit marker, "" }
+          MARKER = :DONE
         end
       RUBY
 
       Flexr::Generator.new(source, output: output).generate
-      load output
+      klass = load_fixture(output)::AdversarialGeneratedLexer
 
-      expect(AdversarialGeneratedLexer.new("\xFFa".b).tokens)
+      expect(klass.new("\xFFa".b).tokens)
         .to eq([[:VALUES, [2]], [:WORD, "reject"], [:DONE, ""]])
 
-      File.write(source, "class RejectedGeneratedLexer < Flexr::Lexer; rule(/a/) { reject }; end\n")
+      File.write(source, "%backend firstmatch\n%%\na  reject!\n%%\nclass RejectedGeneratedLexer < Flexr::Lexer\nend\n")
       expect { Flexr::Generator.new(source).generate }
         .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E013") }
-    ensure
-      Object.send(:remove_const, :AdversarialGeneratedLexer) if
-        Object.const_defined?(:AdversarialGeneratedLexer, false)
     end
   end
 

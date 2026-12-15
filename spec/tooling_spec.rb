@@ -39,9 +39,9 @@ RSpec.describe "verification tooling" do
           FlexrVerification.send(:remove_const, :ROOT)
           FlexrVerification.const_set(:ROOT, directory)
           FlexrVerification.send(:remove_const, :VERIFICATION_SPECS)
-          spec = File.join(directory, "lexer.flexr.rb")
+          spec = File.join(directory, "lexer.flexr")
           FlexrVerification.const_set(:VERIFICATION_SPECS, [spec])
-          File.binwrite(spec, "class GoldenTaskFixture < Flexr::Lexer\n  rule(/a/) { emit :A }\nend\n")
+          File.binwrite(spec, "%%\na  emit :A\n%%\nclass GoldenTaskFixture < Flexr::Lexer\nend\n")
           Rake::Task["golden:update"].invoke
           expected_path = FlexrVerification.golden_path(spec)
           expected = File.binread(expected_path)
@@ -49,7 +49,7 @@ RSpec.describe "verification tooling" do
           File.binwrite(expected_path, expected.gsub("\n", "\r\n"))
           Rake::Task["golden:verify"].invoke
           saved = File.binread(expected_path)
-          File.binwrite(spec, File.binread(spec).sub("/a/", "/b/"))
+          File.binwrite(spec, File.binread(spec).sub("a  emit", "b  emit"))
           Rake::Task["golden:verify"].reenable
           begin
             Rake::Task["golden:verify"].invoke
@@ -86,14 +86,17 @@ RSpec.describe "verification tooling" do
     expect(stdout).to include("golden:verify:[]", "accel:equivalence:[]", "dogfood:verify:[]")
   end
 
-  it "restores the runtime tokenizer so acceleration can run after dogfood" do
+  it "leaves the compiler tokenizer intact across runtime and generated checks" do
     script = <<~RUBY
       spec = FlexrVerification::TOKENIZER_SPEC
-      tokenizer = FlexrVerification.load_runtime(spec)
+      require "flexr/regexp/tokenizer"
+      tokenizer = Flexr::Regexp::SourceLexer
+      runtime = FlexrVerification.load_runtime(spec)
+      abort "runtime replaced compiler tokenizer" if tokenizer.equal?(runtime) || runtime.__flexr_generated?
       FlexrVerification.send(:remove_const, :VERIFICATION_SPECS)
       FlexrVerification.const_set(:VERIFICATION_SPECS, [spec])
       Rake::Task["dogfood:verify"].invoke
-      abort "dogfood did not restore the runtime tokenizer" unless Flexr::Regexp::SourceLexer.equal?(tokenizer)
+      abort "dogfood replaced the compiler tokenizer" unless Flexr::Regexp::SourceLexer.equal?(tokenizer)
       Rake::Task["accel:equivalence"].invoke
     RUBY
     _stdout, stderr, status = verification_script(script)
@@ -101,7 +104,7 @@ RSpec.describe "verification tooling" do
     expect(status).to be_success, stderr
   end
 
-  it "keeps runtime verification independent of Prism" do
+  it "verifies runtime and generated lexers without external Ruby parsers" do
     script = <<~RUBY
       require "rake"
       load "Rakefile"
@@ -109,12 +112,15 @@ RSpec.describe "verification tooling" do
         alias_method :flexr_original_require, :require
 
         def require(name)
-          raise LoadError, "simulated missing prism" if name == "prism"
+          raise LoadError, "unexpected parser dependency" if %w[prism parser].include?(name.to_s.split("/").first)
 
           flexr_original_require(name)
         end
       end
-      FlexrVerification::VERIFICATION_SPECS.each { |spec| FlexrVerification.load_runtime(spec) }
+      FlexrVerification::VERIFICATION_SPECS.each do |spec|
+        FlexrVerification.load_runtime(spec)
+        Flexr::Generator.new(spec).generate
+      end
     RUBY
     _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
 

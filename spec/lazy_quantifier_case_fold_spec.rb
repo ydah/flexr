@@ -145,17 +145,20 @@ RSpec.describe "lazy quantifiers under case-insensitive matching" do
 
   it "returns Ruby's tokens from runtime, generated, and standalone lexers" do
     rules = [[%r{<s>.*?</s>}mi, "TAG"], [/x.*?(?-i:[Ssſ][Ssſ])/i, "XS"], [/'(.*?)'/i, "QUOTE"], [/./m, "OTHER"]]
-    source = <<~RUBY
-      require "flexr"
-
+    source = <<~'RUBY'
+      %%
+      (?mi:<s>.*?<\/s>)  emit :TAG
+      (?i:x.*?(?-i:[Ssſ][Ssſ]))  emit :XS
+      (?i:'(.*?)')  emit :QUOTE
+      (?m:.)  emit :OTHER
+      %%
       class LazyFoldLexer < Flexr::Lexer
-      #{rules.map { |pattern, name| "  rule(#{pattern.inspect}, emit: :#{name})" }.join("\n")}
       end
     RUBY
     runner = <<~RUBY
       require "json"
       require "stringio"
-      load ARGV.fetch(0)
+      load ARGV.first
       outcomes = JSON.parse(ARGV.fetch(1)).flat_map do |input|
         [LazyFoldLexer.new(input).tokens, LazyFoldLexer.new(StringIO.new(input), chunk_size: 1).tokens].map do |tokens|
           tokens.map { |type, value| [type, value.dup.force_encoding(Encoding::UTF_8)] }
@@ -180,14 +183,14 @@ RSpec.describe "lazy quantifiers under case-insensitive matching" do
     end
 
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "lazy_fold.flexr.rb")
+      spec = File.join(directory, "lazy_fold.flexr")
       generated = File.join(directory, "lazy_fold.generated.rb")
       standalone = File.join(directory, "lazy_fold.standalone.rb")
       File.binwrite(spec, source)
       Flexr::Generator.new(spec, output: generated).generate
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
-      [spec, generated, standalone].each do |path|
+      [runtime_file(spec), generated, standalone].each do |path|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, path, JSON.generate(inputs))

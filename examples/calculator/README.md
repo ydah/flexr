@@ -7,21 +7,16 @@ rules deliberately small while showing two important matching contracts:
 - `if` wins over the identifier rule for the input `if` because equal-length
   matches use source order.
 
-Run it directly:
+Check the rules, generate the lexer and run it on a short input.
 
 ```sh
-ruby -Ilib -e 'require "json"; load "examples/calculator/lexer.flexr.rb"; puts JSON.generate(CalculatorExample::Lexer.new("if ifx == = 12 + 3").tokens)'
+flexr check examples/calculator/lexer.flexr --format json
+flexr examples/calculator/lexer.flexr -o /tmp/calculator_lexer.rb
+ruby -Ilib -rjson -r/tmp/calculator_lexer.rb -e 'puts JSON.generate(CalculatorExample::Lexer.new("if ifx == = 12 + 3").tokens)'
 ```
 
 Expected output:
 
 ```json
 [["IF","if"],["IDENT","ifx"],["EQ","=="],["ASSIGN","="],["INTEGER",12],["PLUS","+"],["INTEGER",3]]
-```
-
-Validate and generate it with:
-
-```sh
-flexr check examples/calculator/lexer.flexr.rb --format json
-flexr examples/calculator/lexer.flexr.rb -o /tmp/calculator_lexer.rb
 ```

@@ -17,7 +17,7 @@ module FlexrJavaScriptConformance
   # on skeleton inputs, the corpus files, and seeded mutations of the corpus.
   def run(out: $stdout, cases: 500, seed: 17, report_path: nil)
     reports = EXAMPLES.to_h do |name|
-      spec = File.join(ROOT, "examples/#{name}/lexer.flexr.rb")
+      spec = File.join(ROOT, "examples/#{name}/lexer.flexr")
       parsed = Flexr::CLI.read_spec(spec)
       skeleton = Flexr::Skeleton.new(Flexr::CLI.compile(parsed), encoding: parsed.config.fetch(:encoding)).report
       corpus = Dir[File.join(CORPUS, name, "*")].map { |path| File.binread(path).force_encoding(Encoding::UTF_8) }

@@ -18,35 +18,36 @@ RSpec.describe "lexer capabilities" do
 
   expected.each do |example, names|
     it "identifies the #{example} example in stats and the generated header" do
-      path = File.expand_path("../examples/#{example}/lexer.flexr.rb", __dir__)
+      path = File.expand_path("../examples/#{example}/lexer.flexr", __dir__)
       expect(JSON.parse(run_cli("stats", path)).fetch("capabilities")).to eq(names)
       expect(Flexr::Generator.new(path).generate).to include("# capabilities: #{names.join(',')}\n")
     end
   end
 
   it "identifies the regexp tokenizer used by the golden check" do
-    path = File.expand_path("../lib/flexr/regexp/tokenizer.flexr.rb", __dir__)
+    path = File.expand_path("../lib/flexr/regexp/tokenizer.flexr", __dir__)
     expect(JSON.parse(run_cli("stats", path)).fetch("capabilities")).to eq(%w[longest opaque_actions])
   end
 
   it "reports rule and action evidence with optimizer restrictions" do
     with_spec(<<~'RUBY') do |path|
-      require "flexr"
+      %backend direct
+      %emits WORD
+      %keywords WORD "if"
+      %%
+      ^z$  [channel: :comment, priority: 2] emit :comment
+      (?<head>a)b/"c"  emit :CAPTURE, captures[:head]
+      (?<=a)\bb(?=c)  emit :CONTEXT
+      [a-z]+  emit :WORD
+      "!"  more; push_input(input); scan_until("!"); delegate(OtherLexer); emit :MISC
+      <<EOF>>  emit :EOF
+      %%
       class CapabilityLexer < Flexr::Lexer
-        backend :direct
-        emits :WORD
-        keywords ["if"], among: :WORD
-        rule(/^z$/, channel: :comment, priority: 2)
-        rule(/(?<head>a)b/, followed_by: "c") { emit :CAPTURE, captures[:head] }
-        rule(/(?<=a)\bb(?=c)/, emit: :CONTEXT)
-        rule(/[a-z]+/, emit: :WORD)
-        rule("!") { more; push_input(input); scan_until("!"); delegate(OtherLexer); emit :MISC }
-        on_eof { emit :EOF }
       end
     RUBY
       report = run_cli("explain", path, "--capabilities")
-      expect(report).to match(/^channels\s+#{Regexp.escape(path)}:6\b/)
-      expect(report).to match(/^more_less\s+#{Regexp.escape(path)}:10\b/)
+      expect(report).to match(/^channels\s+#{Regexp.escape(path)}:5\b/)
+      expect(report).to match(/^more_less\s+#{Regexp.escape(path)}:9\b/)
       expect(report).to include("incremental reuse needs `pure_actions: true`", "parallel_tokens scans serially")
       expect(JSON.parse(run_cli("stats", path)).fetch("capabilities")).to eq(%w[
         captures channels delegation delimiters end_anchors eof_actions input_stack keywords longest lookahead
@@ -55,12 +56,30 @@ RSpec.describe "lexer capabilities" do
     end
   end
 
+  it "recognizes declared features and EOF effects without counting quoted action text" do
+    with_spec(<<~RULES) do |path|
+      %option input_stack delegation dynamic_delimiters
+      %%
+      x  emit :X, "more"
+      <<EOF>>  self.less(0)
+      %%
+      class CapabilityLexer < Flexr::Lexer
+      end
+    RULES
+      report = JSON.parse(run_cli("stats", path))
+      expect(report.fetch("capabilities")).to eq(%w[delegation delimiters eof_actions input_stack longest more_less opaque_actions])
+      explanation = run_cli("explain", path, "--capabilities")
+      expect(explanation.lines.grep(/^more_less\s/).length).to eq(1)
+    end
+  end
+
   it "uses the selected backend and recognizes genuinely unescaped assertions" do
     with_spec(<<~'RUBY') do |path|
-      require "flexr"
+      %%
+      \\b|[\b^$]  emit :LITERAL
+      (?<part>a)\z  emit :WORD
+      %%
       class CapabilityLexer < Flexr::Lexer
-        rule(/\\b|[\b^$]/, emit: :LITERAL)
-        rule(/(?<part>a)\z/, emit: :WORD)
       end
     RUBY
       report = JSON.parse(run_cli("stats", path, "--backend", "firstmatch"))
@@ -70,9 +89,12 @@ RSpec.describe "lexer capabilities" do
 
   it "preserves the stats for a lexical state named capabilities" do
     with_spec(<<~RUBY) do |path|
+      %x capabilities
+      %%
+      "a"  emit :WORD
+      <capabilities>"b"  emit :WORD
+      %%
       class CapabilityLexer < Flexr::Lexer
-        rule("a", emit: :WORD)
-        state(:capabilities) { rule("b", emit: :WORD) }
       end
     RUBY
       report = JSON.parse(run_cli("stats", path))
@@ -89,8 +111,10 @@ RSpec.describe "lexer capabilities" do
     end
 
     with_spec(<<~RUBY) do |path|
+      %%
+      "a"  emit :WORD
+      %%
       class CapabilityLexer < Flexr::Lexer
-        rule("a", emit: :WORD)
       end
     RUBY
       grammar = File.join(File.dirname(path), "parser.y")
@@ -111,7 +135,7 @@ RSpec.describe "lexer capabilities" do
 
   def with_spec(source)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, source)
       yield path
     end

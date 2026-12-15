@@ -1,0 +1,14 @@
+%emits INT IDENT PLUS STRING
+DIGIT [0-9]
+IDENT [A-Za-z_]
+%%
+[ \t\r\n]+        skip
+{DIGIT}+          emit :INT, text.to_i
+{IDENT}[A-Za-z_0-9]*  emit :IDENT, text
+"+"               emit :PLUS
+\"(?:\\.|[^"\\])*\"  emit :STRING, text[1...-1]
+%%
+module ToyLang
+  class Lexer < Flexr::Lexer
+  end
+end

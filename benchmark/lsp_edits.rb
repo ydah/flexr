@@ -11,7 +11,7 @@ module FlexrBenchmark
     WARMUPS = 10
     SAMPLES = 100
     LIMIT_MS = 16
-    SPEC = File.expand_path("../examples/toml/lexer.flexr.rb", __dir__)
+    SPEC = File.expand_path("../examples/toml/lexer.flexr", __dir__)
     CLI = File.expand_path("../exe/flexr", __dir__)
     URI = "file:///benchmark.toml"
     DOCUMENT = { uri: URI }.freeze

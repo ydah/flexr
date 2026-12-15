@@ -32,17 +32,64 @@ RSpec.describe "flexr lsp" do
     end
   end
 
+  it "rejects Ruby files passed to --spec without loading them" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.rb")
+      map = File.join(directory, "tokens.json")
+      File.write(path, 'raise "Ruby source was executed"')
+      File.write(map, "{}")
+      _, error, status = Open3.capture3(RbConfig.ruby, "exe/flexr", "lsp", "--spec", path, "--token-map", map)
+      expect(status).not_to be_success
+      expect(error).to include("--spec", ".flexr", ".lex", ".l")
+      expect(error).not_to include("Ruby source was executed")
+    end
+  end
+
+  it "loads the class named by the rule file even when it requires a child lexer" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.lex")
+      map = File.join(directory, "tokens.json")
+      File.write(File.join(directory, "child.rb"), "class ChildLexer < Flexr::Lexer; end")
+      File.write(path, <<~RULES)
+        %%
+        a  emit :A
+        %%
+        require_relative "child"
+        module Example
+          class ParentLexer < Flexr::Lexer
+          end
+        end
+      RULES
+      File.write(map, "{}")
+      _, error, status = Open3.capture3(RbConfig.ruby, "exe/flexr", "lsp", "--spec", path, "--token-map", map)
+      expect(status).to be_success, error
+    end
+  end
+
+  it "requires a generated lexer for --generated" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.rb")
+      map = File.join(directory, "tokens.json")
+      File.write(path, 'class RuntimeOnlyLexer < Flexr::Lexer; rule("a", emit: :A); end')
+      File.write(map, "{}")
+      _, error, status = Open3.capture3(RbConfig.ruby, "exe/flexr", "lsp", "--generated", path, "--token-map", map)
+      expect(status).not_to be_success
+      expect(error).to include("--generated")
+    end
+  end
+
   %w[spec generated].each do |mode|
     it "applies a UTF-16 edit inside a multiline token and returns full, delta, and range results via --#{mode}" do
       Dir.mktmpdir do |directory|
-        spec = File.join(directory, "lexer.flexr.rb")
+        spec = File.join(directory, "lexer.flexr")
         map = File.join(directory, "tokens.json")
         File.write(spec, <<~LEXER)
-          require "flexr"
+          %%
+          [a-z]+         emit :NAME
+          ["][^"]*["]    emit :STRING
+          "="            skip
+          %%
           class LspFixtureLexer < Flexr::Lexer
-            rule(/[a-z]+/, emit: :NAME)
-            rule(/"[^"]*"/, emit: :STRING)
-            rule(/=/, skip: true)
           end
         LEXER
         File.write(map, JSON.generate(tokens: { NAME: "variable", STRING: "string" }))

@@ -3,7 +3,7 @@ name: Lexer comparison
 on:
   pull_request:
     paths:
-      - "**/*.flexr.rb"
+      - "**/*.flexr"
       - "actions/lexer-diff/**"
       - ".github/workflows/lexer-diff.yml"
 
@@ -25,18 +25,18 @@ jobs:
       - uses: ./actions/lexer-diff # zizmor: ignore[self-repository]
         with:
           base: ${{ github.event.pull_request.base.sha }}
-          specs: "examples/**/*.flexr.rb"
+          specs: "examples/**/*.flexr"
       - name: Exercise a changed token when the action itself changes
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           FLEXR_BASE: HEAD
-          FLEXR_SPECS: "*.flexr.rb"
+          FLEXR_SPECS: "*.flexr"
         run: |
           if git diff --quiet "$BASE" HEAD -- actions/lexer-diff .github/workflows/lexer-diff.yml; then exit 0; fi
           cd "$(mktemp -d)"
           git init --quiet
-          printf '%s\n' 'class WordLexer < Flexr::Lexer' '  rule("a", emit: :WORD)' 'end' > word.flexr.rb
-          git add word.flexr.rb
+          printf '%s\n' '%%' '"a"  emit :WORD' '%%' 'class WordLexer < Flexr::Lexer' 'end' > word.flexr
+          git add word.flexr
           git -c user.name=Example -c user.email=example@example.org commit --quiet -m 'Original token'
-          sed -i 's/:WORD/:LETTER/' word.flexr.rb
+          sed -i 's/:WORD/:LETTER/' word.flexr
           ruby "$GITHUB_WORKSPACE/actions/lexer-diff/compare.rb"

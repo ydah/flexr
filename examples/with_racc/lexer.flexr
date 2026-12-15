@@ -1,0 +1,13 @@
+%emits INTEGER PLUS MINUS
+%%
+[ \t\r\n]+        skip
+# With --racc-grammar, the parser consumes a leading minus as part of
+# a number only where it expects an operand.
+-?[0-9]+          emit :INTEGER
+"+"               emit :PLUS
+"-"               emit :MINUS
+%%
+module WithRacc
+  class RaccLexer < Flexr::Lexer
+  end
+end

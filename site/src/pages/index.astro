@@ -4,22 +4,22 @@ import '../styles/landing.css';
 
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
 const repo = 'https://github.com/ydah/flexr';
-const example = String.raw`require "flexr"
-
+const example = String.raw`# calculator.flexr
+%emits INTEGER PLUS
+%%
+[ \t\n]+  skip
+[0-9]+    emit :INTEGER, text.to_i
+"+"       emit :PLUS
+%%
 class Lexer < Flexr::Lexer
-  emits :INTEGER, :PLUS
-
-  rule(/ +/, skip: true)
-  rule(/[0-9]+/) { emit :INTEGER, text.to_i }
-  rule(/\+/) { emit :PLUS }
 end
 
-Lexer.new("12 + 3").tokens
+# Lexer.new("12 + 3").tokens
 # => [[:INTEGER, 12], [:PLUS, "+"], [:INTEGER, 3]]`;
 ---
 <SiteLayout
   title="A lexer generator for Ruby"
-  description="Define lexer rules in Ruby. Run the lexer directly or generate a Ruby scanner."
+  description="Write lexer rules with Ruby actions. Run the lexer directly or generate a Ruby scanner."
 >
   <main class="landing">
     <header class="landing-intro">

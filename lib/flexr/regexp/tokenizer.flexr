@@ -1,0 +1,22 @@
+# Exercise the regexp tokenizer through the same generator as the examples.
+%encoding BINARY
+%emits PROPERTY ESCAPE CHAR_CLASS QUANTIFIER ALTERNATION GROUP_OPEN GROUP_CLOSE ANCHOR DOT LITERAL
+%%
+[ \t\r\n]+        skip
+\\p\{[A-Za-z_][A-Za-z0-9_]*\}  emit :PROPERTY, text.byteslice(3...-1)
+\\.               emit :ESCAPE, text
+\[[^\]\n]*\]      emit :CHAR_CLASS, text
+[?*+]|\{[0-9]+(?:,[0-9]*)?\}  emit :QUANTIFIER, text
+"|"               emit :ALTERNATION, text
+"("               emit :GROUP_OPEN, text
+")"               emit :GROUP_CLOSE, text
+\^|\$             emit :ANCHOR, text
+"."               emit :DOT, text
+[^\\\[\]().|?*+{}^$ \t\r\n]  emit :LITERAL, text
+%%
+module Flexr
+  module Regexp
+    class SourceLexer < Flexr::Lexer
+    end
+  end
+end

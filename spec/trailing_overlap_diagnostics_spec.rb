@@ -194,15 +194,16 @@ RSpec.describe "trailing context overlap diagnostics" do
   %i[table direct auto firstmatch].each do |backend|
     it "preserves #{backend} reports in CLI JSON and both artifact modes" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        a/bc  emit :FIRST
+        ab/c  emit :SECOND
+        %%
         class TrailingOverlapLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/a/, followed_by: /bc/, emit: :FIRST)
-          rule(/ab/, followed_by: /c/, emit: :SECOND)
         end
       RUBY
       Dir.mktmpdir("flexr-trailing-overlap-") do |directory|
-        path = File.join(directory, "lexer.flexr.rb")
+        path = File.join(directory, "lexer.flexr")
         output = File.join(directory, "lexer.rb")
         File.binwrite(path, source)
         cli_info = nil
@@ -217,7 +218,7 @@ RSpec.describe "trailing context overlap diagnostics" do
             cli_info = records.first
             expect(cli_info.fetch("severity")).to eq("info")
             start, finish = cli_info.fetch("location")
-            expect(source.byteslice(start...finish)).to eq("rule(/ab/, followed_by: /c/, emit: :SECOND)")
+            expect(source.byteslice(start...finish)).to eq("ab/c  emit :SECOND")
           else
             expect(records).to be_empty
           end

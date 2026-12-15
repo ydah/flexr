@@ -4,9 +4,7 @@ module Flexr
   module Codegen
     class RubyRegexp
       ALL_BYTES = (1 << 256) - 1
-      CONTROL_FLOW = %i[break_node next_node redo_node retry_node return_node super_node forwarding_super_node yield_node].freeze
-      SUPPORTED_DECLARATIONS = %w[rule state all_states on_eof encoding].freeze
-      private_constant :ALL_BYTES, :CONTROL_FLOW, :SUPPORTED_DECLARATIONS
+      private_constant :ALL_BYTES
 
       def initialize(parsed)
         @parsed = parsed
@@ -33,13 +31,11 @@ module Flexr
       private
 
       def validate!
-        @parsed.dsl_edits.each do |first, last, _|
-          declaration = @parsed.source.byteslice(first...last)[/\A[a-z_]+/]
-          next if declaration.nil? || SUPPORTED_DECLARATIONS.include?(declaration)
-
-          unsupported!("does not support #{declaration}", [first, last])
+        @parsed.rule_file.directive_locations.each do |declaration, span|
+          unsupported!("does not support #{declaration}", span) unless declaration == :encoding
         end
-        return unless @parsed.uses_rule_sets || @parsed.uses_patterns || @parsed.uses_input_stack ||
+        unsupported!("does not support %shortest") if @parsed.config.dig(:options, :shortest_states)
+        return unless @parsed.uses_input_stack ||
                       @parsed.uses_delegation || @parsed.uses_dynamic_delimiters || @parsed.uses_reject
 
         unsupported!("requires plain StringScanner rules and array tokens")
@@ -70,7 +66,7 @@ module Flexr
         branches = @parsed.rules.to_h do |rule|
           unsupported!("does not support channels, priority, emits or token filters", rule.span) if rule.channel || rule.priority != 0 || rule.emits || rule.after_token || rule.not_after_token
           rows = rule.patterns.map do |pattern|
-            regexp = regexp_pattern(pattern)
+            regexp = regexp_pattern(pattern, rule.span)
             condition, action = scan_branch(rule, regexp)
             bytes = prefix_bytes(regexp) if @encoding == Encoding::BINARY
             [condition, action, bytes]
@@ -191,7 +187,7 @@ module Flexr
       end
 
       def with_context(regexp, rule)
-        context = regexp_pattern(rule.trailing)
+        context = regexp_pattern(rule.trailing, rule.span)
         validate_encoding!(context, rule)
         probe = "(?:)|#{context}".force_encoding(@encoding)
         unsupported!("trailing context cannot capture", rule.span) unless ::Regexp.new(probe, context.options).match("").size == 1
@@ -219,23 +215,20 @@ module Flexr
         "(@__flexr_regexp_#{slot} ||= ::Regexp.new(#{encoded}, #{regexp.options}))"
       end
 
-      def regexp_pattern(pattern)
+      def regexp_pattern(pattern, location)
         return pattern if pattern.is_a?(::Regexp)
+        unsupported!("requires a valid Ruby regexp", location) unless pattern.is_a?(String)
 
         ::Regexp.new(::Regexp.escape(pattern))
       end
 
       def action_body(action, location = nil)
-        block = ::Prism.parse(action).value.statements.body.first.block
-        body = block.body&.slice || "nil"
-        unsupported!("requires a single-line Ruby action; move multiline Ruby into a helper", location) if body.include?("\n") || block.breadth_first_search { |node| node.respond_to?(:opening_loc) && node.opening_loc&.slice&.start_with?("<<") }
-
-        invalid = block.parameters || block.breadth_first_search do |node|
-          CONTROL_FLOW.include?(node.type) || (node.respond_to?(:name) && node.name.to_s.match?(/\A@?__flexr_/))
-        end
-        unsupported!("requires a parameterless Ruby action without nonlocal control flow or reserved names", location) if invalid
-
-        return body if block.locals.empty?
+        body = action.delete_prefix("proc{ ").delete_suffix("\n}")
+        code = body.gsub(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#.*/, " ")
+        multiline = body.include?("\n") || code.match?(/<<[-~]?[a-zA-Z_]\w*/)
+        unsupported!("requires a single-line Ruby action; move multiline Ruby into a helper", location) if multiline
+        control_flow = code.match?(/\A\s*\||(?<![.:\w])(?:break|next|redo|retry|return|super|yield)\b|\b__flexr_\w*/)
+        unsupported!("requires a parameterless Ruby action without nonlocal control flow or reserved names", location) if control_flow
 
         "nil.tap do\n#{indent("#{body}\n", 2)}end"
       end

@@ -4,8 +4,8 @@ Remove `:experimental` from your specifications before upgrading from 2.x.
 After installing flexr 3.0, run its static migration check:
 
 ```sh
-flexr check lexer.flexr.rb --target 3.0
-flexr check lexer.flexr.rb --target 3.0 --format json
+flexr check lexer.flexr --target 3.0
+flexr check lexer.flexr --target 3.0 --format json
 ```
 
 The check reports the artifact requirements with `FLEXR-I006`. It reads the

@@ -8,25 +8,23 @@ same byte, like `REJECT` in flex.
 
 This lexer reads a number followed by a unit as one `SIZE` token, but only for
 units in a list that the application controls. Save it as
-`sizes.flexr.rb`:
+`sizes.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+      skip
+[0-9]+[a-z]+  UNITS.include?(text[/[a-z]+/]) ? emit(:SIZE) : reject!
+[0-9]+        emit :NUMBER
+[a-z]+        emit :NAME
+%%
 class Sizes < Flexr::Lexer
   UNITS = %w[px em rem].freeze
-
-  rule(/[ \t\n]+/, skip: true)
-  rule(/[0-9]+[a-z]+/) do
-    UNITS.include?(text[/[a-z]+/]) ? emit(:SIZE) : reject!
-  end
-  rule(/[0-9]+/, emit: :NUMBER)
-  rule(/[a-z]+/, emit: :NAME)
 end
 ```
 
 ```sh
-ruby -e 'require "./sizes.flexr"; p Sizes.new("12px 3em 5kg").tokens'
+flexr generate sizes.flexr -o sizes.rb
+ruby -e 'require "./sizes"; p Sizes.new("12px 3em 5kg").tokens'
 ```
 
 ```text
@@ -36,27 +34,15 @@ ruby -e 'require "./sizes.flexr"; p Sizes.new("12px 3em 5kg").tokens'
 For `5kg`, the first rule matches three bytes and rejects them. The remaining
 candidates rank as longest match does, so the same rule runs again on `5k`
 and rejects it, and then the `NUMBER` rule accepts `5`. Lexing continues after
-the accepted candidate, so `kg` becomes a `NAME`. Generated lexers behave the same way:
-
-```sh
-flexr generate sizes.flexr.rb -o sizes.rb
-ruby -e 'require "./sizes"; p Sizes.new("12px 3em 5kg").tokens'
-```
-
-```text
-[[:SIZE, "12px"], [:SIZE, "3em"], [:NUMBER, "5"], [:NAME, "kg"]]
-```
+the accepted candidate, so `kg` becomes a `NAME`.
 
 ## Reject before any effect
 
 Call `reject!` before the action emits a token or changes state. Flexr does
 not undo effects, so it stops the lexer instead:
 
-```ruby
-rule(/[0-9]+[a-z]+/) do
-  emit :SIZE
-  reject!
-end
+```text
+[0-9]+[a-z]+  emit :SIZE; reject!
 ```
 
 ```text

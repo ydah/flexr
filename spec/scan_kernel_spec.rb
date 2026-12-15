@@ -8,8 +8,8 @@ require_relative "support/reference_scanners"
 
 RSpec.describe "single scan kernel" do
   kernel_path = File.expand_path("../lib/flexr/runtime/scan_kernel.rb", __dir__)
-  examples = Dir[File.expand_path("../examples/*/lexer.flexr.rb", __dir__)] +
-             [File.expand_path("../lib/flexr/regexp/tokenizer.flexr.rb", __dir__)]
+  examples = Dir[File.expand_path("../examples/*/lexer.flexr", __dir__)] +
+             [File.expand_path("../lib/flexr/regexp/tokenizer.flexr", __dir__)]
   # A step guard sends runtime and generated lexers through the conditions scanner.
   guarded = { max_steps: 1 << 40 }.freeze
 
@@ -18,70 +18,80 @@ RSpec.describe "single scan kernel" do
                     "12px 3 @user a@b", "end ends\nend", "@@x 9px@"]
   feature_lexers = {
     "context" => [<<~'RUBY', context_inputs],
+      %%
+      ^#[a-z]+  emit :DIRECTIVE
+      [a-z]+/\s*=  emit :NAME
+      [a-z]+$  emit :TAIL
+      if|else  [priority: 1] emit :KEYWORD
+      \bend\b  emit :END
+      (?<=@)[a-z]+  emit :HANDLE
+      [a-z]+  emit :IDENT
+      a*b  emit :AB
+      [0-9]+(?=px)  emit :LENGTH
+      [0-9]+  emit :INT, Integer(text)
+      [=#@]  emit :PUNCT
+      \s+  skip
+      %%
       class KernelContextLexer < Flexr::Lexer
-        rule(/^#[a-z]+/, emit: :DIRECTIVE)
-        rule(/[a-z]+/, emit: :NAME, followed_by: /\s*=/)
-        rule(/[a-z]+$/, emit: :TAIL)
-        rule(/if|else/, emit: :KEYWORD, priority: 1)
-        rule(/\bend\b/, emit: :END)
-        rule(/(?<=@)[a-z]+/, emit: :HANDLE)
-        rule(/[a-z]+/, emit: :IDENT)
-        rule(/a*b/, emit: :AB)
-        rule(/[0-9]+(?=px)/, emit: :LENGTH)
-        rule(/[0-9]+/) { emit :INT, Integer(text) }
-        rule(/[=#@]/, emit: :PUNCT)
-        rule(/\s+/, skip: true)
       end
     RUBY
     "captures" => [<<~'RUBY', ["key:12 f(x) g (y)", "a:1b:22", "name(", "ab:", "x:9:9", "é:1"]],
+      %%
+      (?<key>[a-z]+):(?<value>[0-9]+)  emit :PAIR, [captures[:key], captures[:value]]
+      (?<name>[a-z]+)\((?<arg>[a-z]*)  emit :CALL, [captures[:name], captures[:arg]]
+      (?<word>[a-z]+)/[ ]*\(  emit :FUNC, captures[:word]
+      [a-z]+  emit :WORD
+      [0-9]+  emit :NUM
+      [:(),]  emit :PUNCT
+      \s+  skip
+      %%
       class KernelCaptureLexer < Flexr::Lexer
-        rule(/(?<key>[a-z]+):(?<value>[0-9]+)/) { emit :PAIR, [captures[:key], captures[:value]] }
-        rule(/(?<name>[a-z]+)\((?<arg>[a-z]*)/) { emit :CALL, [captures[:name], captures[:arg]] }
-        rule(/(?<word>[a-z]+)/, followed_by: / *\(/) { emit :FUNC, captures[:word] }
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/[0-9]+/, emit: :NUM)
-        rule(/[:(),]/, emit: :PUNCT)
-        rule(/\s+/, skip: true)
       end
     RUBY
     "shortest" => [<<~'RUBY', ['say "hi there!" ok', '"abc!"', '"" x', '"a!b"c', '"é!"']],
+      %x raw
+      %shortest raw
+      %%
+      \"  emit :OPEN; push(:raw)
+      <raw>[a-z]+/!  emit :BANG
+      <raw>[^"]+  emit :TEXT
+      <raw>\"  emit :CLOSE; pop
+      [a-z]+  emit :WORD
+      [!]     emit :PUNCT
+      \s+     skip
+      %%
       class KernelShortestLexer < Flexr::Lexer
-        rule(/"/) { emit :OPEN; push(:raw) }
-        state :raw, match: :shortest do
-          rule(/[a-z]+/, emit: :BANG, followed_by: /!/)
-          rule(/[^"]+/, emit: :TEXT)
-          rule(/"/) { emit :CLOSE; pop }
-        end
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/[!]/, emit: :PUNCT)
-        rule(/\s+/, skip: true)
       end
     RUBY
     "firstmatch" => [<<~'RUBY', ["if iffy 12; 3 x", "12", "ifif;", "a1 2;;"]],
+      %backend firstmatch
+      %%
+      if  emit :IF
+      [a-z]+  emit :IDENT
+      [0-9]+/;  emit :STATEMENT
+      [0-9]+  emit :NUM
+      [;]  emit :SEMI
+      \s+  skip
+      %%
       class KernelFirstmatchLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(/if/, emit: :IF)
-        rule(/[a-z]+/, emit: :IDENT)
-        rule(/[0-9]+/, emit: :STATEMENT, followed_by: /;/)
-        rule(/[0-9]+/, emit: :NUM)
-        rule(/[;]/, emit: :SEMI)
-        rule(/\s+/, skip: true)
       end
     RUBY
     "utf8" => [<<~'RUBY', ["héllo wörld", "あいう えお", "a😀b c", "ééé ", "ab cd"]]
+      %%
+      \p{L}+  emit :WORD
+      [^\p{L}\s]+  emit :OTHER
+      \s+  skip
+      %%
       class KernelUtf8Lexer < Flexr::Lexer
-        rule(/\p{L}+/, emit: :WORD)
-        rule(/[^\p{L}\s]+/, emit: :OTHER)
-        rule(/\s+/, skip: true)
       end
     RUBY
   }.freeze
 
   def load_lexer(source)
-    namespace = Module.new
+    source = Flexr::Source.ruby_source("test.flexr", source) if source.match?(/^%%$/)
     # The regexp tokenizer opens `module Flexr`; keep its references on the real library.
     source = source.sub(/^require "flexr"\n/, "").gsub(/(?<![:\w])Flexr::/, "::Flexr::")
-    namespace.module_eval(source, "(scan kernel spec)", 1)
+    namespace = Flexr::Source.load_ruby(source)
     lexer = nil
     queue = [namespace]
     until queue.empty? || lexer
@@ -124,7 +134,7 @@ RSpec.describe "single scan kernel" do
   end
 
   def skeleton_inputs(path, options = {})
-    parsed = Flexr::Source::PrismReader.new(File.read(path), path: path).read
+    parsed = Flexr::Source.read(path)
     compiled = Flexr::CLI.compile(parsed, overrides: options)
     report = Flexr::Skeleton.new(compiled, encoding: parsed.config.fetch(:encoding)).report
     inputs = report.fetch(:cases).select { |entry| entry.fetch(:state) == :initial }.map { |entry| entry.fetch(:input) }
@@ -139,7 +149,7 @@ RSpec.describe "single scan kernel" do
   end
 
   def generated_lexer(directory, source, **options)
-    spec = File.join(directory, "lexer-#{options.hash.abs}.flexr.rb")
+    spec = File.join(directory, "lexer-#{options.hash.abs}.flexr")
     File.write(spec, source)
     load_lexer(Flexr::Generator.new(spec, options: options).generate)
   end
@@ -195,7 +205,7 @@ RSpec.describe "single scan kernel" do
   end
 
   it "emits the generated scan loops and selection from the same kernel source" do
-    path = examples.find { |example| example.end_with?("/json/lexer.flexr.rb") }
+    path = examples.find { |example| example.end_with?("/json/lexer.flexr") }
     kernel = Flexr::Runtime::ScanKernel
     {
       { backend: :table } => %i[rows dfa],
@@ -238,11 +248,11 @@ RSpec.describe "single scan kernel" do
 
     %i[table direct].each do |backend|
       it "matches the reference scanners for #{name} skeleton inputs with the #{backend} backend" do
-        source = File.read(path).gsub(/^ *backend :\w+\n/, "")
-        source = source.sub(/^( *)class \S+ < Flexr::Lexer\n/) { "#{Regexp.last_match(0)}#{Regexp.last_match(1)}  backend #{backend.inspect}\n" }
+        source = File.read(path).gsub(/^%backend \w+\n/, "")
+        source = "%backend #{backend}\n#{source}"
         runtime = load_lexer(source)
         Dir.mktmpdir("flexr-scan-kernel-") do |directory|
-          spec = File.join(directory, "lexer.flexr.rb")
+          spec = File.join(directory, "lexer.flexr")
           File.write(spec, source)
           generated = load_lexer(Flexr::Generator.new(spec).generate)
           inputs = skeleton_inputs(spec) + [File.read(spec)]
@@ -287,7 +297,7 @@ RSpec.describe "single scan kernel" do
       runtime = load_lexer(source)
       cases = inputs.map { |input| [input, reference(runtime, input.dup)] }
       Dir.mktmpdir("flexr-scan-kernel-") do |directory|
-        spec = File.join(directory, "lexer.flexr.rb")
+        spec = File.join(directory, "lexer.flexr")
         File.write(spec, source)
         (name == "firstmatch" ? %i[firstmatch] : %i[table direct]).each do |backend|
           output = File.join(directory, "lexer.#{backend}.rb")
@@ -337,13 +347,15 @@ RSpec.describe "single scan kernel" do
 
   it "embeds the kernel's scanner source for each standalone owner" do
     source = <<~RUBY
+      %%
+      a  emit :A
+      a*b  emit :AB
+      %%
       class StandaloneKernelLexer < Flexr::Lexer
-        rule(/a/, emit: :A)
-        rule(/a*b/, emit: :AB)
       end
     RUBY
     Dir.mktmpdir("flexr-scan-kernel-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       File.write(spec, source)
       { table: :rows, direct: :direct }.each do |backend, layout|
         output = File.join(directory, "lexer.#{backend}.rb")
@@ -364,10 +376,12 @@ RSpec.describe "single scan kernel" do
 
   it "backs up through memoized suffixes identically in runtime and generated kernels" do
     source = <<~RUBY
+      %%
+      a  emit :A
+      a*b  emit :AB
+      \\s+  skip
+      %%
       class BackupKernelLexer < Flexr::Lexer
-        rule(/a/, emit: :A)
-        rule(/a*b/, emit: :AB)
-        rule(/\\s+/, skip: true)
       end
     RUBY
     runtime = load_lexer(source)
@@ -475,7 +489,7 @@ RSpec.describe "single scan kernel" do
     end
 
     it "keeps the general scanners for generated lexers and interpreter subclasses" do
-      path = examples.find { |example| example.end_with?("/json/lexer.flexr.rb") }
+      path = examples.find { |example| example.end_with?("/json/lexer.flexr") }
       generated = load_lexer(Flexr::Generator.new(path).generate)
       scanner = generated.new("[1]")
       scanner.next_token(expect: %i[LBRACKET])
@@ -488,6 +502,17 @@ RSpec.describe "single scan kernel" do
 
   describe "runtime action methods" do
     def action(index) = :"__flexr_action_#{index}"
+
+    it "binds runtime actions without evaluating a dispatcher string" do
+      lexer = Class.new(Flexr::Lexer) do
+        rule("a") { emit :A, text }
+        rule("b") { |value| emit :B, value }
+      end
+      trace = TracePoint.new(:c_call) do |event|
+        raise "dispatcher evaluated Ruby" if event.method_id == :module_eval && event.path.end_with?("/action_methods.rb")
+      end
+      expect(trace.enable { lexer.new("ab").tokens }).to eq([[:A, "a"], [:B, nil]])
+    end
 
     it "calls parameterless Proc actions as methods with their closures" do
       counter = 0

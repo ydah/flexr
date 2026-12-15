@@ -5,15 +5,15 @@ require "fileutils"
 require "json"
 require "open3"
 require "rbconfig"
-require "tempfile"
 require "tmpdir"
 
-require_relative "../lib/flexr"
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "flexr"
 require_relative "baselines/json_handwritten"
 
 module Flexr
   module Benchmarking
-    DEFAULT_SPEC = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
+    DEFAULT_SPEC = File.expand_path("../examples/json/lexer.flexr", __dir__)
     INPUT_MODES = %w[frozen mutable].freeze
     APIS = %w[tokens next_token].freeze
     DEFAULT_INPUTS = {
@@ -204,11 +204,13 @@ module Flexr
           File.binwrite(standalone, Flexr::Generator.new(source_path, options: { standalone: true }).generate)
           File.binwrite(bytes, input)
           program = <<~RUBY
-            require ARGV.fetch(0)
+            # Marshal needs the standalone token classes to have their original names.
+            load ARGV.fetch(0)
             bytes = File.binread(ARGV.fetch(1)).force_encoding(ARGV.fetch(3))
             bytes.freeze if ARGV.fetch(4) == "frozen"
             digest = Digest::SHA256.new
-            klass = Object.const_get(ARGV.fetch(2))
+            name = ARGV.fetch(2).delete_prefix("::")
+            klass = Flexr::Lexer.subclasses.find { |lexer| lexer.name == name } or abort "missing lexer: \#{name}"
             klass.new(bytes).tokens.each { |token| digest << Marshal.dump(token) }
             lexer = klass.new(bytes)
             digest << Marshal.dump(lexer.last_location.to_h) while lexer.next_token
@@ -223,7 +225,7 @@ module Flexr
           end
           mode = input.frozen? ? "frozen" : "mutable"
           stdout, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems", engine,
-                                                "-rdigest", "-e", program, standalone, bytes, @standalone_class_name || generated_class.name,
+                                                "-rdigest", "-e", program, standalone, bytes, @standalone_class_name,
                                                 input.encoding.name, mode)
           raise "standalone token parity failed for #{source_path}: #{stderr}" unless status.success? && stdout.strip == expected
         end
@@ -262,46 +264,17 @@ module Flexr
       end
 
       def load_runtime(source_path)
-        return load_rule_file(Source.ruby_source(source_path), source_path) if Source.rule_file?(source_path)
-
-        before = lexer_classes
-        load source_path
-        @runtime_class = lexer_classes.difference(before).last
-        @runtime_class || raise(ArgumentError, "no lexer class found in #{source_path}")
+        parsed = Source.read(source_path)
+        @standalone_class_name = parsed.class_name
+        load_rule_file(parsed.source, source_path)
       end
 
       def load_generated(source_path)
-        generated = Flexr::Generator.new(source_path).generate
-        return load_rule_file(generated, source_path) if Source.rule_file?(source_path)
-
-        remove_constant(@runtime_class.name) if @runtime_class
-        before = lexer_classes
-        Tempfile.create(["flexr-benchmark-", ".rb"]) do |file|
-          file.write(generated)
-          file.flush
-          load file.path
-        end
-        (lexer_classes - before).last || raise(ArgumentError, "generated lexer class not found")
+        load_rule_file(Flexr::Generator.new(source_path).generate, source_path)
       end
 
       def load_rule_file(source, path)
-        before = lexer_classes
-        namespace = Module.new
-        namespace.module_eval(source, path, 1)
-        klass = (lexer_classes - before).last || raise(ArgumentError, "no lexer class found in #{path}")
-        @standalone_class_name = klass.name.delete_prefix("#{namespace}::")
-        klass
-      end
-
-      def lexer_classes
-        ObjectSpace.each_object(Class).select { |klass| klass.respond_to?(:__flexr_spec) }
-      end
-
-      def remove_constant(name)
-        parts = name.split("::")
-        parent = Object
-        parts[0...-1].each { |part| parent = parent.const_get(part) }
-        parent.send(:remove_const, parts.last) if parent.const_defined?(parts.last, false)
+        Source.load_lexer(source, @standalone_class_name, path: path)
       end
 
       def relative_path(path)

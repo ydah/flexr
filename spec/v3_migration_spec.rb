@@ -12,8 +12,8 @@ RSpec.describe "v3 migration checks" do
 
   it "reports the regeneration notice without executing the specification" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "migration.flexr.rb")
-      File.write(path, "raise 'must not execute'\nclass MigrationLexer < Flexr::Lexer\n  rule(/a/, skip: true)\nend\n")
+      path = File.join(directory, "migration.flexr")
+      File.write(path, "%%\na  skip\n%%\nraise 'must not execute'\nclass MigrationLexer < Flexr::Lexer\nend\n")
 
       status, output, errors = check(path, "--target", "3.0", "--format", "json", "--warn", "none")
 
@@ -27,8 +27,8 @@ RSpec.describe "v3 migration checks" do
 
   it "rejects option :experimental with migration guidance in checks and runtime declarations" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "migration.flexr.rb")
-      File.write(path, "class MigrationLexer < Flexr::Lexer\n  option :unicode, :experimental\n  rule(/a/, skip: true)\nend\n")
+      path = File.join(directory, "migration.flexr")
+      File.write(path, "%option unicode experimental\n%%\na  skip\n%%\nclass MigrationLexer < Flexr::Lexer\nend\n")
 
       status, _, errors = check(path, "--target", "3.0")
 
@@ -40,7 +40,7 @@ RSpec.describe "v3 migration checks" do
   end
 
   it "rejects the retired 2.0 migration target" do
-    path = File.expand_path("../examples/json/lexer.flexr.rb", __dir__)
+    path = File.expand_path("../examples/json/lexer.flexr", __dir__)
     status, _, errors = check(path, "--target", "2.0")
     expect(status).to eq(2)
     expect(errors).to include('unsupported target: "2.0"')

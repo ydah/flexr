@@ -1,8 +1,8 @@
 # Language server
 
 `flexr lsp` serves semantic highlighting and lexical diagnostics for documents
-in one lexer language. The [Ruby LSP addon](ruby-lsp.md) assists with editing
-the Ruby lexer specifications themselves.
+in one lexer language. The [Ruby LSP add-on](ruby-lsp.md) assists with editing
+runtime lexer classes in Ruby.
 
 ## Start the server
 
@@ -10,13 +10,19 @@ Configure the editor's language client to launch one of these commands over
 standard input and output.
 
 ```sh
-flexr lsp --spec examples/toml/lexer.flexr.rb --token-map tokens.json
+flexr lsp --spec examples/json/lexer.flexr --token-map tokens.json
 flexr lsp --generated lexer.rb --token-map tokens.json
 ```
 
-The file must define one UTF-8 `Flexr::Lexer` class. For `--generated`, use a
-non-standalone Ruby artifact. The server executes the selected Ruby file and
-its rule actions. Use a file you trust.
+For `--spec`, pass a `.flexr`, `.l`, or `.lex` rule file. For `--generated`,
+use a non-standalone Ruby artifact. The file must define one UTF-8
+`Flexr::Lexer` class. The server executes the selected lexer's Ruby code
+and rule actions. Use a file you trust.
+
+With `--spec`, Flexr loads a temporary Ruby file as in
+[input tracing](cli.md#input-trace). If the code uses `require_relative`,
+`__dir__`, or `__FILE__`, Flexr needs write access to the specification
+directory. With `--generated`, the server loads the supplied Ruby file directly.
 
 `tokens.json` maps emitted token names to standard LSP token types. The
 optional `channels` object maps trivia channels and takes precedence over
@@ -25,17 +31,18 @@ a token name for a mapped channel.
 ```json
 {
   "tokens": {
-    "NAME": "variable",
-    "EQUAL": "operator",
+    "COLON": "operator",
     "STRING": "string",
     "NUMBER": "number",
-    "BOOLEAN": "keyword"
+    "TRUE": "keyword",
+    "FALSE": "keyword",
+    "NULL": "keyword"
   }
 }
 ```
 
 Select the same language in your editor client. For example, in a VS Code
-extension using `vscode-languageclient`, select TOML documents and pass the
+extension using `vscode-languageclient`, select JSON documents and pass the
 first command's arguments to a `TransportKind.stdio` language client.
 
 ## Protocol

@@ -12,9 +12,9 @@ RSpec.describe Flexr::DiagnosticSet do
   let(:set) { described_class.new << diagnostic }
 
   it "renders source coordinates and a caret range before help and notes" do
-    expect(set.render(color: :never, source: source, path: "lexer.flexr.rb")).to eq(<<~TEXT.chomp)
+    expect(set.render(color: :never, source: source, path: "lexer.flexr")).to eq(<<~TEXT.chomp)
       warning[FLEXR-W001]: rule is unreachable
-        --> lexer.flexr.rb:2:3
+        --> lexer.flexr:2:3
         |
       2 |   rule(/if/) { emit :IF }
         |   ^^^^^^^^^^^^^^^^^^^^^^^
@@ -32,7 +32,7 @@ RSpec.describe Flexr::DiagnosticSet do
   end
 
   it "keeps JSON locations as byte ranges without embedding source context" do
-    expect(JSON.parse(set.render(format: :json, source: source, path: "lexer.flexr.rb")))
+    expect(JSON.parse(set.render(format: :json, source: source, path: "lexer.flexr")))
       .to eq([JSON.parse(JSON.generate(diagnostic.to_h))])
   end
 
@@ -41,8 +41,8 @@ RSpec.describe Flexr::DiagnosticSet do
     offset = text.b.index("rule")
     diagnostic.location = [offset, text.bytesize - 1]
 
-    expect(set.render(color: :never, source: text, path: "utf8.flexr.rb")).to include(
-      "  --> utf8.flexr.rb:2:9\n",
+    expect(set.render(color: :never, source: text, path: "utf8.flexr")).to include(
+      "  --> utf8.flexr:2:9\n",
       "2 | \té = 1; rule(/é/)\n",
       "  | \t       ^^^^^^^^^"
     )
@@ -52,10 +52,10 @@ RSpec.describe Flexr::DiagnosticSet do
     text = "#{"\r\n" * 9}  rule(/if/) do\r\n    emit :IF\r\n  end\r\n"
     diagnostic.location = [text.index("rule"), text.bytesize]
 
-    rendered = set.render(color: :never, source: text, path: "multiline.flexr.rb")
+    rendered = set.render(color: :never, source: text, path: "multiline.flexr")
 
     expect(rendered).to include(<<~TEXT.chomp)
-        --> multiline.flexr.rb:10:3
+        --> multiline.flexr:10:3
          |
       10 |   rule(/if/) do
          |   ^^^^^^^^^^^^^
@@ -73,7 +73,7 @@ RSpec.describe Flexr::DiagnosticSet do
     [nil, [], [-1, 2], [3, 2], [source.bytesize + 1, source.bytesize + 2], %w[1 2]].each do |range|
       diagnostic.location = range
 
-      expect(set.render(color: :never, source: source, path: "lexer.flexr.rb"))
+      expect(set.render(color: :never, source: source, path: "lexer.flexr"))
         .to eq(set.render(color: :never))
     end
   end
@@ -89,16 +89,18 @@ end
 RSpec.describe "CLI diagnostic source context" do
   let(:source) do
     <<~RUBY
+      %%
+      [a-z]+  skip
+      if  skip
+      %%
       class DiagnosticSourceFixture < Flexr::Lexer
-        rule(/[a-z]+/, skip: true)
-        rule(/if/, skip: true)
       end
     RUBY
   end
 
   around do |example|
     Dir.mktmpdir("flexr-diagnostic-source") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       File.binwrite(@path, source)
       example.run
     end
@@ -118,10 +120,10 @@ RSpec.describe "CLI diagnostic source context" do
     expect(errors).to be_empty
     expect(output).to eq(<<~TEXT)
       warning[FLEXR-W001]: rule /if/ is unreachable (shadowed by rule /[a-z]+/)
-        --> #{@path}:3:3
+        --> #{@path}:3:1
         |
-      3 |   rule(/if/, skip: true)
-        |   ^^^^^^^^^^^^^^^^^^^^^^
+      3 | if  skip
+        | ^^^^^^^^
         help: remove it, reorder the rules, or make its language distinct
         note: example: "if" selects rule /[a-z]+/ (same length, earlier rule wins)
     TEXT
@@ -129,7 +131,7 @@ RSpec.describe "CLI diagnostic source context" do
 
   %i[table firstmatch].each do |backend|
     it "preserves the #{backend} example in JSON and generated diagnostics" do
-      File.binwrite(@path, source.sub("  rule", "  backend :firstmatch\n  rule")) if backend == :firstmatch
+      File.binwrite(@path, "%backend firstmatch\n#{source}") if backend == :firstmatch
       status, output, errors = run_cli("check", @path, "--format", "json")
       expect(status).to eq(0)
       expect(errors).to be_empty
@@ -141,22 +143,20 @@ RSpec.describe "CLI diagnostic source context" do
       generator = Flexr::Generator.new(@path, output: generated_path)
       generator.generate
       expect(generator.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
-      load generated_path
-      expect(DiagnosticSourceFixture.__flexr_compiled.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
-    ensure
-      Object.send(:remove_const, :DiagnosticSourceFixture) if Object.const_defined?(:DiagnosticSourceFixture, false)
+      klass = load_fixture(generated_path)::DiagnosticSourceFixture
+      expect(klass.__flexr_compiled.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
     end
   end
 
-  it "uses normalized source offsets for generation failures on CRLF files" do
+  it "uses original source offsets for generation failures on CRLF files" do
     File.binwrite(@path, source.gsub("\n", "\r\n"))
 
     status, output, errors = run_cli(@path, "--warn-as-error", "--color", "never")
 
     expect(status).to eq(1)
     expect(output).to be_empty
-    expect(errors).to include("  --> #{@path}:3:3\n", "3 |   rule(/if/, skip: true)\n",
-                              "  |   ^^^^^^^^^^^^^^^^^^^^^^\n")
+    expect(errors).to include("  --> #{@path}:3:1\n", "3 | if  skip\n",
+                              "  | ^^^^^^^^\n")
   end
 
   it "keeps original CRLF byte ranges in check JSON and uses them for human output" do
@@ -168,25 +168,13 @@ RSpec.describe "CLI diagnostic source context" do
     expect(status).to eq(0)
     expect(errors).to be_empty
     expect(JSON.parse(output).first.fetch("location"))
-      .to eq([text.index("rule(/if/"), text.index("\r\nend")])
+      .to eq([text.index("if  skip"), text.index("if  skip") + "if  skip".bytesize])
     expect(run_cli("check", @path, "--color", "never")[1])
-      .to include("  --> #{@path}:3:3\n", "3 |   rule(/if/, skip: true)\n")
+      .to include("  --> #{@path}:3:1\n", "3 | if  skip\n")
   end
 
-  it "shows the same source context when checking with eval" do
-    File.binwrite(@path, source.gsub("\n", "\r\n"))
-
-    status, output, errors = run_cli("check", @path, "--eval", "--color", "never")
-
-    expect(status).to eq(0)
-    expect(errors).to be_empty
-    expect(output).to include("  --> #{@path}:3:3\n", "3 |   rule(/if/, skip: true)\n")
-  ensure
-    Object.send(:remove_const, :DiagnosticSourceFixture) if Object.const_defined?(:DiagnosticSourceFixture)
-  end
-
-  it "shows a source location for Prism syntax errors" do
-    File.binwrite(@path, "class Lexer < Flexr::Lexer\n  rule(/a/) { emit :A }\n")
+  it "shows a source location for rule-file syntax errors" do
+    File.binwrite(@path, "%%\na\n%%\nclass Lexer < Flexr::Lexer\nend\n")
 
     status, output, errors = run_cli("check", @path, "--color", "never")
 
@@ -196,13 +184,13 @@ RSpec.describe "CLI diagnostic source context" do
   end
 
   it "uses original source offsets for commands that do not evaluate the spec" do
-    File.binwrite(@path, "class Lexer < Flexr::Lexer\r\n  )\r\nend\r\n")
+    File.binwrite(@path, "%%\r\n)\r\n%%\r\nclass Lexer < Flexr::Lexer\r\nend\r\n")
 
-    status, output, errors = run_cli("stats", @path, "--eval", "--color", "never")
+    status, output, errors = run_cli("stats", @path, "--color", "never")
 
     expect(status).to eq(1)
     expect(output).to be_empty
-    expect(errors).to include("  --> #{@path}:2:3\n", "2 |   )\n", "  |   ^")
+    expect(errors).to include("  --> #{@path}:2:1\n", "2 | )\n", "  | ^")
   end
 
   it "preserves the diagnostic if its source file is no longer readable" do

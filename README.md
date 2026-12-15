@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>A lexer generator for Ruby</strong><br>
-  Write lexer rules once and run them directly or generate a Ruby scanner.
+  Generate a Ruby scanner from a rule file or define a lexer directly in Ruby.
 </p>
 
 <p align="center">
@@ -32,44 +32,53 @@ Install flexr on Ruby 3.4 or newer.
 gem install flexr
 ```
 
-Save the rules as `lexer.flexr.rb`.
+Save these rules as `lexer.flexr`. The two `%%` lines separate declarations,
+rules, and the Ruby class that will contain the scanner.
 
-```ruby
-require "flexr"
-
+```text
+%emits INTEGER PLUS
+%%
+[ \t\r\n]+  skip
+[0-9]+      emit :INTEGER, text.to_i
+"+"         emit :PLUS
+%%
 class Lexer < Flexr::Lexer
-  emits :INTEGER, :PLUS
-
-  rule(/[ \t\r\n]+/, skip: true)
-  rule(/[0-9]+/) { emit :INTEGER, text.to_i }
-  rule(/\+/) { emit :PLUS }
 end
 ```
 
-Run the lexer on a short input.
+## Generate a scanner
 
 ```sh
-ruby -r ./lexer.flexr.rb -e 'p Lexer.new("12 + 3").tokens'
+flexr lexer.flexr -o lexer.rb
+ruby -r ./lexer.rb -e 'p Lexer.new("12 + 3").tokens'
 ```
 
 ```ruby
 [[:INTEGER, 12], [:PLUS, "+"], [:INTEGER, 3]]
 ```
 
-## Generate a scanner
-
-Generate a Ruby file from the same rules.
-
-```sh
-flexr lexer.flexr.rb -o lexer.rb
-```
-
 Load `lexer.rb` in your application with the flexr gem installed. Use
 [`--standalone`](docs/how-to/deploy-a-standalone-lexer.md) to embed the runtime
 when you need to distribute a single file that runs without the gem.
 
-Generation reads the specification statically by default. The `--eval` option
-executes the Ruby source at build time. Use it only with trusted specifications.
+The generator accepts [rule files](docs/reference/cli.md#lex-style-rule-files)
+ending in `.flexr`, `.l`, or `.lex`. It copies Ruby actions and helpers into
+the scanner without executing them during generation. Only load scanners
+built from trusted rules.
+
+## Define a lexer in Ruby
+
+Applications that build rules in Ruby can use the [runtime DSL](docs/reference/dsl.md) directly.
+
+```ruby
+require "flexr"
+
+class Words < Flexr::Lexer
+  rule(/[a-z]+/, emit: :WORD)
+end
+
+p Words.new("hello").tokens
+```
 
 ## Matching rules
 

@@ -5,6 +5,7 @@ lexer class is first used. It is the simplest mode for development and tests.
 
 ```ruby
 require "flexr"
+require "stringio"
 
 class Lexer < Flexr::Lexer
   rule(/[ \t\n]+/, skip: true)
