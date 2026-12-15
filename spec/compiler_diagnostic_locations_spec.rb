@@ -61,27 +61,26 @@ RSpec.describe "compiler diagnostic locations" do
 
   it "preserves regexp rewrite examples in check JSON and generator errors" do
     {
-      '/x.*?(?:end|n)/' => 'rule(/x(?:(?!end|n).)*(?:end|n)/)',
-      '/"[^"\n]*+"/' => 'rule(/"[^"\n]*"/)',
-      '/\q/' => 'rule(/q/)',
-      '/"(?>[^"\n]*)"/' => 'rule(/"[^"\n]*"/)',
-      '/(a|b)+\1/' => 'rule(/(?:aa|bb)/)',
-      '/(a|b)+\k<1>/' => 'rule(/(?:aa|bb)/)',
-      '/(?<word>a|b)+\k<word>/' => 'rule(/(?:aa|bb)/)',
-      '/(a)?(?(1)b|c)/' => 'rule(/(?:ab|c)/)',
-      '/\Ga/' => 'rule(/a/)',
-      '/[\A]/' => 'rule(/[A]/)',
-      '/[\B]/' => 'rule(/[B]/)',
-      '/[\G]/' => 'rule(/[G]/)',
-      '/[\z]/' => 'rule(/[z]/)',
-      '/[\Z]/' => 'rule(/[Z]/)',
-      '/a\Kb/' => 'rule(/a/, followed_by: /b/) { begin_state :suffix }',
-      '/(a|b)\g<1>/' => 'rule(/[ab]{2}/)',
-      '/[\K]/' => 'rule(/[K]/)',
-      '/[\g]/' => 'rule(/[g]/)',
-      '/[\X]/' => 'rule(/[X]/)'
-    }.each do |pattern, example|
-      regexp = pattern[1...-1].gsub('"') { '\\"' }
+      'x.*?(?:end|n)' => 'rule(/x(?:(?!end|n).)*(?:end|n)/)',
+      '\"[^\"\n]*+\"' => 'rule(/"[^"\n]*"/)',
+      '\q' => 'rule(/q/)',
+      '\"(?>[^\"\n]*)\"' => 'rule(/"[^"\n]*"/)',
+      '(a|b)+\1' => 'rule(/(?:aa|bb)/)',
+      '(a|b)+\k<1>' => 'rule(/(?:aa|bb)/)',
+      '(?<word>a|b)+\k<word>' => 'rule(/(?:aa|bb)/)',
+      '(a)?(?(1)b|c)' => 'rule(/(?:ab|c)/)',
+      '\Ga' => 'rule(/a/)',
+      '[\A]' => 'rule(/[A]/)',
+      '[\B]' => 'rule(/[B]/)',
+      '[\G]' => 'rule(/[G]/)',
+      '[\z]' => 'rule(/[z]/)',
+      '[\Z]' => 'rule(/[Z]/)',
+      'a\Kb' => 'rule(/a/, followed_by: /b/) { begin_state :suffix }',
+      '(a|b)\g<1>' => 'rule(/[ab]{2}/)',
+      '[\K]' => 'rule(/[K]/)',
+      '[\g]' => 'rule(/[g]/)',
+      '[\X]' => 'rule(/[X]/)'
+    }.each do |regexp, example|
       write_spec("#{regexp}  emit :A")
 
       status, diagnostics = check

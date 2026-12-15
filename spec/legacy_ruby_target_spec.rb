@@ -191,6 +191,13 @@ RSpec.describe "legacy Ruby targets" do
     end
   end
 
+  it "keeps alignment and comments when lowering one-line methods" do
+    require "flexr/source/legacy_ruby"
+    input = "def id(x)  = \t x\n  def value = 42\ndef other; 1; end # unchanged\n"
+    expected = "def id(x)  ; \t x; end\n  def value ; 42; end\ndef other; 1; end # unchanged\n"
+    expect(Flexr::Source::LegacyRuby.new("2.5").lower(input)).to eq(expected)
+  end
+
   it "removes indentation with a deleted method while preserving surrounding code and heredoc whitespace" do
     require "flexr/source/legacy_ruby"
     literal = "  VALUE = <<TEXT\n \t \n    def incremental\nTEXT\n"

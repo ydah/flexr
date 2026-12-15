@@ -3,7 +3,7 @@
 module Flexr
   class Importer
     class OedipusLex
-      REGEXP = %r{\A(/(?:\\.|[^/\\])*/)([a-zA-Z]*)(?:\s+(.*))?\z}
+      REGEXP = %r{\A(/(?:\\.|[^/\\])*/)([a-zA-Z]*)(?:\s+(\S.*))?\z}
       SECTION = /\A(macros?|rules?|options?|inner|start)\s*(?:#.*)?\z/
 
       # Only literal values may be copied into an emitted pair. Double quotes

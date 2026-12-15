@@ -68,6 +68,22 @@ RSpec.describe "oedipus_lex import" do
     end
   end
 
+  it "separates regexp flags from aligned actions and macro comments" do
+    input = <<~REX
+      class Aligned
+      macro
+        WORD /abc/i \t # keyword
+      rule
+        /\#{WORD}/o \t  { [:WORD, text] }
+        / +/
+      end
+    REX
+    status, source, errors = import_source(input)
+    expect(status).to eq(0), errors
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("aligned.flexr", source))
+    expect(scope::Aligned.new("ABC abc").tokens).to eq([[:WORD, "ABC"], [:WORD, "abc"]])
+  end
+
   it "keeps quoted patterns and literal pairs intact in a rule file" do
     input = <<~REX
       class OriginalLexer

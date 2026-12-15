@@ -123,7 +123,7 @@ module Flexr
         }.freeze
         BLOCK_SUFFIXES = { "filter_map" => ".select(&:itself)", "to_h" => ".to_h" }.freeze
         REMOVED = /\Gdef (?:self\.)?(?:incremental|parallel_tokens|shareable!)(?!\w)/
-        ENDLESS = /\Gdef [^\s(]+(?:\([^\n)]*\))?[ \t]+(=)[ \t]+.*$/
+        ENDLESS = /\Gdef [^\s(]+(?:\([^\n)]*\))?[ \t]+(=)[ \t].*$/
 
         def initialize(source, version)
           @source = source.b
