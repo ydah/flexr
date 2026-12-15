@@ -171,8 +171,8 @@ RSpec.describe "lexer checkpoints and seeking" do
   it "adds positioning to an existing installed ABI 2 artifact" do
     fixture = File.expand_path("fixtures/generated.rb", __dir__)
     scope = Module.new
-    scope.module_eval(File.read(fixture), fixture)
-    lexer = scope.const_get(:GeneratedFixture).const_get(:Lexer).new("12 34")
+    load fixture, scope
+    lexer = scope::GeneratedFixture::Lexer.new("12 34")
     bookmark = lexer.checkpoint
 
     expect(lexer.seek(3).next_token).to eq([:INT, 34])
@@ -193,12 +193,7 @@ RSpec.describe "lexer checkpoints and seeking" do
     RUBY
     consumer = <<~'RUBY'
       require "json"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       lexer = ReplayingLexer.new("é\n!b")
       checkpoint = lexer.checkpoint
       lexer.seek(3)
@@ -214,7 +209,7 @@ RSpec.describe "lexer checkpoints and seeking" do
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         output, errors, status = Open3.capture3(*command, "-e", consumer, file)

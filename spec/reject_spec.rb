@@ -233,12 +233,7 @@ RSpec.describe "reject!" do
     runner = <<~'RUBY'
       require "json"
       require "stringio"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       input = "aaa ab abz aaaa\nbaz"
       plain = RejectingLexer.new(input, error_mode: :token).tokens.map { |token| [token.type, token.value, token.location.byte_begin] }
       streamed = RejectingLexer.new(StringIO.new(input), error_mode: :token, retain_input: false, chunk_size: 1).tokens
@@ -255,7 +250,7 @@ RSpec.describe "reject!" do
       Flexr::Generator.new(path, output: direct, options: { backend: :direct }).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, direct, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, direct, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)
@@ -603,12 +598,7 @@ RSpec.describe "reject!" do
       SPEC
       runner = <<~RUBY
         require "json"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         RejectParserLexer.compile!
         contexts = { terminal_sets: [%i[SLASH IDENT]], rule_masks: [[1, 0, 1, 1]], states: [0] }
         Flexr::Runtime::ParserContexts.install(RejectParserLexer, contexts)
@@ -620,7 +610,7 @@ RSpec.describe "reject!" do
         generated = File.join(directory, "parser.generated.rb")
         File.binwrite(path, source)
         Flexr::Generator.new(path, output: generated, options: { backend: :direct }).generate
-        outcomes = [path, generated].map do |file|
+        outcomes = [runtime_file(path), generated].map do |file|
           stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", runner, file)
           expect(status).to be_success, stderr
           JSON.parse(stdout)
@@ -752,12 +742,7 @@ RSpec.describe "reject!" do
     SPEC
     runner = <<~RUBY
       require "json"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       lexer = RejectApiLexer
       result = { tokens: lexer.new("aa<ab>a").tokens }
       begin
@@ -786,7 +771,7 @@ RSpec.describe "reject!" do
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [path, generated, standalone].map do |file|
+      outcomes = [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)

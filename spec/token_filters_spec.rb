@@ -296,9 +296,8 @@ RSpec.describe "previous-token rule filters" do
       "a"  [after_token: :X] emit :AFTER_X
       "a"  emit :OTHER
     SPEC
-    namespace = Module.new
-    namespace.module_eval(source)
-    expect(kinds(namespace.const_get(:StaticFilters), "axa")).to eq(%i[OTHER X AFTER_X])
+    namespace = Flexr::Source.load_ruby(source)
+    expect(kinds(namespace::StaticFilters, "axa")).to eq(%i[OTHER X AFTER_X])
   end
 
   it "rejects after_token: and not_after_token: on the same rule" do
@@ -335,9 +334,8 @@ RSpec.describe "previous-token rule filters" do
       rule("!", emit: :START)
     end
     expect(kinds(only_later, "!a!")).to eq(%i[START IDENT BANG])
-    namespace = Module.new
-    namespace.module_eval(generate_static("%%\n\"/\"  [after_token: [nil, :IDENT]] emit :DIV\n"))
-    expect(namespace.const_get(:StaticFilters).__flexr_rules.first.after_token).to eq([nil, :IDENT])
+    namespace = Flexr::Source.load_ruby(generate_static("%%\n\"/\"  [after_token: [nil, :IDENT]] emit :DIV\n"))
+    expect(namespace::StaticFilters.__flexr_rules.first.after_token).to eq([nil, :IDENT])
   end
 
   it "uses the token type after keyword reclassification" do

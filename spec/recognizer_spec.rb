@@ -147,12 +147,7 @@ RSpec.describe "action-free recognizers" do
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       script = <<~RUBY
         require "json"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         recognizer = RecognizerFixture.recognizer
         abort "recognizer must be shareable" unless Ractor.shareable?(recognizer)
         worker = Ractor.new(recognizer) { |shared| shared.match("é", 0) }
@@ -162,7 +157,7 @@ RSpec.describe "action-free recognizers" do
                             recognizer.match("é", 0), recognizer.match("é", 1)])
       RUBY
 
-      [source, generated, standalone].each do |path|
+      [runtime_file(source), generated, standalone].each do |path|
         command = [RbConfig.ruby]
         command.push("-Ilib") unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", script, path)

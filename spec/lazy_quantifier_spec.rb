@@ -137,12 +137,7 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
     runner = <<~RUBY
       require "json"
       require "stringio"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       outcomes = JSON.parse(ARGV.fetch(1)).flat_map do |input|
         [LazyModesLexer.new(input).tokens, LazyModesLexer.new(StringIO.new(input), chunk_size: 1).tokens].map do |tokens|
           tokens.map { |type, value| [type, value.dup.force_encoding(Encoding::UTF_8)] }
@@ -163,7 +158,7 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
       Flexr::Generator.new(spec, output: generated).generate
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [spec, generated, standalone].map do |path|
+      outcomes = [runtime_file(spec), generated, standalone].map do |path|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, path, JSON.generate(inputs))

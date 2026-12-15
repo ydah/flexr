@@ -10,7 +10,7 @@ RSpec.describe "runtime and generated parity" do
     File.expand_path("..", __dir__)
   end
 
-  def outcomes_for(source, class_name, inputs, streaming: false)
+  def outcomes_for(source, inputs, streaming: false)
     Dir.mktmpdir("flexr-parity-") do |directory|
       spec = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
@@ -20,44 +20,37 @@ RSpec.describe "runtime and generated parity" do
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
       {
-        runtime: run_lexer_file(runtime_file(spec), class_name, inputs, load_path: true, streaming: streaming),
-        generated: run_lexer_file(generated, class_name, inputs, load_path: true, streaming: streaming),
-        standalone: run_lexer_file(standalone, class_name, inputs, load_path: false, streaming: streaming)
+        runtime: run_lexer_file(runtime_file(spec), inputs, load_path: true, streaming: streaming),
+        generated: run_lexer_file(generated, inputs, load_path: true, streaming: streaming),
+        standalone: run_lexer_file(standalone, inputs, load_path: false, streaming: streaming)
       }
     end
   end
 
-  def runtime_file(spec)
-    path = "#{spec}.rb"
-    File.write(path, Flexr::Source.ruby_source(spec))
-    path
-  end
-
-  def run_lexer_file(path, class_name, inputs, load_path:, streaming:)
+  def run_lexer_file(path, inputs, load_path:, streaming:)
     script = <<~RUBY
       require "json"
       require "stringio"
       load ARGV.fetch(0)
-      lexer = Object.const_get(ARGV.fetch(1))
-      inputs = JSON.parse(ARGV.fetch(2))
+      inputs = JSON.parse(ARGV.fetch(1))
       tokens = inputs.map do |input|
         if #{streaming}
-          lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens
+          ParityLexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens
         else
-          lexer.new(input).tokens
+          ParityLexer.new(input).tokens
         end
       end
       puts JSON.generate(tokens)
     RUBY
     command = [RbConfig.ruby]
     command.push("-I", File.join(repository_root, "lib")) if load_path
-    command.push("-e", script, path, class_name, JSON.generate(inputs))
+    command.push("-e", script, path, JSON.generate(inputs))
     stdout, stderr, status = Open3.capture3(*command)
     expect(status).to be_success, stderr
     JSON.parse(stdout)
   end
 
-  def error_outcomes_for(source, class_name, input, options: {})
+  def error_outcomes_for(source, input, options: {})
     Dir.mktmpdir("flexr-error-parity-") do |directory|
       spec = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
@@ -67,20 +60,19 @@ RSpec.describe "runtime and generated parity" do
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
       {
-        runtime: run_error_file(runtime_file(spec), class_name, input, options: options, load_path: true),
-        generated: run_error_file(generated, class_name, input, options: options, load_path: true),
-        standalone: run_error_file(standalone, class_name, input, options: options, load_path: false)
+        runtime: run_error_file(runtime_file(spec), input, options: options, load_path: true),
+        generated: run_error_file(generated, input, options: options, load_path: true),
+        standalone: run_error_file(standalone, input, options: options, load_path: false)
       }
     end
   end
 
-  def run_error_file(path, class_name, input, options:, load_path:)
+  def run_error_file(path, input, options:, load_path:)
     script = <<~RUBY
       require "json"
       load ARGV.fetch(0)
-      lexer = Object.const_get(ARGV.fetch(1))
       begin
-        lexer.new(JSON.parse(ARGV.fetch(2)), filename: "input.txt", **JSON.parse(ARGV.fetch(3), symbolize_names: true)).tokens
+        ParityLexer.new(JSON.parse(ARGV.fetch(1)), filename: "input.txt", **JSON.parse(ARGV.fetch(2), symbolize_names: true)).tokens
         outcome = { kind: "tokens" }
       rescue => error
         continuation = error.continuation if error.respond_to?(:continuation)
@@ -102,7 +94,7 @@ RSpec.describe "runtime and generated parity" do
     RUBY
     command = [RbConfig.ruby]
     command.push("-I", File.join(repository_root, "lib")) if load_path
-    command.push("-e", script, path, class_name, JSON.generate(input), JSON.generate(options))
+    command.push("-e", script, path, JSON.generate(input), JSON.generate(options))
     stdout, stderr, status = Open3.capture3(*command)
     expect(status).to be_success, stderr
     JSON.parse(stdout)
@@ -114,11 +106,11 @@ RSpec.describe "runtime and generated parity" do
       é|\n  skip
       a  less(0)
       %%
-      class GuardLocationParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
 
-    outcomes = error_outcomes_for(source, "GuardLocationParityLexer", "é\néa")
+    outcomes = error_outcomes_for(source, "é\néa")
 
     expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
     expect(outcomes[:runtime]).to include("code" => "FLEXR-E021", "byte_pos" => 5, "location" => [5, 5],
@@ -132,11 +124,11 @@ RSpec.describe "runtime and generated parity" do
         %%
         ab[cd]  emit :WORD
         %%
-        class ContinuationParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
-      outcomes = error_outcomes_for(source, "ContinuationParityLexer", "ab")
+      outcomes = error_outcomes_for(source, "ab")
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
       expect(outcomes[:runtime]).to include(
         "byte_pos" => 0, "location" => [2, 2], "continuation" => [2, [[0x63, 0x64]], [0x63], true]
@@ -151,12 +143,12 @@ RSpec.describe "runtime and generated parity" do
       \303\xA9+  emit :LETTER, text.bytes
       \08|\1234  emit :ESCAPE
       %%
-      class OctalParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
     input = "\x008\téé\rS4"
     expected = [[["ESCAPE", "\x008"], ["LETTER", "éé".bytes], ["ESCAPE", "S4"]]]
-    expect(outcomes_for(source, "OctalParityLexer", [input], streaming: true).values).to all(eq(expected))
+    expect(outcomes_for(source, [input], streaming: true).values).to all(eq(expected))
   end
 
 
@@ -170,11 +162,11 @@ RSpec.describe "runtime and generated parity" do
         -\d+  emit :SIGNED
         .  emit :OTHER
         %%
-        class LookaheadParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       expected = [[["PREFIX", "ab"], ["OTHER", "c"], ["SIGNED", "-3"], ["MINUS", "-"]]]
-      expect(outcomes_for(source, "LookaheadParityLexer", ["abc-3-"], streaming: true).values).to all(eq(expected))
+      expect(outcomes_for(source, ["abc-3-"], streaming: true).values).to all(eq(expected))
     end
   end
 
@@ -188,14 +180,14 @@ RSpec.describe "runtime and generated parity" do
         (?<left>a)(?=(?<tail>bc))|(?<right>a)  emit :POSITIVE, [captures[:left], captures[:tail], captures[:right]]
         .  emit :OTHER
         %%
-        class LookaheadCaptureParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       expected = [
         [["POSITIVE", ["a", "bc", nil]], %w[OTHER b], %w[OTHER c]],
         [%w[NEGATIVE a], %w[OTHER b], %w[OTHER d]]
       ]
-      expect(outcomes_for(source, "LookaheadCaptureParityLexer", %w[abc abd], streaming: true).values).to all(eq(expected))
+      expect(outcomes_for(source, %w[abc abd], streaming: true).values).to all(eq(expected))
     end
 
     it "keeps source and line end assertions across chunks in #{backend} mode" do
@@ -206,7 +198,7 @@ RSpec.describe "runtime and generated parity" do
         b$\nc  emit :MULTILINE
         (?m:.)  emit :OTHER
         %%
-        class RightAnchorParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       inputs = %W[a a\n a\nx b\nc]
@@ -216,7 +208,7 @@ RSpec.describe "runtime and generated parity" do
         [["A", [nil, nil, "a"]], %W[OTHER \n], %w[OTHER x]],
         [%W[MULTILINE b\nc]]
       ]
-      expect(outcomes_for(source, "RightAnchorParityLexer", inputs, streaming: true).values).to all(eq(expected))
+      expect(outcomes_for(source, inputs, streaming: true).values).to all(eq(expected))
     end
   end
 
@@ -226,11 +218,11 @@ RSpec.describe "runtime and generated parity" do
       (?<atomic>\R)|(?<literal>\r)/\n  emit :BREAK, [captures[:atomic], captures[:literal]]
       \n  skip
       %%
-      class LinebreakCaptureLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
     expected = [[["BREAK", [nil, "\r"]]]]
-    expect(outcomes_for(source, "LinebreakCaptureLexer", ["\r\n"], streaming: true).values).to all(eq(expected))
+    expect(outcomes_for(source, ["\r\n"], streaming: true).values).to all(eq(expected))
   end
 
   %i[table direct].each do |backend|
@@ -241,11 +233,11 @@ RSpec.describe "runtime and generated parity" do
         \R\n  emit :PAIR
         [\r\n]  emit :BYTE
         %%
-        class LinebreakParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       expected = [[["BYTE", "\r"], ["BYTE", "\n"], ["PAIR", "\r\n\n"]]]
-      expect(outcomes_for(source, "LinebreakParityLexer", ["\r\n\r\n\n"], streaming: true).values).to all(eq(expected))
+      expect(outcomes_for(source, ["\r\n\r\n\n"], streaming: true).values).to all(eq(expected))
     end
   end
 
@@ -258,12 +250,12 @@ RSpec.describe "runtime and generated parity" do
         \/\*(?~\*\/)\*\/  emit :COMMENT
         (?m:.)  emit :OTHER
         %%
-        class AbsenceParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       input = "/*é\n***/x/**/"
       expected = [[["COMMENT", "/*é\n***/"], ["OTHER", "x"], ["COMMENT", "/**/"]]]
-      expect(outcomes_for(source, "AbsenceParityLexer", [input]).values).to all(eq(expected))
+      expect(outcomes_for(source, [input]).values).to all(eq(expected))
     end
 
     it "uses explicit priority only for equal-length matches in #{backend}" do
@@ -275,12 +267,12 @@ RSpec.describe "runtime and generated parity" do
         "if"  [priority: 10] emit :LATER
         " "  skip
         %%
-        class PriorityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
       expected = [[%w[IF if], %w[IDENT ifx]]]
-      expect(outcomes_for(source, "PriorityLexer", ["if ifx"]).values).to all(eq(expected))
+      expect(outcomes_for(source, ["if ifx"]).values).to all(eq(expected))
     end
   end
 
@@ -291,12 +283,12 @@ RSpec.describe "runtime and generated parity" do
       "a"/"bc"  [priority: 10] emit :HIGH
       [abc]  emit :CHAR
       %%
-      class TrailingPriorityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
 
     expected = [[%w[HIGH a], %w[CHAR b], %w[CHAR c]]]
-    expect(outcomes_for(source, "TrailingPriorityLexer", ["abc"]).values).to all(eq(expected))
+    expect(outcomes_for(source, ["abc"]).values).to all(eq(expected))
   end
 
   it "explains priority in shadowing diagnostics and the input trace" do
@@ -383,12 +375,12 @@ RSpec.describe "runtime and generated parity" do
       "x"/y(?~ab)ab  emit :X
       (?m:.)  emit :OTHER
       %%
-      class AbsenceTrailingLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
     input = "xyab"
     expected = [[%w[X x], %w[OTHER y], %w[OTHER a], %w[OTHER b]]]
-    expect(outcomes_for(source, "AbsenceTrailingLexer", [input]).values).to all(eq(expected))
+    expect(outcomes_for(source, [input]).values).to all(eq(expected))
   end
 
   it "expands named patterns with identical longest matches in all modes" do
@@ -403,13 +395,13 @@ RSpec.describe "runtime and generated parity" do
       "!"/{TERMINATED}  emit :LOOKAHEAD
       [ ]+  skip
       %%
-      class AlgebraParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
     input = "if ify <éababa !aba"
     expected = [[%w[KEYWORD if], %w[IDENT ify], %w[SEGMENT <éaba], %w[IDENT ba], %w[LOOKAHEAD !], %w[IDENT aba]]]
 
-    expect(outcomes_for(source, "AlgebraParityLexer", [input]).values).to all(eq(expected))
+    expect(outcomes_for(source, [input]).values).to all(eq(expected))
   end
 
   { "UTF_8" => "OTHER", "BINARY" => "BYTE" }.each do |encoding, byte_token|
@@ -423,7 +415,7 @@ RSpec.describe "runtime and generated parity" do
         \xC3\xA9  skip
         (?m:.)  emit :OTHER
         %%
-        class AbsenceTrailingBoundaryLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
       inputs = %W[xyab x\nyab xyé]
@@ -433,7 +425,7 @@ RSpec.describe "runtime and generated parity" do
         [[byte_token, "x"], %w[OTHER y]]
       ]
 
-      outcomes = outcomes_for(source, "AbsenceTrailingBoundaryLexer", inputs, streaming: true)
+      outcomes = outcomes_for(source, inputs, streaming: true)
       expect(outcomes.values).to all(eq(expected))
     end
   end
@@ -445,11 +437,11 @@ RSpec.describe "runtime and generated parity" do
         %%
         a/b+  skip
         %%
-        class TrailingGuardParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
-      outcomes = error_outcomes_for(source, "TrailingGuardParityLexer", "abbbb", options: { max_lookahead_size: 2 })
+      outcomes = error_outcomes_for(source, "abbbb", options: { max_lookahead_size: 2 })
 
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
       expect(outcomes[:runtime]).to include("code" => "FLEXR-E024", "rule" => 0, "byte_pos" => 0,
@@ -465,11 +457,11 @@ RSpec.describe "runtime and generated parity" do
         b+  emit :B
         .  emit :OTHER
         %%
-        class TrailingMatchParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
-      outcomes = outcomes_for(source, "TrailingMatchParityLexer", %w[abbbb ab a ac])
+      outcomes = outcomes_for(source, %w[abbbb ab a ac])
 
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
       expect(outcomes[:runtime]).to eq([
@@ -483,11 +475,11 @@ RSpec.describe "runtime and generated parity" do
         %%
         (?i:a+)  skip
         %%
-        class GuardPatternParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
-      outcomes = error_outcomes_for(source, "GuardPatternParityLexer", "AAaa", options: { max_token_size: 2 })
+      outcomes = error_outcomes_for(source, "AAaa", options: { max_token_size: 2 })
 
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
       expect(outcomes[:runtime]).to include("code" => "FLEXR-E012", "rule" => 0, "note" => "rule /(?i:a+)/ at byte 0")
@@ -501,11 +493,11 @@ RSpec.describe "runtime and generated parity" do
         é|\\n  skip
         a  #{action}
         %%
-        class ActionLocationParityLexer < Flexr::Lexer
+        class ParityLexer < Flexr::Lexer
         end
       RUBY
 
-      outcomes = error_outcomes_for(source, "ActionLocationParityLexer", "é\néa")
+      outcomes = error_outcomes_for(source, "é\néa")
 
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
       expect(outcomes[:runtime]).to include("class" => "Flexr::CompileError", "code" => code,
@@ -523,11 +515,11 @@ RSpec.describe "runtime and generated parity" do
       e  emit :OPTION
       f  emit(nil, text)
       %%
-      class ActionPrecedenceParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
 
-    outcomes = outcomes_for(source, "ActionPrecedenceParityLexer", ["abcdef"])
+    outcomes = outcomes_for(source, ["abcdef"])
     expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
     expect(outcomes[:runtime]).to eq([[%w[OPTION b], %w[BLOCK c], %w[BLOCK d],
                                       %w[OPTION e], [nil, "f"]]])
@@ -543,11 +535,11 @@ RSpec.describe "runtime and generated parity" do
       <outer>b  emit :OUTER, :OUTER
       <second>a  emit :SECOND, :SECOND
       %%
-      class StateScopeParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
 
-    outcomes = outcomes_for(source, "StateScopeParityLexer", %w[1ab 2a])
+    outcomes = outcomes_for(source, %w[1ab 2a])
     expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
     expect(outcomes[:runtime]).to eq([
       [%w[NESTED OUTER], %w[OUTER OUTER]],
@@ -591,13 +583,13 @@ RSpec.describe "runtime and generated parity" do
       %%
       a+  emit :A
       %%
-      class ConstantShadowParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
         Regexp = Object.new
         StringScanner = Object.new
       end
     RUBY
 
-    outcomes = outcomes_for(source, "ConstantShadowParityLexer", ["aaa"])
+    outcomes = outcomes_for(source, ["aaa"])
     expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
     expect(outcomes[:generated]).to eq([[%w[A aaa]]])
   end
@@ -607,11 +599,11 @@ RSpec.describe "runtime and generated parity" do
       %%
       a  emit :A
       %%
-      class ErrorOutcomeParityLexer < Flexr::Lexer
+      class ParityLexer < Flexr::Lexer
       end
     RUBY
 
-    outcomes = error_outcomes_for(source, "ErrorOutcomeParityLexer", "x")
+    outcomes = error_outcomes_for(source, "x")
     expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
     expect(outcomes[:runtime]).to include(
       "kind" => "error", "class" => "Flexr::LexError", "filename" => "input.txt",

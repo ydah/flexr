@@ -22,12 +22,10 @@ RSpec.describe "language lexer examples" do
   }.each do |name, (constant, input, expected)|
     it "keeps #{name} tokens identical in runtime and generated modes" do
       path = File.expand_path("../examples/#{name}/lexer.flexr", __dir__)
-      runtime = Module.new
-      runtime.module_eval(Flexr::Source.ruby_source(path), path)
-      generated = Module.new
-      generated.module_eval(Flexr::Generator.new(path).generate, path)
+      runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
+      generated = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)
       [runtime, generated].each do |scope|
-        lexer = constant.split("::").inject(scope) { |parent, part| parent.const_get(part, false) }
+        lexer = scope.const_get(constant, false)
         expect(lexer.new(input).tokens).to eq(expected)
         expect(lexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected)
         expect(lexer.compile!.diagnostics.reject { |diagnostic| diagnostic.code == "FLEXR-W016" }).to be_empty

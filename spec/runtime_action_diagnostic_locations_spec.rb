@@ -11,8 +11,6 @@ RSpec.describe "runtime action diagnostic locations" do
       File.binwrite(@input_path, @input)
       example.run
     end
-  ensure
-    Object.send(:remove_const, :ActionDiagnosticFixture) if Object.const_defined?(:ActionDiagnosticFixture, false)
   end
 
   def write_spec(action, eof: false)
@@ -27,6 +25,13 @@ RSpec.describe "runtime action diagnostic locations" do
     RUBY
   end
 
+  def action_lexer(action, eof: false)
+    write_spec(action, eof: eof)
+    scope = Module.new
+    load runtime_file(@path), scope
+    scope::ActionDiagnosticFixture
+  end
+
   {
     "push :missing" => "FLEXR-E003",
     "begin_state :missing" => "FLEXR-E003",
@@ -34,10 +39,8 @@ RSpec.describe "runtime action diagnostic locations" do
     "reject" => "FLEXR-E013"
   }.each do |action, code|
     it "locates #{action} at the current input position after streaming discards" do
-      write_spec(action)
-      Object.class_eval(Flexr::Source.ruby_source(@path), @path)
-      lexer = ActionDiagnosticFixture.new(StringIO.new(@input), filename: @input_path,
-                                           chunk_size: 1, retain_input: false)
+      lexer = action_lexer(action).new(StringIO.new(@input), filename: @input_path,
+                                       chunk_size: 1, retain_input: false)
 
       expect { lexer.tokens }.to raise_error(Flexr::CompileError) do |error|
         expect(error).to be_instance_of(Flexr::CompileError)
@@ -50,10 +53,9 @@ RSpec.describe "runtime action diagnostic locations" do
   end
 
   it "locates a failing EOF action at the end of the input" do
-    write_spec("push :missing", eof: true)
-    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
+    klass = action_lexer("push :missing", eof: true)
 
-    expect { ActionDiagnosticFixture.new(@input, filename: @input_path).tokens }
+    expect { klass.new(@input, filename: @input_path).tokens }
       .to raise_error(Flexr::CompileError) do |error|
         expect(error.diagnostic.location).to eq([@input.bytesize, @input.bytesize])
         expect(error.byte_pos).to eq(@input.bytesize)
@@ -61,9 +63,7 @@ RSpec.describe "runtime action diagnostic locations" do
   end
 
   it "locates direct calls before and after scanning at the current cursor" do
-    write_spec("skip")
-    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
-    lexer = ActionDiagnosticFixture.new(@input, filename: @input_path)
+    lexer = action_lexer("skip").new(@input, filename: @input_path)
 
     expect { lexer.begin_state(:missing) }.to raise_error(Flexr::CompileError) do |error|
       expect(error.diagnostic.location).to eq([0, 0])
@@ -75,9 +75,7 @@ RSpec.describe "runtime action diagnostic locations" do
   end
 
   def render_runtime_error(action, filename)
-    write_spec(action)
-    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
-    ActionDiagnosticFixture.new(@input, filename: filename).tokens
+    action_lexer(action).new(@input, filename: filename).tokens
   rescue Flexr::CompileError => e
     Flexr::CLI.render_error(e, options: Flexr::Options.new(color: :never), path: @path)
   end

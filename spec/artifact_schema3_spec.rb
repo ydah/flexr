@@ -14,7 +14,7 @@ RSpec.describe "artifact schema 3" do
       payloads << payload
       original.call(klass, payload)
     end
-    Module.new.module_eval(source.sub(/^require "flexr"\n/, ""), "(schema 3 spec)", 1)
+    Flexr::Source.load_ruby(source)
     payloads.last
   end
 
@@ -219,8 +219,7 @@ RSpec.describe "artifact schema 3" do
   end
 
   def load_tokens(source, input, example = "TomlExample")
-    namespace = Module.new
-    namespace.module_eval(source.sub(/^require "flexr"\n/, ""), "(schema 3 spec)", 1)
-    namespace.const_get(example).const_get(:Lexer).new(input).tokens
+    namespace = Flexr::Source.load_ruby(source)
+    namespace.const_get(example)::Lexer.new(input).tokens
   end
 end

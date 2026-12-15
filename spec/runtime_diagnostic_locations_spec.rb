@@ -6,7 +6,6 @@ RSpec.describe "runtime diagnostic locations" do
   around do |example|
     Dir.mktmpdir("flexr-runtime-locations") do |directory|
       @path = File.join(directory, "lexer.flexr")
-      @generated_path = File.join(directory, "lexer.rb")
       @input_path = File.join(directory, "input.txt")
       @input = "é\r\néaaaa"
       File.binwrite(@input_path, @input)
@@ -20,8 +19,6 @@ RSpec.describe "runtime diagnostic locations" do
       RUBY
       example.run
     end
-  ensure
-    Object.send(:remove_const, :RuntimeDiagnosticFixture) if Object.const_defined?(:RuntimeDiagnosticFixture, false)
   end
 
   {
@@ -67,16 +64,15 @@ RSpec.describe "runtime diagnostic locations" do
     end
   end
 
+  def diagnostic_lexer(mode = :runtime)
+    source = mode == :generated ? Flexr::Generator.new(@path).generate : Flexr::Source.ruby_source(@path)
+    Flexr::Source.load_ruby(source)::RuntimeDiagnosticFixture
+  end
+
   %i[runtime generated].each do |mode|
     it "renders absolute input coordinates after streaming discards in #{mode} mode" do
-      if mode == :generated
-        Flexr::Generator.new(@path, output: @generated_path).generate
-        load @generated_path
-      else
-        Object.class_eval(Flexr::Source.ruby_source(@path), @path)
-      end
-      lexer = RuntimeDiagnosticFixture.new(StringIO.new(@input), filename: @input_path,
-                                            chunk_size: 1, max_token_size: 2, retain_input: false)
+      lexer = diagnostic_lexer(mode).new(StringIO.new(@input), filename: @input_path,
+                                         chunk_size: 1, max_token_size: 2, retain_input: false)
 
       expect { lexer.tokens }.to raise_error(Flexr::Runtime::TokenTooLargeError) do |error|
         expect(lexer.buffer.base_offset).to eq(6)
@@ -97,8 +93,7 @@ RSpec.describe "runtime diagnostic locations" do
   end
 
   def check_with_runtime_error(filename, format: :human)
-    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
-    RuntimeDiagnosticFixture.new(@input, filename: filename, max_token_size: 2).tokens
+    diagnostic_lexer.new(@input, filename: filename, max_token_size: 2).tokens
   rescue Flexr::Runtime::TokenTooLargeError => e
     Flexr::CLI.render_error(e, options: Flexr::Options.new(color: :never, format: format), path: @path)
   end

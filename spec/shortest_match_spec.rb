@@ -155,7 +155,7 @@ RSpec.describe "shortest-match states" do
         end
       RUBY
 
-      variants = [[source, false]]
+      variants = [[runtime_file(source), false]]
       %i[table direct].product([false, true]).each do |backend, standalone|
         artifact = File.join(directory, "lexer.#{backend}.#{standalone}.rb")
         Flexr::Generator.new(source, output: artifact, options: {backend: backend, standalone: standalone}).generate
@@ -165,12 +165,7 @@ RSpec.describe "shortest-match states" do
       runner = <<~RUBY
         require "json"
         require "stringio"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         default = ShortestMatchArtifactLexer.new("aaa").next_token
         raw = ShortestMatchArtifactLexer.new(StringIO.new("aab"), chunk_size: 1, retain_input: false)
         raw.begin_state(:raw)

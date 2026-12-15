@@ -137,10 +137,8 @@ module Flexr
             File.binwrite(path, source)
             runtime_and_generated[variant] = MODES.to_h do |mode|
               started = monotonic
-              namespace = Module.new
               code = mode == "generated" ? Flexr::Generator.new(path).generate : Source.ruby_source(path, source)
-              namespace.module_eval(code, path, 1)
-              scanner = namespace.const_get(:FeatureLexer, false)
+              scanner = Source.load_ruby(code)::FeatureLexer
               scanner.compile!
               prepare = monotonic - started
               tokenize = -> { tokens(scanner.new(input), name, variant) }

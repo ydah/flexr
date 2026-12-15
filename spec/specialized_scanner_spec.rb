@@ -166,7 +166,7 @@ RSpec.describe "specialized scanner" do
       end
       rows
     end
-    runtime = Module.new.tap { |namespace| namespace.module_eval(Flexr::Source.ruby_source("lexer.flexr", specification)) }.const_get(:SpecializedScannerFixture)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", specification))::SpecializedScannerFixture
     expected = scan.call(runtime.new(input))
     expect(expected.map(&:first)).to eq([[:WORD, "ab"], [:TAG, "<cd>"], [:DIGIT, "1"], [:DIGIT, "2"], [:DIGIT, "3"],
                                          [:ACCENT, "é"], [:WORD, "xyz"], [:TAG, "<>"], [:ACCENT, "é"], [:DIGIT, "9"]])
@@ -314,9 +314,8 @@ RSpec.describe "specialized scanner" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "lexer.flexr")
       File.write(path, source)
-      namespace = Module.new
-      namespace.module_eval(Flexr::Generator.new(path).generate, path)
-      yield namespace.const_get(:SpecializedScannerFixture)
+      namespace = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)
+      yield namespace::SpecializedScannerFixture
     end
   end
 end

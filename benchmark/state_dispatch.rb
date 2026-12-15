@@ -26,9 +26,7 @@ module Flexr
         replacement += dispatch_source(compiled, indent)
         [generated, Generator.new(path, options: { backend: :direct }).generate,
          generated.sub(scanner, replacement)].map do |source|
-          scope = Module.new
-          scope.module_eval(source, path)
-          parsed.class_name.split("::").reject(&:empty?).inject(scope) { |parent, name| parent.const_get(name, false) }
+          Source.load_lexer(source, parsed.class_name, path: path)
         end
       end
 

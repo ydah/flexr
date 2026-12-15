@@ -25,9 +25,7 @@ class NativeLexerTest < Minitest::Test
   end
 
   def load_json_lexer(source)
-    scope = Module.new
-    scope.module_eval(source)
-    scope.const_get(:JsonExample, false)::Lexer
+    Flexr::Source.load_ruby(source)::JsonExample::Lexer
   end
 
   def test_gem_dependency_bounds

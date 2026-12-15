@@ -22,9 +22,8 @@ RSpec.describe "generated automatic region acceleration" do
         class GeneratedAutoAccelerationLexer < Flexr::Lexer
         end
       RUBY
-      scope = Module.new
-      scope.module_eval(Flexr::Generator.new(spec).generate, spec, 1)
-      scope.const_get(:GeneratedAutoAccelerationLexer, false)
+      scope = Flexr::Source.load_ruby(Flexr::Generator.new(spec).generate)
+      scope::GeneratedAutoAccelerationLexer
     end
   end
 

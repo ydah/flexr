@@ -20,10 +20,10 @@ module FlexrPlayground
     Flexr::CLI.check(path, options, diagnostics)
     generated = Flexr::Generator.new(path, options: options.generator_options).generate
     parsed = Flexr::CLI.read_spec(path)
+    File.binwrite("/lexer.rb", request["mode"] == "generated" ? generated : parsed.source)
     scope = Module.new
-    scope.module_eval(request["mode"] == "generated" ? generated : parsed.source, path, 1)
-    namespace = parsed.class_name.start_with?("::") ? Object : scope
-    klass = parsed.class_name.split("::").reject(&:empty?).inject(namespace) { |parent, name| parent.const_get(name, false) }
+    load "/lexer.rb", scope
+    klass = scope.const_get(parsed.class_name, false)
     unless request["mode"] == "generated"
       klass.__flexr_config.options[:max_dfa_states] = 1024
       klass.__flexr_config.options[:warn_level] = :all

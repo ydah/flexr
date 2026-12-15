@@ -220,8 +220,9 @@ module Flexr
               end
             RULES
             generator.new(path, output: output, options: {backend: :direct}).generate
-            load output
-            Object.const_get(name)
+            scope = Module.new
+            load output, scope
+            scope.const_get(name, false)
           end
         end
       end

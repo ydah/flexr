@@ -4,7 +4,17 @@ require "flexr"
 require "fileutils"
 require "tmpdir"
 
+module RuntimeFile
+  def runtime_file(spec)
+    path = "#{spec}.rb"
+    File.write(path, Flexr::Source.ruby_source(spec))
+    path
+  end
+end
+
 RSpec.configure do |config|
+  config.include RuntimeFile
+
   # Enable flags like --only-failures and --next-failure
   config.example_status_persistence_file_path = ".rspec_status"
 

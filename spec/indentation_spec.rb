@@ -148,12 +148,7 @@ RSpec.describe "lexer indentation" do
       runner = <<~'RUBY'
         require "json"
         require "stringio"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         layout = LayoutExpectationsFixture.new(StringIO.new("a\n  b /x/\nc"), chunk_size: 1, retain_input: false)
         requests = %i[WORD IN IN WORD DIV WORD DIV OUT OUT WORD]
         outputs = requests.map do |type|
@@ -174,7 +169,7 @@ RSpec.describe "lexer indentation" do
         [%w[WORD a], ["NL", "\n"], ["IN", nil], %w[WORD b], %w[DIV /], %w[WORD x], %w[DIV /], ["NL", "\n"], ["OUT", nil], %w[WORD c]],
         [["BRACKET", "("], %w[WORD a], ["BRACKET", ")"], ["NL", "\n"], %w[WORD b]]
       ]
-      [source, generated, standalone].each do |path|
+      [runtime_file(source), generated, standalone].each do |path|
         command = [RbConfig.ruby]
         command << "-Ilib" unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, path)
@@ -198,7 +193,7 @@ RSpec.describe "lexer indentation" do
         class IndentationFixture < Flexr::Lexer
         end
       RUBY
-      variants = [[source, false]]
+      variants = [[runtime_file(source), false]]
       %i[table direct firstmatch].product([false, true]).each do |backend, standalone|
         path = File.join(dir, "lexer.#{backend}.#{standalone}.rb")
         Flexr::Generator.new(source, output: path, options: { backend: backend, standalone: standalone }).generate
@@ -207,12 +202,7 @@ RSpec.describe "lexer indentation" do
       script = <<~'RUBY'
         require "json"
         require "stringio"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         input = StringIO.new("a\r\n\t# blank\r\n\tb\r\n    c\r\nz")
         puts JSON.generate(IndentationFixture.new(input, chunk_size: 1, retain_input: false).tokens)
       RUBY

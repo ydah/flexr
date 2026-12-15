@@ -32,19 +32,23 @@ module Flexr
         actions.set_temporary_name("Flexr::Runtime::ActionMethods(#{klass.name || 'anonymous lexer'})")
         actions.include(Instance)
         bound = plain_instance_exec?(klass) ? bind_actions(actions, rules) : []
-        actions.module_eval(dispatch_source(bound), __FILE__, __LINE__)
+        actions.define_method(:__flexr_action) do |rule|
+          name = bound[rule.index]
+          name ? __send__(name) : instance_exec(&rule.action)
+        end
+        actions.__send__(:private, :__flexr_action)
         klass.include(actions)
         actions
       end
 
       def bind_actions(actions, rules)
-        rules.filter_map do |rule|
+        rules.map do |rule|
           next unless bindable?(rule.action)
 
           name = :"__flexr_action_#{rule.index}"
           actions.__send__(:define_method, name, &rule.action)
           actions.__send__(:private, name)
-          rule.index
+          name
         end
       end
 
@@ -75,19 +79,6 @@ module Flexr
 
         instance = owner.attached_object
         instance.__send__(:__flexr_exec_actions!) if instance.respond_to?(:__flexr_exec_actions!, true)
-      end
-
-      def dispatch_source(indexes)
-        lines = ["def __flexr_action(rule)"]
-        if indexes.empty?
-          lines << "  instance_exec(&rule.action)"
-        else
-          lines << "  case rule.index"
-          indexes.each { |index| lines << "  when #{Integer(index)} then __flexr_action_#{Integer(index)}" }
-          lines.push("  else instance_exec(&rule.action)", "  end")
-        end
-        lines.push("end", "private :__flexr_action", "")
-        lines.join("\n")
       end
 
       def bindable?(action)

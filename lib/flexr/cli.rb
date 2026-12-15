@@ -343,7 +343,8 @@ module Flexr
 
       path = base ? "#{base}:#{left_path}" : left_path
       require_relative "source/git_revision" if base
-      previous = base ? read_spec(path, Source::GitRevision.read(left_path, base).source) : read_spec(path)
+      # Windows treats the colon in a revision label as a file stream separator.
+      previous = read_spec(left_path, base && Source::GitRevision.read(left_path, base).source)
       left = diff_input(previous, options)
       path = right_path
       current = read_spec(path)
@@ -765,10 +766,7 @@ module Flexr
       require_relative "trace"
       parsed = read_spec(spec)
       source = trace_args[:generated] ? generate(spec, options) : parsed.source
-      scope = Module.new
-      scope.module_eval(source, spec, 1)
-      namespace = parsed.class_name.start_with?("::") ? Object : scope
-      klass = parsed.class_name.split("::").reject(&:empty?).inject(namespace) { |parent, name| parent.const_get(name, false) }
+      klass = Source.load_lexer(source, parsed.class_name, path: spec)
       unless trace_args[:generated]
         options.overrides.each do |name, value|
           klass.public_send(name, value) if %i[backend token_kind accel].include?(name)

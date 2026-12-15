@@ -84,27 +84,20 @@ module RejectCandidatesBenchmark
 
   def throughput_lexers(generated)
     THROUGHPUT_SPECS.to_h do |name, body|
-      class_name = "#{name.to_s.split('_').map(&:capitalize).join}#{generated ? 'Generated' : 'Runtime'}"
       source = <<~RULES
         #{body}
         "aa"  emit :PAIR
         " "   skip
         %%
-        class RejectCandidatesBenchmark::#{class_name} < Flexr::Lexer
+        class CandidateLexer < Flexr::Lexer
         end
       RULES
       Dir.mktmpdir do |directory|
         path = File.join(directory, "#{name}.flexr")
         File.binwrite(path, source)
-        if generated
-          output = File.join(directory, "#{name}.rb")
-          Flexr::Generator.new(path, output: output).generate
-          load output
-        else
-          Object.class_eval(Flexr::Source.ruby_source(path), path, 1)
-        end
+        ruby = generated ? Flexr::Generator.new(path).generate : Flexr::Source.ruby_source(path)
+        [name, Flexr::Source.load_ruby(ruby)::CandidateLexer]
       end
-      [name, const_get(class_name)]
     end
   end
 

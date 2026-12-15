@@ -197,8 +197,7 @@ RSpec.describe "longest-match backup" do
         class RecoveryBackupFixture < Flexr::Lexer
         end
       RUBY
-      namespace = Module.new
-      namespace.module_eval(Flexr::Generator.new(source).generate, source)
+      namespace = Flexr::Source.load_ruby(Flexr::Generator.new(source).generate)
       input = "b#{'x' * 512}".freeze
       lexer = namespace::RecoveryBackupFixture.new(input)
       expect(lexer.next_token).to eq([:LONG, "b"])

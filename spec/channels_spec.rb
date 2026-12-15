@@ -145,12 +145,7 @@ RSpec.describe "token channels" do
       end
     SPEC
     runner = <<~RUBY
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       input = "(if) if"
       all = ChannelledKeywords.new(input).tokens(channels: :all)
       tokens = ChannelledKeywords.new(input).tokens
@@ -165,7 +160,7 @@ RSpec.describe "token channels" do
       Flexr::Generator.new(path, output: generated).generate
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
 
-      [path, generated, standalone].each do |file|
+      [runtime_file(path), generated, standalone].each do |file|
         command = [RbConfig.ruby]
         command << "-Ilib" unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)
@@ -236,12 +231,7 @@ RSpec.describe "token channels" do
     compare = <<~RUBY
       require "json"
       require "stringio"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       inputs = JSON.parse(ARGV.fetch(1))
       result = inputs.map do |input|
         all = ChannelRoundTrip.new(StringIO.new(input), retain_input: false, chunk_size: 1).tokens(channels: :all)
@@ -265,7 +255,7 @@ RSpec.describe "token channels" do
       Flexr::Generator.new(spec, output: generated).generate
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
-      outcomes = [spec, generated, standalone].map do |path|
+      outcomes = [runtime_file(spec), generated, standalone].map do |path|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless path == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", compare, path, JSON.generate(inputs))

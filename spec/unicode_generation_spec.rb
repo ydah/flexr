@@ -32,8 +32,7 @@ RSpec.describe "Unicode source generation" do
         RUBY
         File.binwrite(path, source)
         generated = Flexr::Generator.new(path, options: { standalone: standalone }).generate
-        scope = Module.new
-        scope.module_eval(generated, path)
+        scope = Flexr::Source.load_ruby(generated)
         expect(scope::UnicodeGenerationFixture::NOTE).to eq("日本語")
         expect(scope::UnicodeGenerationFixture.new("é").tokens).to eq([[:WORD, "あ"]])
         expect(generated.encoding).to eq(Encoding::UTF_8)

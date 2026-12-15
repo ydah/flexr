@@ -49,11 +49,9 @@ RSpec.describe "keyword tables" do
                 [:TRUE, "yes"], [:TRUE, "true"]]
 
     with_spec do |path, directory|
-      scope = Module.new
-      scope.module_eval(Flexr::Source.ruby_source(path), path)
+      scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
       expect(scope::KeywordLexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected)
-      generated = Module.new
-      generated.module_eval(Flexr::Generator.new(path).generate, path)
+      generated = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)
       expect(generated::KeywordLexer.new(input).tokens).to eq(expected)
 
       expect(standalone_tokens(path, directory, input)).to eq(expected.map { |type, value| [type.to_s, value] })
@@ -73,8 +71,7 @@ RSpec.describe "keyword tables" do
     RUBY
     with_spec(code) do |path, _directory|
       [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |ruby|
-        scope = Module.new
-        scope.module_eval(ruby, path)
+        scope = Flexr::Source.load_ruby(ruby)
         token = scope::KeywordLexer.new(":if").next_token
         expect([token.type, token.value]).to eq([:IF, ":if"])
         expect(token.location.byte_end).to eq(3)
@@ -152,8 +149,7 @@ RSpec.describe "keyword tables" do
     expected = [[:IF, "if"], [:IDENT, "ifx"], [:RESERVED, "reserved"], [:END, "end"]]
     with_spec(code) do |path, directory|
       [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |ruby|
-        scope = Module.new
-        scope.module_eval(ruby, path)
+        scope = Flexr::Source.load_ruby(ruby)
         expect(scope::KeywordLexer.new(input).tokens).to eq(expected)
       end
       expect(standalone_tokens(path, directory, input)).to eq(expected.map { |type, value| [type.to_s, value] })

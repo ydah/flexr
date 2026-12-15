@@ -86,14 +86,17 @@ RSpec.describe "verification tooling" do
     expect(stdout).to include("golden:verify:[]", "accel:equivalence:[]", "dogfood:verify:[]")
   end
 
-  it "restores the runtime tokenizer so acceleration can run after dogfood" do
+  it "leaves the compiler tokenizer intact across runtime and generated checks" do
     script = <<~RUBY
       spec = FlexrVerification::TOKENIZER_SPEC
-      tokenizer = FlexrVerification.load_runtime(spec)
+      require "flexr/regexp/tokenizer"
+      tokenizer = Flexr::Regexp::SourceLexer
+      runtime = FlexrVerification.load_runtime(spec)
+      abort "runtime replaced compiler tokenizer" if tokenizer.equal?(runtime) || runtime.__flexr_generated?
       FlexrVerification.send(:remove_const, :VERIFICATION_SPECS)
       FlexrVerification.const_set(:VERIFICATION_SPECS, [spec])
       Rake::Task["dogfood:verify"].invoke
-      abort "dogfood did not restore the runtime tokenizer" unless Flexr::Regexp::SourceLexer.equal?(tokenizer)
+      abort "dogfood replaced the compiler tokenizer" unless Flexr::Regexp::SourceLexer.equal?(tokenizer)
       Rake::Task["accel:equivalence"].invoke
     RUBY
     _stdout, stderr, status = verification_script(script)

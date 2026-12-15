@@ -38,7 +38,8 @@ module Flexr
         end
         require snapshot_path
         snapshot = Flexr::Testing::Snapshot
-        klass = class_name.split("::").reject(&:empty?).inject(Object) { |scope, name| scope.const_get(name, false) }
+        name = class_name.delete_prefix("::")
+        klass = Flexr::Lexer.subclasses.find { |lexer| lexer.name == name } or abort "missing lexer: \#{name}"
         # Only this subprocess must exercise the native scan_one hook on each pull.
         if mode == "native" && klass.private_method_defined?(:__flexr_generated_next_token)
           klass.undef_method(:__flexr_generated_next_token)

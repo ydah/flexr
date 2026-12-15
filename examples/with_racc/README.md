@@ -10,12 +10,13 @@ The calculator in `parser.y` also uses Racc parser states. The lexer reads
 `MINUS` after an operand. Longest match alone would read `4-1` as two
 integers, `4` and `-1`.
 
-## Run and inspect
+## Inspect, generate and run
 
 ```sh
-ruby -Ilib -rflexr -e 'path = "examples/with_racc/lexer.flexr"; Object.class_eval(Flexr::Source.ruby_source(path), path); lexer = WithRacc::RaccLexer.new("12 + 3"); p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token'
 flexr tokens examples/with_racc/lexer.flexr
 flexr check examples/with_racc/lexer.flexr --format json
+flexr examples/with_racc/lexer.flexr -o /tmp/with_racc_lexer.rb
+ruby -Ilib -r/tmp/with_racc_lexer.rb -e 'lexer = WithRacc::RaccLexer.new("12 + 3"); 4.times { p lexer.racc_next_token }'
 ```
 
 Compare the names printed by `flexr tokens` with the grammar's `%token` list.

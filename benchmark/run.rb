@@ -204,11 +204,13 @@ module Flexr
           File.binwrite(standalone, Flexr::Generator.new(source_path, options: { standalone: true }).generate)
           File.binwrite(bytes, input)
           program = <<~RUBY
-            require ARGV.fetch(0)
+            # Marshal needs the standalone token classes to have their original names.
+            load ARGV.fetch(0)
             bytes = File.binread(ARGV.fetch(1)).force_encoding(ARGV.fetch(3))
             bytes.freeze if ARGV.fetch(4) == "frozen"
             digest = Digest::SHA256.new
-            klass = Object.const_get(ARGV.fetch(2))
+            name = ARGV.fetch(2).delete_prefix("::")
+            klass = Flexr::Lexer.subclasses.find { |lexer| lexer.name == name } or abort "missing lexer: \#{name}"
             klass.new(bytes).tokens.each { |token| digest << Marshal.dump(token) }
             lexer = klass.new(bytes)
             digest << Marshal.dump(lexer.last_location.to_h) while lexer.next_token
@@ -272,9 +274,7 @@ module Flexr
       end
 
       def load_rule_file(source, path)
-        namespace = Module.new
-        namespace.module_eval(source, path, 1)
-        namespace.const_get(@standalone_class_name, false)
+        Source.load_lexer(source, @standalone_class_name, path: path)
       end
 
       def relative_path(path)

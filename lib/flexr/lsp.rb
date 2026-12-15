@@ -54,9 +54,7 @@ module Flexr
         raise ArgumentError, "--spec requires a .flexr, .l or .lex rule file" unless Source.rule_file?(path)
 
         parsed = Source.read(path)
-        scope = Module.new
-        scope.module_eval(parsed.source, File.expand_path(path), 1)
-        return scope.const_get(parsed.class_name, false)
+        return Source.load_lexer(parsed.source, parsed.class_name, path: path)
       end
 
       before = ObjectSpace.each_object(Class).select { |klass| klass < Lexer }

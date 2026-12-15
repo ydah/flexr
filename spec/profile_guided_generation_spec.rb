@@ -49,9 +49,8 @@ RSpec.describe "profile-guided generation" do
   end
 
   def lexer_from(ruby_source)
-    scope = Module.new
-    scope.module_eval(ruby_source)
-    scope.const_get(:ProfileFixtureLexer, false)
+    scope = Flexr::Source.load_ruby(ruby_source)
+    scope::ProfileFixtureLexer
   end
 
   def metadata(artifact, label)

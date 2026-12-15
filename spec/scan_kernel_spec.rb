@@ -88,11 +88,10 @@ RSpec.describe "single scan kernel" do
   }.freeze
 
   def load_lexer(source)
-    namespace = Module.new
     source = Flexr::Source.ruby_source("test.flexr", source) if source.match?(/^%%$/)
     # The regexp tokenizer opens `module Flexr`; keep its references on the real library.
     source = source.sub(/^require "flexr"\n/, "").gsub(/(?<![:\w])Flexr::/, "::Flexr::")
-    namespace.module_eval(source, "(scan kernel spec)", 1)
+    namespace = Flexr::Source.load_ruby(source)
     lexer = nil
     queue = [namespace]
     until queue.empty? || lexer
@@ -503,6 +502,17 @@ RSpec.describe "single scan kernel" do
 
   describe "runtime action methods" do
     def action(index) = :"__flexr_action_#{index}"
+
+    it "binds runtime actions without evaluating a dispatcher string" do
+      lexer = Class.new(Flexr::Lexer) do
+        rule("a") { emit :A, text }
+        rule("b") { |value| emit :B, value }
+      end
+      trace = TracePoint.new(:c_call) do |event|
+        raise "dispatcher evaluated Ruby" if event.method_id == :module_eval && event.path.end_with?("/action_methods.rb")
+      end
+      expect(trace.enable { lexer.new("ab").tokens }).to eq([[:A, "a"], [:B, nil]])
+    end
 
     it "calls parameterless Proc actions as methods with their closures" do
       counter = 0

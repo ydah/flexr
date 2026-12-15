@@ -8,7 +8,8 @@ Quoted identifiers, block comments, vendor-specific syntax, and SQL grammar
 validation are outside this example. Never use this lexer to sanitize SQL.
 
 ```sh
-ruby -Ilib -rflexr -e 'path = "examples/sql/lexer.flexr"; Object.class_eval(Flexr::Source.ruby_source(path), path); p SqlExample::Lexer.new("select name from users where id >= 12;").tokens'
+flexr examples/sql/lexer.flexr -o /tmp/sql_lexer.rb
+ruby -Ilib -r/tmp/sql_lexer.rb -e 'p SqlExample::Lexer.new("select name from users where id >= 12;").tokens'
 bundle exec ruby benchmark/run.rb --spec examples/sql/lexer.flexr --iterations 1 --json
 ```
 

@@ -65,9 +65,8 @@ RSpec.describe "standalone recognizer generation" do
     status, error = generate(spec)
     expect(status).to eq(0), error
     input = "éif ifx then thenx %a-b-\xFF!".b
-    namespace = Module.new
-    namespace.module_eval(Flexr::Source.ruby_source("rules.flexr", spec))
-    reference = namespace.const_get(:Grammar)::Lexer::Recognizer.recognizer
+    namespace = Flexr::Source.load_ruby(Flexr::Source.ruby_source("rules.flexr", spec))
+    reference = namespace::Grammar::Lexer::Recognizer.recognizer
     expected = (0..input.bytesize).map { |offset| reference.match(input, offset) }
 
     script = <<~RUBY
@@ -87,8 +86,8 @@ RSpec.describe "standalone recognizer generation" do
     expect(status).to eq(0), error
     scope = Module.new
     scope.const_set(:Grammar, Module.new).const_set(:Lexer, Class.new)
-    scope.module_eval(File.read(output), output)
-    recognizer = scope.const_get(:Grammar)::Lexer::Recognizer
+    load output, scope
+    recognizer = scope::Grammar::Lexer::Recognizer
 
     expect { recognizer.match(nil, 0) }.to raise_error(TypeError)
     expect { recognizer.match("if", 0.5) }.to raise_error(TypeError)
@@ -118,8 +117,8 @@ RSpec.describe "standalone recognizer generation" do
     status, error = generate(source(rules))
     expect(status).to eq(0), error
     scope = Module.new
-    scope.module_eval(File.read(output), output)
-    recognizer = scope.const_get(:Grammar)::Lexer::Recognizer
+    load output, scope
+    recognizer = scope::Grammar::Lexer::Recognizer
 
     expect(recognizer.match(" if", 1) { |kind, ending| "#{kind}@#{ending}" }).to eq("IF@3")
     expect(recognizer.match("!", 0) { raise "unexpected match" }).to be_nil
@@ -130,9 +129,9 @@ RSpec.describe "standalone recognizer generation" do
     expect(status).to eq(0), error
     scope = Module.new
     scope.const_set(:Grammar, Module.new).const_set(:Integer, Class.new)
-    scope.module_eval(File.read(output), output)
+    load output, scope
 
-    expect(scope.const_get(:Grammar)::Lexer::Recognizer.match("if", 0)).to eq([:IF, 2])
+    expect(scope::Grammar::Lexer::Recognizer.match("if", 0)).to eq([:IF, 2])
   end
 
   it "requires lexical nesting for namespaced recognizers" do

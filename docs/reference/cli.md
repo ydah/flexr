@@ -753,8 +753,11 @@ flexr trace lexer.flexr --input-file input.txt --generated --format json
 
 Input tracing executes the specification's Ruby code and actions. Use trusted
 specifications, as with running a lexer normally. Actions run once, including
-actions that skip input or change state. `--generated` generates and evaluates
-the scanner in memory; it does not write an output file.
+actions that skip input or change state. `--generated` runs the compiled scanner.
+Both modes load Ruby from a temporary file and remove it after loading.
+`__FILE__` refers to that temporary file. When the code mentions
+`require_relative`, `__dir__`, or `__FILE__`, Flexr creates the file beside
+the specification to preserve relative paths. That directory must be writable.
 
 Each step reports byte offsets, matched text, the lexical state before and
 after the action, candidate rule numbers and lengths, the selected rule, and

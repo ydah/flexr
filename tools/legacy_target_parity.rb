@@ -2,27 +2,19 @@
 
 require "json"
 
-def lexer_class(name)
-  name.split("::").reduce(Object) { |scope, constant| scope.const_get(constant, false) }
-end
-
 def prepare(directory, target)
   require "fileutils"
   require_relative "../benchmark/run"
 
-  {
-    "json" => "JsonExample::Lexer", "toml" => "TomlExample::Lexer",
-    "graphql" => "GraphqlExample::Lexer", "sql" => "SqlExample::Lexer",
-    "ruby_subset" => "RubySubset::Lexer"
-  }.each do |workload, name|
+  %w[json toml graphql sql ruby_subset].each do |workload|
     specification = File.expand_path("../examples/#{workload}/lexer.flexr", __dir__)
     input = Flexr::Benchmarking::DEFAULT_INPUTS.find { |pattern, _| pattern.match?(specification) }.last
-    Object.class_eval(Flexr::Source.ruby_source(specification), specification)
+    parsed = Flexr::Source.read(specification)
+    lexer = Flexr::Source.load_lexer(parsed.source, parsed.class_name)
     output = File.join(directory, workload)
     FileUtils.mkdir_p(output)
     File.binwrite(File.join(output, "input"), input)
-    File.binwrite(File.join(output, "expected.json"), JSON.generate(lexer_class(name).new(input).tokens))
-    File.write(File.join(output, "class_name"), name)
+    File.binwrite(File.join(output, "expected.json"), JSON.generate(lexer.new(input).tokens))
     Flexr::Generator.new(specification, output: File.join(output, "lexer.rb"),
                         options: { standalone: true, target_ruby: target }).generate
   end
@@ -40,20 +32,27 @@ def prepare(directory, target)
   FLEXR
   File.write(File.join(output, "input"), "ruby:")
   File.write(File.join(output, "expected.json"), JSON.generate([[:WORD, "ruby"]]))
-  File.write(File.join(output, "class_name"), "OrderedWords")
   Flexr::Generator.new(specification, output: File.join(output, "lexer.rb"),
                        options: { standalone: true, ruby_regexp: true, target_ruby: target }).generate
 end
 
 def verify(directory)
   load File.expand_path("lexer.rb", directory)
-  name = File.read(File.join(directory, "class_name"))
+  lexer = case File.basename(directory)
+          when "json" then JsonExample::Lexer
+          when "toml" then TomlExample::Lexer
+          when "graphql" then GraphqlExample::Lexer
+          when "sql" then SqlExample::Lexer
+          when "ruby_subset" then RubySubset::Lexer
+          when "ruby_regexp" then OrderedWords
+          else abort "unknown workload: #{directory}"
+          end
   input = File.binread(File.join(directory, "input")).force_encoding(Encoding::UTF_8).freeze
   expected = JSON.parse(File.binread(File.join(directory, "expected.json")))
-  actual = JSON.parse(JSON.generate(lexer_class(name).new(input).tokens))
-  abort "#{name} token parity failed on #{RUBY_DESCRIPTION}" unless actual == expected
+  actual = JSON.parse(JSON.generate(lexer.new(input).tokens))
+  abort "#{lexer} token parity failed on #{RUBY_DESCRIPTION}" unless actual == expected
 
-  puts "#{name} matched #{actual.length} tokens on Ruby #{RUBY_VERSION}"
+  puts "#{lexer} matched #{actual.length} tokens on Ruby #{RUBY_VERSION}"
 end
 
 case ARGV.fetch(0)

@@ -78,9 +78,7 @@ RSpec.describe "editor grammar export" do
         end
       RUBY
       parsed = Flexr::Source.read("blocked.flexr", source)
-      scope = Module.new
-      scope.module_eval(parsed.source)
-      compiled = scope.const_get(:BlockedLexer, false).compile!
+      compiled = Flexr::CLI.compile(parsed)
       %w[rouge textmate monarch].each do |name|
         target = Flexr::Export.target(name).new(parsed, compiled: compiled, backend: :table)
         expect(target.name).to eq(name)

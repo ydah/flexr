@@ -188,7 +188,7 @@ RSpec.describe "dynamic delimiters" do
         class DelimiterFixture < Flexr::Lexer
         end
       RUBY
-      variants = [[source, false]]
+      variants = [[runtime_file(source), false]]
       %i[table direct firstmatch].product([false, true]).each do |backend, standalone|
         path = File.join(directory, "lexer.#{backend}.#{standalone}.rb")
         Flexr::Generator.new(source, output: path, options: { backend: backend, standalone: standalone }).generate
@@ -198,12 +198,7 @@ RSpec.describe "dynamic delimiters" do
       File.write(runner, <<~RUBY)
         require "json"
         require "stringio"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         source = StringIO.new($stdin.binmode.read)
         tokens = DelimiterFixture.new(source, filename: "heredoc.lex", retain_input: false, chunk_size: 1).tokens
         puts JSON.generate(tokens.map do |token|
@@ -242,12 +237,7 @@ RSpec.describe "dynamic delimiters" do
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       runner = File.join(directory, "run_fixture.rb")
       File.write(runner, <<~RUBY)
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         abort "wrong token" unless DelimiterOptionFixture.new("!a!").tokens == [[:BODY, "a"]]
       RUBY
       _stdout, stderr, status = Open3.capture3(RbConfig.ruby, runner, standalone)

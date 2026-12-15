@@ -25,7 +25,7 @@ RSpec.describe "generated artifact safety" do
     Dir.mktmpdir("flexr-metadata-") do |directory|
       path = File.join(directory, "lexer.flexr")
       File.binwrite(path, lexer_source)
-      Module.new.module_eval(Flexr::Generator.new(path).generate, path)
+      Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)
     end
 
     expect(artifacts.last).to eq(

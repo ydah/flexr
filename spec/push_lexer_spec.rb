@@ -273,12 +273,7 @@ RSpec.describe "push lexing" do
   let(:parity_runner) do
     <<~'RUBY'
       require "json"
-      if ARGV.first.end_with?(".flexr")
-        require "flexr/source"
-        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-      else
-        load ARGV.first
-      end
+      load ARGV.first
       input = "foo::\r\né:bar"
       positions = ->(tokens) { tokens.map { |token| [token.type, token.value, token.location.byte_begin, token.location.byte_end] } }
       stream = PushParityLexer.push
@@ -292,9 +287,10 @@ RSpec.describe "push lexing" do
       Dir.mktmpdir("flexr-push-") do |directory|
         source = File.join(directory, "push.flexr")
         File.binwrite(source, lexer_source)
-        artifact = source
-        if backend != :runtime
-          artifact = File.join(directory, "push.rb")
+        artifact = File.join(directory, "push.rb")
+        if backend == :runtime
+          File.write(artifact, Flexr::Source.ruby_source(source))
+        else
           Flexr::Generator.new(source, output: artifact, options: {backend: backend, standalone: standalone}).generate
         end
         command = [RbConfig.ruby, *(standalone ? ["--disable-gems"] : %w[-Ilib -rflexr])]

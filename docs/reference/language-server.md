@@ -19,6 +19,11 @@ use a non-standalone Ruby artifact. The file must define one UTF-8
 `Flexr::Lexer` class. The server executes the selected lexer's Ruby code
 and rule actions. Use a file you trust.
 
+With `--spec`, Flexr loads a temporary Ruby file as in
+[input tracing](cli.md#input-trace). If the code uses `require_relative`,
+`__dir__`, or `__FILE__`, Flexr needs write access to the specification
+directory. With `--generated`, the server loads the supplied Ruby file directly.
+
 `tokens.json` maps emitted token names to standard LSP token types. The
 optional `channels` object maps trivia channels and takes precedence over
 a token name for a mapped channel.

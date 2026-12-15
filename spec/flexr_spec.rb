@@ -224,15 +224,13 @@ RSpec.describe Flexr do
       end
     RUBY
 
-    Object.class_eval(Flexr::Source.ruby_source(path), path)
-    Object.send(:remove_const, :BinaryAccelFixture)
     Flexr::Generator.new(path, output: output).generate
-    load output
+    scope = Module.new
+    load output, scope
 
     expect(Flexr::Automaton::Accel).to receive(:region).at_least(:once).and_call_original
-    expect(BinaryAccelFixture.new("a".b * 100, freeze_input: false).tokens).to eq([[:A, "a".b * 100]])
+    expect(scope::BinaryAccelFixture.new("a".b * 100, freeze_input: false).tokens).to eq([[:A, "a".b * 100]])
   ensure
-    Object.send(:remove_const, :BinaryAccelFixture) if Object.const_defined?(:BinaryAccelFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
@@ -276,16 +274,15 @@ RSpec.describe Flexr do
       end
     RUBY
 
-    Object.class_eval(Flexr::Source.ruby_source(path), path)
-    runtime_tokens = CapturedActionFixture.new("a").tokens
-    Object.send(:remove_const, :CapturedActionFixture)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
+    runtime_tokens = runtime::CapturedActionFixture.new("a").tokens
     generated = Flexr::Generator.new(path, output: output).generate
     expect(generated).to include("instance_exec(&rule.action)")
-    load output
+    scope = Module.new
+    load output, scope
 
-    expect(CapturedActionFixture.new("a").tokens).to eq(runtime_tokens)
+    expect(scope::CapturedActionFixture.new("a").tokens).to eq(runtime_tokens)
   ensure
-    Object.send(:remove_const, :CapturedActionFixture) if Object.const_defined?(:CapturedActionFixture, false)
     FileUtils.rm_f(path) if path
     FileUtils.rm_f(output) if output
   end
@@ -383,17 +380,16 @@ RSpec.describe Flexr do
       end
     RUBY
 
-    Object.class_eval(Flexr::Source.ruby_source(spec), spec)
-    runtime_tokens = FirstmatchFixture.new("aa").tokens
-    Object.send(:remove_const, :FirstmatchFixture)
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(spec))
+    runtime_tokens = runtime::FirstmatchFixture.new("aa").tokens
     generator = Flexr::Generator.new(spec, output: output)
     generator.generate
-    load output
+    scope = Module.new
+    load output, scope
 
-    expect(FirstmatchFixture.new("aa").tokens).to eq(runtime_tokens).and eq([[:A, "a"], [:A, "a"]])
+    expect(scope::FirstmatchFixture.new("aa").tokens).to eq(runtime_tokens).and eq([[:A, "a"], [:A, "a"]])
     expect(generator.diagnostics.map(&:code)).to include("FLEXR-W010")
   ensure
-    Object.send(:remove_const, :FirstmatchFixture) if Object.const_defined?(:FirstmatchFixture, false)
     FileUtils.rm_f(spec) if spec
     FileUtils.rm_f(output) if output
   end
@@ -425,8 +421,8 @@ RSpec.describe Flexr do
 
   it "supports EOF actions and Unicode properties" do
     path = File.expand_path("fixtures/eof.flexr", __dir__)
-    Object.class_eval(Flexr::Source.ruby_source(path), path)
-    expect(EofFixture::Lexer.new("ok").tokens).to eq([[:WORD, "ok"], %i[EOF_TOKEN done]])
+    runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))
+    expect(runtime::EofFixture::Lexer.new("ok").tokens).to eq([[:WORD, "ok"], %i[EOF_TOKEN done]])
 
     lexer_class = Class.new(Flexr::Lexer) { rule(/\p{Hiragana}+/) { emit :WORD } }
     expect(lexer_class.new("あいう").tokens).to eq([[:WORD, "あいう"]])

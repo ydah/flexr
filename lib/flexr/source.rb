@@ -58,6 +58,34 @@ module Flexr
       RuleFile.new(source || File.binread(path).force_encoding(Encoding::UTF_8), path: path).read
     end
 
+    # Only execution commands and tests load trusted Ruby. A fresh namespace
+    # keeps lexers with the same name separate across successive loads.
+    def self.load_ruby(source, scope = Module.new, directory: nil)
+      require "tempfile"
+      loading = false
+      Tempfile.create(["flexr-", ".rb"], directory, binmode: true) do |file|
+        file.write(source)
+        file.close
+        loading = true
+        Kernel.load(file.path, scope)
+      end
+      scope
+    rescue Errno::EACCES, Errno::EPERM, Errno::EROFS => e
+      raise if loading || !directory
+
+      raise CompileError, "cannot create a temporary Ruby file in #{directory}. Relative paths require a writable directory (#{e.message})"
+    end
+
+    def self.load_lexer(source, class_name, path: nil)
+      scope = Module.new
+      # The regexp tokenizer reopens Flexr. Give it access to the runtime
+      # without replacing the running compiler's tokenizer.
+      scope.const_set(:Flexr, Module.new { include ::Flexr }) if class_name.start_with?("Flexr::")
+      directory = File.dirname(File.expand_path(path)) if path && source.match?(/\b(?:require_relative|__dir__|__FILE__)\b/)
+      load_ruby(source, scope, directory: directory)
+      scope.const_get(class_name, false)
+    end
+
     def self.ruby_source(path, source = nil)
       parsed = read(path, source)
       yield parsed.rule_file if block_given?

@@ -81,23 +81,11 @@ RSpec.describe "JavaScript target" do
   end
 
   def load_lexer(path)
-    scope = Module.new
-    scope.module_eval(Flexr::Source.ruby_source(path).sub(/^raise .*\n/, ""), path)
-    klass = lexer_class(scope)
+    parsed = Flexr::Source.read(path)
+    scope = Flexr::Source.load_ruby(parsed.source.sub(/^raise .*\n/, ""))
+    klass = scope.const_get(parsed.class_name, false)
     klass.token_kind(:struct)
     klass
-  end
-
-  def lexer_class(scope)
-    scope.constants.each do |name|
-      value = scope.const_get(name, false)
-      return value if value.is_a?(Class) && value < Flexr::Lexer
-      next unless value.is_a?(Module)
-
-      found = lexer_class(value)
-      return found if found
-    end
-    nil
   end
 
   it "generates one ECMAScript module that matches the Ruby token stream for TOML" do

@@ -70,9 +70,8 @@ RSpec.describe "exported grammars in editor engines" do
   end
 
   def expected_scopes(body, document, mapping)
-    scope = Module.new
-    scope.module_eval(Flexr::Source.ruby_source("paint.flexr", source_for(body)))
-    lexer = scope.const_get(:Paint, false).const_get(:Lexer, false)
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("paint.flexr", source_for(body)))
+    lexer = scope::Paint::Lexer
     scopes = Array.new(document.bytesize)
     lexer.new(document).tokens.each do |token|
       (token.location.byte_begin...token.location.byte_end).each { |byte| scopes[byte] = mapping.fetch(token.type) }

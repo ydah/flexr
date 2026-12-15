@@ -44,7 +44,7 @@ RSpec.describe "legacy Ruby targets" do
       content = "éλ\n !é"
       input = File.join(@directory, "input.txt")
       File.binwrite(input, content)
-      lexer = Module.new.tap { |scope| scope.module_eval(Flexr::Source.ruby_source("lexer.flexr", source)) }.const_get(:LegacyTargetLexer)
+      lexer = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", source))::LegacyTargetLexer
       expected = lexer.new(content, filename: "input.txt").tokens.map { |token| [token.type, token.value, token.location.to_h] }
       script = <<~RUBY
         require "json"

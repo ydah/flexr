@@ -39,8 +39,8 @@ RSpec.describe "Rouge export" do
   def highlights(output, input, scope: Module.new)
     require "rouge"
 
-    scope.module_eval(output)
-    klass = scope.const_get(:Paint, false).const_get(:LexerRougeLexer, false)
+    Flexr::Source.load_ruby(output, scope)
+    klass = scope::Paint::LexerRougeLexer
     expect(klass).to be < Rouge::RegexLexer
     klass.new.lex(input).map { |token, value| [token.qualname, value] }
   end

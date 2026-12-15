@@ -241,19 +241,14 @@ RSpec.describe "regexp control and meta escapes" do
       runner = <<~RUNNER
         require "json"
         require "stringio"
-        if ARGV.first.end_with?(".flexr")
-          require "flexr/source"
-          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
-        else
-          load ARGV.first
-        end
+        load ARGV.first
         STDIN.binmode
         tokens = ControlMetaLexer.new(StringIO.new(STDIN.read), chunk_size: 1).tokens.map do |token|
           [token.type, token.value.b.bytes, token.location.byte_begin, token.location.byte_end]
         end
         puts JSON.generate(tokens)
       RUNNER
-      [path, generated, standalone].map do |file|
+      [runtime_file(path), generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command << "-Ilib" unless file == standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, stdin_data: input, binmode: true)

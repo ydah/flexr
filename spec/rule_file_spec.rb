@@ -38,7 +38,7 @@ RSpec.describe "lex-style rule files" do
       expect(status).to eq(0), errors.string
 
       scope = Module.new
-      scope.module_eval(File.read(output), output)
+      load output, scope
       expect(scope::RuleFileLexer.new("if iffy label : (*if/path*)/").tokens).to eq([
         [:IF, "if"], [:NAME, "IFFY"], [:LABEL, "LABEL"], [:COLON, ":"],
         [:GROUP_TEXT, "if/path"], [:SLASH, "/"]
@@ -110,8 +110,7 @@ RSpec.describe "lex-style rule files" do
       class Signs < Flexr::Lexer
       end
     RULES
-    scope = Module.new
-    scope.module_eval(Flexr::Source.ruby_source("signs.flexr", rules))
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("signs.flexr", rules))
     expect(scope::Signs.new("+\\-").tokens).to eq([[:SIGN, "+"], [:BACKSLASH, "\\"], [:SIGN, "-"]])
   end
 
@@ -129,8 +128,7 @@ RSpec.describe "lex-style rule files" do
         end
       RULES
       generated = Flexr::Generator.new(path).generate
-      scope = Module.new
-      scope.module_eval(generated, path)
+      scope = Flexr::Source.load_ruby(generated)
       expect(scope::Letters.new("猫42").tokens).to eq([[:LETTERS, "猫"], [:DIGITS, "42"]])
     end
   end

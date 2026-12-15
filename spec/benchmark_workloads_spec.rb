@@ -46,6 +46,23 @@ RSpec.describe "benchmark workloads" do
     end
   end
 
+  it "compares structured tokens from a namespaced standalone lexer" do
+    specification = <<~'RUBY'
+      %token_kind struct
+      %%
+      [a-z]+  emit :WORD
+      \s+     skip
+      %%
+      module Words
+        class Lexer < Flexr::Lexer
+        end
+      end
+    RUBY
+    output, errors, status = benchmark(specification, "--verify-parity")
+    expect(status).to be_success, errors
+    expect(JSON.parse(output)).to include("parity_verified" => true, "tokens" => 2)
+  end
+
   it "rejects different standalone token values even when the token count agrees" do
     specification = <<~'RUBY'
       %%

@@ -45,8 +45,7 @@ RSpec.describe "oedipus_lex import" do
 
     status, source, errors = import_source(input)
     expect(status).to eq(0), errors
-    scope = Module.new
-    scope.module_eval(Flexr::Source.ruby_source("lexer.flexr", source))
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", source))
     expect(scope::OriginalLexer.new("\#{ID}ABC42!").tokens).to eq([
       [:LITERAL, '\#{ID}'], [:IDENT, "\#{ID}"], [:'a,b', 0.25], ["!", false]
     ])
@@ -63,8 +62,7 @@ RSpec.describe "oedipus_lex import" do
       path = File.join(directory, "lexer.flexr")
       File.write(path, source)
       [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |representation|
-        scope = Module.new
-        scope.module_eval(representation)
+        scope = Flexr::Source.load_ruby(representation)
         expect(scope::OriginalLexer.new("ab KW x/y 123").tokens).to eq(expected)
       end
     end
@@ -85,8 +83,7 @@ RSpec.describe "oedipus_lex import" do
     REX
     status, source, errors = import_source(input)
     expect(status).to eq(0), errors
-    scope = Module.new
-    scope.module_eval(Flexr::Source.ruby_source("lexer.flexr", source))
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", source))
     expect(scope::OriginalLexer.new('a "b"#x<tag>é42qr').tokens).to eq([
       ["a,b", "literal]"], [:HASH, -1], %i[TAG <tag>], %i[NONASCII é], [:NUMBER, 42]
     ])

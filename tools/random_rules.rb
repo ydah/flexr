@@ -94,11 +94,22 @@ module FlexrVerification
     # Returns nil when the runtime rejects the rules. The generator must accept every rule set the runtime accepts,
     # so its CompileError propagates.
     def lexers(rules, name)
-      body = lexer_body(rules)
+      kinds = rules.each_index.map { |index| :"T#{index}" }
       runtime = BACKENDS.to_h do |mode|
         lexer = Class.new(Flexr::Lexer)
         lexer.backend(mode)
-        lexer.class_eval(body, __FILE__, __LINE__)
+        lexer.emits(*kinds)
+        rules.each_with_index do |rule, index|
+          pattern = Regexp.new(rule.fetch("source"))
+          context = rule.fetch("followed_by")
+          options = { priority: rule.fetch("priority"), followed_by: context && Regexp.new(context) }
+          kind = kinds.fetch(index)
+          if rule.fetch("reject")
+            lexer.rule(pattern, **options) { text.length.odd? ? reject! : emit(kind) }
+          else
+            lexer.rule(pattern, emit: kind, **options)
+          end
+        end
         lexer.__flexr_config.options[:max_dfa_states] = MAX_DFA_STATES
         [mode, lexer.tap(&:compile!)]
       end
@@ -118,10 +129,9 @@ module FlexrVerification
           "#{pattern}  [priority: #{rule.fetch('priority')}] #{action}"
         end
         File.write(path, ["%%", *rows, "%%", "class #{name} < Flexr::Lexer", "end"].join("\n"))
-        Object.send(:remove_const, name) if Object.const_defined?(name, false)
-        eval(Flexr::Generator.new(path, options: { max_dfa_states: MAX_DFA_STATES }).generate, TOPLEVEL_BINDING, path) # rubocop:disable Security/Eval
+        source = Flexr::Generator.new(path, options: { max_dfa_states: MAX_DFA_STATES }).generate
+        Flexr::Source.load_lexer(source, name)
       end
-      Object.const_get(name)
     end
 
     # The String and an IO read one byte at a time must agree before their result is compared.
