@@ -429,13 +429,10 @@ RSpec.describe "regexp engine contracts" do
         end
       RUBY
       generated = Flexr::Generator.new(source, output: output).generate
-      load output
+      klass = load_fixture(output)::GeneratedPropertyDfaLexer
 
       expect(generated).not_to include("pattern.source.match?")
-      expect(GeneratedPropertyDfaLexer.new("ab").tokens).to eq([[:WORD, "ab"]])
-    ensure
-      Object.send(:remove_const, :GeneratedPropertyDfaLexer) if
-        Object.const_defined?(:GeneratedPropertyDfaLexer, false)
+      expect(klass.new("ab").tokens).to eq([[:WORD, "ab"]])
     end
   end
 

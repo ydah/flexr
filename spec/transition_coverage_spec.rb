@@ -94,12 +94,10 @@ RSpec.describe "lexer transition coverage" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      coverage = Flexr::Testing::Coverage.new(CoverageGeneratedLexer)
-      expect(coverage.lexer("abc").tokens).to eq(CoverageGeneratedLexer.new("abc").tokens)
+      klass = load_fixture(output)::CoverageGeneratedLexer
+      coverage = Flexr::Testing::Coverage.new(klass)
+      expect(coverage.lexer("abc").tokens).to eq(klass.new("abc").tokens)
       expect(coverage.report.fetch(:transitions).sum { |edge| edge[:hits] }).to eq(3)
-    ensure
-      Object.send(:remove_const, :CoverageGeneratedLexer) if Object.const_defined?(:CoverageGeneratedLexer, false)
     end
   end
 

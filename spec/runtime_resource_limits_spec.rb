@@ -190,16 +190,13 @@ RSpec.describe "Flexr runtime resource limits" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
+      klass = load_fixture(output)::GeneratedResourceLimitLexer
 
-      expect { GeneratedResourceLimitLexer.new("aaaa", max_token_size: 2).tokens }
+      expect { klass.new("aaaa", max_token_size: 2).tokens }
         .to raise_error(Flexr::Runtime::TokenTooLargeError) do |error|
           expect([error.code, error.rule]).to eq(["FLEXR-E012", 0])
           expect(error.diagnostic.note).to eq("rule /a+/ at byte 0")
         end
-    ensure
-      Object.send(:remove_const, :GeneratedResourceLimitLexer) if
-        Object.const_defined?(:GeneratedResourceLimitLexer, false)
     end
   end
 

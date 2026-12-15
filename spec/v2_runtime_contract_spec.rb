@@ -60,8 +60,7 @@ RSpec.describe "v2 runtime contracts" do
           end
         RUBY
         Flexr::Generator.new(source, output: output).generate
-        load output
-        klass = RactorGeneratedFixture
+        klass = load_fixture(output)::RactorGeneratedFixture
         expect(Flexr::Generated.shareable!(klass)).to eq(klass)
         expect(Ractor.shareable?(klass.__flexr_compiled)).to be(true)
         workers = Array.new(2) do
@@ -71,8 +70,6 @@ RSpec.describe "v2 runtime contracts" do
         end
         results = workers.map { |worker| worker.respond_to?(:value) ? worker.value : worker.take }
         expect(results).to eq(Array.new(2) { [[:WORD, "abc"], [:INT, 12], [:BANG, "!"]] })
-      ensure
-        Object.send(:remove_const, :RactorGeneratedFixture) if Object.const_defined?(:RactorGeneratedFixture, false)
       end
     end
   end
@@ -90,18 +87,16 @@ RSpec.describe "v2 runtime contracts" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      original = AcceleratedRactorFixture.__flexr_compiled.machines.fetch(:initial).whole_tokens
+      klass = load_fixture(output)::AcceleratedRactorFixture
+      original = klass.__flexr_compiled.machines.fetch(:initial).whole_tokens
       expect(original.fetch("x".ord)).not_to be_nil
-      Flexr::Generated.shareable!(AcceleratedRactorFixture)
-      shared = AcceleratedRactorFixture.__flexr_compiled.machines.fetch(:initial).whole_tokens
+      Flexr::Generated.shareable!(klass)
+      shared = klass.__flexr_compiled.machines.fetch(:initial).whole_tokens
       expect(shared).to eq(original)
       expect(Ractor.shareable?(shared)).to be(true)
-      worker = Ractor.new { AcceleratedRactorFixture.new("x123;").tokens }
+      worker = Ractor.new(klass) { |shared_lexer| shared_lexer.new("x123;").tokens }
       result = worker.respond_to?(:value) ? worker.value : worker.take
       expect(result).to eq([[:NUMBER, "x123;"]])
-    ensure
-      Object.send(:remove_const, :AcceleratedRactorFixture) if Object.const_defined?(:AcceleratedRactorFixture, false)
     end
   end
 
@@ -122,11 +117,9 @@ RSpec.describe "v2 runtime contracts" do
         end
       RULES
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(CapturedRactorFixture.new("a").tokens).to eq([[:A, "captured"]])
-      expect { Flexr::Generated.shareable!(CapturedRactorFixture) }.to raise_error(ArgumentError, /captured closures/)
-    ensure
-      Object.send(:remove_const, :CapturedRactorFixture) if Object.const_defined?(:CapturedRactorFixture, false)
+      klass = load_fixture(output)::CapturedRactorFixture
+      expect(klass.new("a").tokens).to eq([[:A, "captured"]])
+      expect { Flexr::Generated.shareable!(klass) }.to raise_error(ArgumentError, /captured closures/)
     end
   end
 
@@ -152,13 +145,11 @@ RSpec.describe "v2 runtime contracts" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(ReferenceRactorFixture.new("é").tokens).to eq([[:WORD, "é"]])
-      expect { Flexr::Generated.shareable!(ReferenceRactorFixture) }
+      klass = load_fixture(output)::ReferenceRactorFixture
+      expect(klass.new("é").tokens).to eq([[:WORD, "é"]])
+      expect { Flexr::Generated.shareable!(klass) }
         .to raise_error(ArgumentError, /firstmatch reference patterns/)
-      expect(ReferenceRactorFixture.new("a").tokens).to eq([[:WORD, "a"]])
-    ensure
-      Object.send(:remove_const, :ReferenceRactorFixture) if Object.const_defined?(:ReferenceRactorFixture, false)
+      expect(klass.new("a").tokens).to eq([[:WORD, "a"]])
     end
   end
 

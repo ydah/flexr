@@ -34,13 +34,11 @@ RSpec.describe "lexer test helpers" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(TestHelperGeneratedLexer).to tokenize("12", chunk_size: 1).as([[:INTEGER, 12]])
+      klass = load_fixture(output)::TestHelperGeneratedLexer
+      expect(klass).to tokenize("12", chunk_size: 1).as([[:INTEGER, 12]])
       expect do
-        expect(TestHelperGeneratedLexer).to tokenize("12", max_token_size: 1).as([])
+        expect(klass).to tokenize("12", max_token_size: 1).as([])
       end.to raise_error(Flexr::Runtime::TokenTooLargeError)
-    ensure
-      Object.send(:remove_const, :TestHelperGeneratedLexer) if Object.const_defined?(:TestHelperGeneratedLexer, false)
     end
   end
 

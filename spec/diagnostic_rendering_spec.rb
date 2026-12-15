@@ -143,10 +143,8 @@ RSpec.describe "CLI diagnostic source context" do
       generator = Flexr::Generator.new(@path, output: generated_path)
       generator.generate
       expect(generator.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
-      load generated_path
-      expect(DiagnosticSourceFixture.__flexr_compiled.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
-    ensure
-      Object.send(:remove_const, :DiagnosticSourceFixture) if Object.const_defined?(:DiagnosticSourceFixture, false)
+      klass = load_fixture(generated_path)::DiagnosticSourceFixture
+      expect(klass.__flexr_compiled.diagnostics.find { |item| item.code == "FLEXR-W001" }.note).to eq(note)
     end
   end
 

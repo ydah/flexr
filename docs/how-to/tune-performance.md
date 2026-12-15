@@ -130,10 +130,11 @@ require "benchmark"
 
 input = (File.read("corpus/page0.html") * 2000).freeze
 results = %w[markup_plain.rb markup_profiled.rb].map do |path|
-  Object.send(:remove_const, :Markup) if defined?(Markup)
-  load "./#{path}"
-  time = Array.new(5) { Benchmark.realtime { 10.times { Markup.new(input).tokens } } }.min
-  [path, Markup.new(input).tokens, time]
+  scope = Module.new
+  load "./#{path}", scope
+  lexer = scope::Markup
+  time = Array.new(5) { Benchmark.realtime { 10.times { lexer.new(input).tokens } } }.min
+  [path, lexer.new(input).tokens, time]
 end
 puts "same tokens: #{results[0][1] == results[1][1]}"
 results.each { |path, _, time| puts format("%-20s %.3fs", path, time) }

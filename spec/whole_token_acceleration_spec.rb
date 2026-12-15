@@ -116,11 +116,10 @@ RSpec.describe "whole-token acceleration" do
       [{}, { backend: :direct }, { table_compression: :rows }, { table_compression: :full },
        { table_format: :packed }].each do |options|
         Flexr::Generator.new(spec, output: output, options: options).generate
-        load output
+        klass = load_fixture(output)::WholeTokenFixture
         ["abx123;ax;", StringIO.new("abx123;ax;")].each do |input|
-          expect(WholeTokenFixture.new(input, chunk_size: 1).tokens).to eq(expected)
+          expect(klass.new(input, chunk_size: 1).tokens).to eq(expected)
         end
-        Object.send(:remove_const, :WholeTokenFixture)
       end
       Flexr::Generator.new(spec, output: output, options: { standalone: true }).generate
       script = 'load ARGV.fetch(0); puts JSON.generate(WholeTokenFixture.new("abx123;ax;".freeze).tokens)'
@@ -141,8 +140,6 @@ RSpec.describe "whole-token acceleration" do
       stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", runner, output)
       expect(status).to be_success, stderr
       expect(JSON.parse(stdout)).to eq(JSON.parse(JSON.generate(expected)))
-    ensure
-      Object.send(:remove_const, :WholeTokenFixture) if Object.const_defined?(:WholeTokenFixture, false)
     end
   end
 end

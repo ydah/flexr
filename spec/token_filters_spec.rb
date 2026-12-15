@@ -256,14 +256,12 @@ RSpec.describe "previous-token rule filters" do
       File.binwrite(path, source.sub("SlashLexer", "SharedSlashLexer"))
       output = File.join(directory, "shared.rb")
       Flexr::Generator.new(path, output: output).generate
-      load output
-      Flexr::Generated.shareable!(SharedSlashLexer)
-      expect(Ractor.shareable?(SharedSlashLexer.__flexr_token_filters)).to be(true)
-      worker = Ractor.new { SharedSlashLexer.new("a / b / c").tokens + SharedSlashLexer.new("/ b / c").tokens }
+      klass = load_fixture(output)::SharedSlashLexer
+      Flexr::Generated.shareable!(klass)
+      expect(Ractor.shareable?(klass.__flexr_token_filters)).to be(true)
+      worker = Ractor.new(klass) { |shared| shared.new("a / b / c").tokens + shared.new("/ b / c").tokens }
       result = worker.respond_to?(:value) ? worker.value : worker.take
       expect(result.map(&:first)).to eq(%i[IDENT DIV IDENT DIV IDENT REGEX IDENT])
-    ensure
-      Object.send(:remove_const, :SharedSlashLexer) if Object.const_defined?(:SharedSlashLexer, false)
     end
   end
 

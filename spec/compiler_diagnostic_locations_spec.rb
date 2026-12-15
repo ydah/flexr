@@ -9,8 +9,6 @@ RSpec.describe "compiler diagnostic locations" do
       @output_path = File.join(directory, "lexer.rb")
       example.run
     end
-  ensure
-    Object.send(:remove_const, :CompilerLocationFixture) if Object.const_defined?(:CompilerLocationFixture, false)
   end
 
   def write_spec(body)
@@ -120,10 +118,10 @@ RSpec.describe "compiler diagnostic locations" do
       (?m:.)  emit :OTHER
     RUBY
     Flexr::Generator.new(@path, output: @output_path).generate
-    load @output_path
+    klass = load_fixture(@output_path)::CompilerLocationFixture
 
     ["aabac", StringIO.new("aabac")].each do |input|
-      tokens = CompilerLocationFixture.new(input, chunk_size: 1).tokens
+      tokens = klass.new(input, chunk_size: 1).tokens
       expect(tokens.map { |token| [token.type, token.value, token.location.byte_begin, token.location.byte_end] })
         .to eq([[:OTHER, "a", 0, 1], [:B, "b", 2, 3], [:OTHER, "a", 3, 4], [:OTHER, "c", 4, 5]])
     end
@@ -162,8 +160,8 @@ RSpec.describe "compiler diagnostic locations" do
     expect(generated_warnings.map(&:location).uniq).to eq([span(statement)])
     expect(generated_warnings.map(&:message)).to match_array(warnings.map { |item| item.fetch("message") })
 
-    load @output_path
-    expect(CompilerLocationFixture.__flexr_compiled.diagnostics.map(&:to_h))
+    klass = load_fixture(@output_path)::CompilerLocationFixture
+    expect(klass.__flexr_compiled.diagnostics.map(&:to_h))
       .to eq(generated_warnings.map(&:to_h))
   end
 

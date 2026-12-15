@@ -9,8 +9,6 @@ RSpec.describe "state diagnostic locations" do
       @output_path = File.join(directory, "lexer.rb")
       example.run
     end
-  ensure
-    Object.send(:remove_const, :StateLocationFixture) if Object.const_defined?(:StateLocationFixture, false)
   end
 
   def write_spec(body)
@@ -48,8 +46,8 @@ RSpec.describe "state diagnostic locations" do
     generated_warnings = generator.diagnostics.select { |item| item.code == "FLEXR-W002" }
     expect(generated_warnings.map(&:location)).to eq([span(statement), span(statement)])
 
-    load @output_path
-    expect(StateLocationFixture.__flexr_compiled.diagnostics.select { |item| item.code == "FLEXR-W002" }.map(&:to_h))
+    klass = load_fixture(@output_path)::StateLocationFixture
+    expect(klass.__flexr_compiled.diagnostics.select { |item| item.code == "FLEXR-W002" }.map(&:to_h))
       .to eq(generated_warnings.map(&:to_h))
   end
 

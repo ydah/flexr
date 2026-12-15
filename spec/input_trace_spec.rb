@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "stringio"
 
 RSpec.describe "input tracing" do
@@ -301,15 +302,11 @@ RSpec.describe "input tracing" do
       path = File.join(directory, "absolute.flexr")
       File.write(path, "%%\na  emit :A\n%%\nclass ::AbsoluteTraceFixture < Flexr::Lexer\nend\n")
       [[], ["--generated"]].each do |mode|
-        Object.send(:remove_const, :AbsoluteTraceFixture) if Object.const_defined?(:AbsoluteTraceFixture, false)
-        output = StringIO.new
-        errors = StringIO.new
-        status = Flexr::CLI.run(["trace", path, "--input", "a", "--format", "json", *mode], out: output, err: errors)
-        expect(status).to eq(0), errors.string
-        expect(JSON.parse(output.string).fetch("steps").first.fetch("text")).to eq("a")
+        output, errors, status = Open3.capture3(RbConfig.ruby, File.expand_path("../exe/flexr", __dir__),
+                                                "trace", path, "--input", "a", "--format", "json", *mode)
+        expect(status).to be_success, errors
+        expect(JSON.parse(output).fetch("steps").first.fetch("text")).to eq("a")
       end
     end
-  ensure
-    Object.send(:remove_const, :AbsoluteTraceFixture) if Object.const_defined?(:AbsoluteTraceFixture, false)
   end
 end

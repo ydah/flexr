@@ -99,8 +99,6 @@ RSpec.describe "token channels" do
         expect(JSON.parse(stdout)).to eq([["comment", "#"], ["COLON", ":"], ["NOTE", "@"], ["comment", "x"]])
       end
     end
-  ensure
-    Object.send(:remove_const, :EvaluatedChannels) if Object.const_defined?(:EvaluatedChannels, false)
   end
 
   it "labels hidden rules in explain, DOT and both trace views" do

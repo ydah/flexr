@@ -108,10 +108,8 @@ RSpec.describe "lexer language assertions" do
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
-      load output
-      expect(LanguageAssertionsGenerated).to tokenize_like(runtime)
-    ensure
-      Object.send(:remove_const, :LanguageAssertionsGenerated) if Object.const_defined?(:LanguageAssertionsGenerated, false)
+      klass = load_fixture(output)::LanguageAssertionsGenerated
+      expect(klass).to tokenize_like(runtime)
     end
   end
 

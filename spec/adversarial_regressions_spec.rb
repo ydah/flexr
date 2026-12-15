@@ -98,17 +98,14 @@ RSpec.describe "adversarial regressions" do
       RUBY
 
       Flexr::Generator.new(source, output: output).generate
-      load output
+      klass = load_fixture(output)::AdversarialGeneratedLexer
 
-      expect(AdversarialGeneratedLexer.new("\xFFa".b).tokens)
+      expect(klass.new("\xFFa".b).tokens)
         .to eq([[:VALUES, [2]], [:WORD, "reject"], [:DONE, ""]])
 
       File.write(source, "%backend firstmatch\n%%\na  reject!\n%%\nclass RejectedGeneratedLexer < Flexr::Lexer\nend\n")
       expect { Flexr::Generator.new(source).generate }
         .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E013") }
-    ensure
-      Object.send(:remove_const, :AdversarialGeneratedLexer) if
-        Object.const_defined?(:AdversarialGeneratedLexer, false)
     end
   end
 
