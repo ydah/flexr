@@ -32,7 +32,28 @@ module Flexr
         interpreter.set_temporary_name("Flexr::Runtime::Interpreter(#{lexer_class.name || 'anonymous lexer'}: #{layouts.join(', ')})")
         ScanKernel.define(interpreter, :interpreter, layouts: layouts)
         interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {} })
+        config = lexer_class.__flexr_config
+        if config.backend != :firstmatch && !config.options[:shortest_states] && compiled.rules.none?(&:trailing) &&
+            !lexer_class.__flexr_token_filters && compiled.machines.one?
+          interpreter.include(SingleMachine)
+        end
         interpreter.prepend(SharedTables)
+      end
+
+      module SingleMachine
+        def initialize(lexer)
+          super
+          machine = @compiled.machines.fetch(:initial)
+          @fixed_machine = machine if @scan_source && !machine.whole_tokens && !lexer.scan_steps_guarded? &&
+            !lexer.token_limit_required? && fast_path?(machine)
+        end
+
+        def scan(expected = nil)
+          return super unless @fixed_machine && !expected
+
+          position = @lexer.byte_pos
+          scan_fixed_source(@fixed_machine, position, @scan_source) if @lexer.valid_utf8_at?(position)
+        end
       end
 
       module SharedTables
@@ -53,6 +74,7 @@ module Flexr
       module Construction
         def new(lexer, ...)
           return super unless equal?(Interpreter) && Ractor.main? && !lexer.class.frozen? && !lexer.class.__flexr_generated?
+          return super unless instance_method(:scan).owner.equal?(ShortestMatch)
           return super unless SCANNER_METHODS.all? { |name| instance_method(name).owner.equal?(Interpreter) }
 
           lexer.class.__flexr_interpreter.new(lexer, ...)

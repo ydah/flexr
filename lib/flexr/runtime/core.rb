@@ -58,7 +58,7 @@ module Flexr
     def next_token(expect: nil)
       if expect.nil? && @generated_loop
         token = __flexr_generated_next_token
-        return token unless token == false
+        return token unless false.equal?(token)
       end
 
       unless expect.nil?
@@ -394,13 +394,16 @@ module Flexr
     def last_location
       line_begin = @text_line || @line
       column_begin = @text_column || @column
-      line_end, column_end = location_after(
-        @text_start, @match_end, line: line_begin, column: column_begin
-      )
+      if @simple_location_input
+        line_end = line_begin
+        column_end = column_begin + @match_end - @text_start
+      else
+        line_end, column_end = location_after(@text_start, @match_end, line: line_begin, column: column_begin)
+      end
       Runtime::Location.new(
         filename: @filename, byte_begin: @text_start, byte_end: @match_end,
         line_begin: line_begin, line_end: line_end,
-        column_values: [column_begin, column_end],
+        column_values: [column_begin, column_end].freeze,
         eager_columns: self.class.__flexr_config.options[:eager_columns] == true
       )
     end

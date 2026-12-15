@@ -68,7 +68,7 @@ module Flexr
       end
 
       def byteslice(range, length = nil)
-        ensure_range(range, length)
+        ensure_range(range, length) unless @eof
         if @window_start.zero? && base_offset.zero?
           return length ? @source.byteslice(range, length) : @source.byteslice(range)
         end

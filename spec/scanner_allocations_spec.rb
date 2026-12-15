@@ -37,6 +37,23 @@ RSpec.describe "scanner allocations" do
     expect(allocated).to be < tokens.length * 2.5
   end
 
+  it "avoids temporary column pairs when emitting structured tokens" do
+    skip "allocation counts require CRuby" unless RUBY_ENGINE == "ruby"
+
+    lexer = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule("a", emit: :A)
+    end
+    input = ("a" * 10_000).freeze
+    lexer.new(input).tokens
+    before = GC.stat(:total_allocated_objects)
+    tokens = lexer.new(input).tokens
+    allocated = GC.stat(:total_allocated_objects) - before
+
+    expect(tokens.last.location.column_end).to eq(10_001)
+    expect(allocated).to be < tokens.length * 12
+  end
+
   it "returns the result of an exhausted action enumerator" do
     values = Enumerator.new { [:END, "done"] }
     lexer = Class.new(Flexr::Lexer) do

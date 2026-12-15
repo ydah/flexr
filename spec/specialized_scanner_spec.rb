@@ -2,7 +2,7 @@
 
 require "stringio"
 
-RSpec.describe "specialized direct scanner" do
+RSpec.describe "specialized scanner" do
   let(:source) do
     <<~RUBY
       require "flexr"
@@ -25,7 +25,7 @@ RSpec.describe "specialized direct scanner" do
         super(rule)
       end
       expect(scanner).to receive(:__flexr_generated_next_token).exactly(3).times.and_call_original
-      expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct)
+      expect(scanner).not_to receive(:scan_one)
       expect(scanner.tokens).to eq([[:WORD, "abc"], [:NUMBER, 123]])
       expect(observed).to eq([1, 0, 2])
       expect(scanner.byte_pos).to eq(7)
@@ -44,7 +44,7 @@ RSpec.describe "specialized direct scanner" do
 
       tokens = trace.enable(target_thread: Thread.current) { scanner.tokens }
       expect(calls[:__flexr_generated_token_batch]).to eq(1)
-      expect(calls[:__flexr_generated_scan_stable_direct]).to eq(0)
+      expect(calls[:scan_one]).to eq(0)
       expect(tokens).to eq(([[:WORD, "abc"], [:NUMBER, 123]] * 20) + [[:WORD, "xyz"]])
       expect(scanner.text).to equal(tokens.last.last)
       expect(scanner.last_location).to have_attributes(byte_begin: 160, byte_end: 163, column_begin: 161, column_end: 164)
@@ -197,8 +197,8 @@ RSpec.describe "specialized direct scanner" do
       mutable = lexer.new(+"abc", freeze_input: false)
       utf8 = lexer.new("é")
       custom = lexer.new(Class.new(String).new("abc").freeze)
-      [filtered, streaming, mutable, utf8, custom].each do |scanner|
-        expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct)
+      [streaming, mutable, custom].each do |scanner|
+        expect(scanner.send(:__flexr_generated_next_token)).to be(false)
       end
       expect(filtered.next_token(expect: [:WORD])).to eq([:WORD, "abc"])
       expect(streaming.tokens).to eq([[:WORD, "abc"]])
@@ -212,7 +212,7 @@ RSpec.describe "specialized direct scanner" do
     with_lexer(source) do |lexer|
       guarded = lexer.new("abc", cancellation: -> { false })
       recovery = lexer.new("!abc", error_mode: :token)
-      [guarded, recovery].each { |scanner| expect(scanner).not_to receive(:__flexr_generated_scan_stable_direct) }
+      [guarded, recovery].each { |scanner| expect(scanner.send(:__flexr_generated_next_token)).to be(false) }
       expect(guarded.tokens).to eq([[:WORD, "abc"]])
       expect(recovery.tokens).to eq([[:error, "!"], [:WORD, "abc"]])
     end
@@ -227,16 +227,83 @@ RSpec.describe "specialized direct scanner" do
     end
   end
 
-  it "omits specialization for additional matching or stream capabilities and the table backend" do
+  it "omits specialization for additional matching or stream capabilities" do
     [
-      source.sub("backend :direct", "backend :table"),
       source.sub("rule(/[a-z]+/, emit: :WORD)", 'rule(/[a-z]+/, followed_by: " ", emit: :WORD)'),
       source.sub("rule(/[ ]+/, skip: true)", 'rule(/\R/, skip: true)'),
       source.sub("backend :direct", "backend :direct\n  option :input_stack")
     ].each do |specification|
       with_lexer(specification) do |lexer|
-        expect(lexer.private_method_defined?(:__flexr_generated_scan_stable_direct)).to be(false)
+        expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(false)
       end
+    end
+  end
+
+  it "batches small default and auto tables and keeps the cursor on the last match" do
+    ["", "backend :auto"].each do |backend|
+      with_lexer(source.sub("backend :direct", backend)) do |lexer|
+        scanner = lexer.new("abc 123 " * 32)
+        expect(scanner.send(:__flexr_generated_token_batch)).to eq([[:WORD, "abc"], [:NUMBER, 123]] * 32)
+        expect(scanner.byte_pos).to eq(256)
+        expect(scanner.text).to eq(" ")
+      end
+    end
+  end
+
+  it "uses the stable loop across state changes and runs opaque actions just once" do
+    specification = source.sub("backend :direct", <<~'RUBY')
+      rule("#") { push_state :comment }
+      state :comment do
+        rule(/[a-z]+/) { emit :COMMENT, [text.upcase, line] }
+        rule(/\n/) { pop_state }
+      end
+    RUBY
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new("abc#hi\n123 " * 32)
+      expect(scanner).not_to receive(:scan_one)
+      expected = (1..32).flat_map { |line| [[:WORD, "abc"], [:COMMENT, ["HI", line]], [:NUMBER, 123]] }
+      expect(scanner.tokens).to eq(expected)
+      expect(scanner.state).to eq(:initial)
+      expect(scanner.line).to eq(33)
+    end
+  end
+
+  it "falls back at memoized suffixes without rescanning a long failed tail for each token" do
+    specification = source.sub("rule(/[a-z]+/, emit: :WORD)", <<~RUBY)
+      rule("a", emit: :A)
+      rule(/a*b/, emit: :AB)
+    RUBY
+    with_lexer(specification) do |lexer|
+      input = ("a" * 512).freeze
+      scanner = lexer.new(input)
+      expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(true)
+      reads = 0
+      trace = TracePoint.new(:c_call) { |event| reads += 1 if event.method_id == :getbyte && event.self.equal?(input) }
+      expect(trace.enable { scanner.tokens }).to eq([[:A, "a"]] * 512)
+      expect(reads).to be <= input.bytesize * 8
+      expect(lexer.new("#{input}b").tokens).to eq([[:AB, "#{input}b"]])
+    end
+  end
+
+  it "batches a simple prefix without replaying opaque actions" do
+    specification = source.sub("text.to_i", "(@count = @count.to_i + 1)")
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new("#{'abc ' * 64}1 abc 2")
+      calls = []
+      trace = TracePoint.new(:call) { |event| calls << event.method_id if event.self.equal?(scanner) }
+      tokens = trace.enable { scanner.tokens }
+      expect(tokens).to eq(([[:WORD, "abc"]] * 64) + [[:NUMBER, 1], [:WORD, "abc"], [:NUMBER, 2]])
+      expect(calls.count(:execute)).to be < 10
+      expect(scanner.text).to eq("2")
+    end
+  end
+
+  it "batches uppercase conversions without losing the original text" do
+    specification = source.sub("text.to_i", "text.upcase").sub("[0-9]+", "[0-9][a-z]+")
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new("#{'abc 7x ' * 32}8y")
+      expect(scanner.send(:__flexr_generated_token_batch)).to eq(([[:WORD, "abc"], [:NUMBER, "7X"]] * 32) + [[:NUMBER, "8Y"]])
+      expect(scanner.text).to eq("8y")
     end
   end
 

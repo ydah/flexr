@@ -18,10 +18,10 @@ module Flexr
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
     INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
 
-    BATCH_EMISSION = /\Aemit :([A-Za-z_]\w*)(?:,\s*(text|true|false|nil|text\.to_f|text\.to_i|text\.byteslice\(1\.\.\.-1\)))?\z/
+    BATCH_EMISSION = /\Aemit :([A-Za-z_]\w*)(?:,\s*(text|true|false|nil|text\.upcase|text\.to_f|text\.to_i|text\.byteslice\(1\.\.\.-1\)))?\z/
     BATCH_VALUES = {
       nil => [:text], "text" => [:text], "true" => [:literal, true], "false" => [:literal, false], "nil" => [:literal, nil],
-      "text.to_f" => [:float], "text.to_i" => [:integer], "text.byteslice(1...-1)" => [:interior]
+      "text.upcase" => [:upcase], "text.to_f" => [:float], "text.to_i" => [:integer], "text.byteslice(1...-1)" => [:interior]
     }.transform_values(&:freeze).freeze
 
     RUNTIME_SOURCES = %w[
@@ -221,14 +221,14 @@ module Flexr
       install = "#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n" if contexts
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
-      stable_direct = profile.nil? && !token_filters && stable_direct?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_direct && !standalone?(parsed)
+      stable_scan = profile.nil? && !token_filters && stable_scan?(parsed, compiled, capabilities)
+      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed)
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
         parser_contexts: !contexts.nil?, profile: profile,
-        token_filters: token_filters, stable_direct: stable_direct, batch_actions: batch,
+        token_filters: token_filters, stable_scan: stable_scan, batch_actions: batch,
         deferred_acceleration: deferred_acceleration
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
@@ -287,11 +287,11 @@ module Flexr
       Source::Passthrough.insert_after_preamble(result, notice)
     end
 
-    def stable_direct?(parsed, compiled, capabilities)
-      return false unless effective_backend(parsed) == :direct && compiled.machines.one? && !@legacy_ruby
+    def stable_scan?(parsed, compiled, capabilities)
+      return false if @legacy_ruby || !%i[direct table].include?(effective_backend(parsed))
+      return false if effective_backend(parsed) == :table && (standalone?(parsed) || !Codegen::Table.small?(compiled))
       return false if effective_options(parsed)[:allow_empty_match]
-      machine = compiled.machines.fetch(:initial)
-      return false if machine.backup_memo_states || machine.dfa.context_dependent_end?
+      return false if compiled.machines.values.any? { |machine| machine.dfa.context_dependent_end? }
 
       capabilities.names.all? { |name| %i[longest opaque_actions priority].include?(name) }
     end
@@ -302,16 +302,16 @@ module Flexr
       actions = parsed.rules.map do |rule|
         next [:skip] if rule.action == :skip
         next [:text, rule.action[1]] if rule.action.is_a?(Array) && rule.action.first == :emit
-        next unless rule.bind_action && !rule.reads_locals
+        next [:fallback] unless rule.bind_action && !rule.reads_locals
 
         body = inline_simple_action(rule.action_source)
         match = BATCH_EMISSION.match(body) if body
-        next unless match
+        next [:fallback] unless match
 
         kind, value = BATCH_VALUES.fetch(match[2])
         [kind, match[1].to_sym, value]
       end
-      actions if actions.all?
+      actions if actions.any? { |kind,| kind != :fallback }
     end
 
     def generation_profile(parsed, compiled, optimize:)
@@ -859,6 +859,9 @@ module Flexr
       body = source.to_s.strip
       return if body.include?('#{') || body.match?(/text\.byteslice\([^)]*[A-Za-z_]/)
       body = body[1...-1].strip if body.start_with?("{") && body.end_with?("}")
+      body = body[2...-3].strip if body.start_with?("do") && body.end_with?("end")
+      return body if BATCH_EMISSION.match?(body)
+
       match = INLINE_EMIT.match(body)
       return unless match
 
