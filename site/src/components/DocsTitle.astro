@@ -13,6 +13,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <PageTitle />
 <nav class="documentation-version" aria-label="Documentation version">
+  <a href={`${base}/`}>Documentation index</a>
+  {!isStable && <a href={`${base}/manual.html`}>Reference manual</a>}
   <a href={`${base}/${isStable ? id : counterpart}/`} aria-current={isStable ? 'page' : undefined}>Stable {stableReleaseTag}</a>
   <a href={`${base}/${isStable ? counterpart : id}/`} aria-current={isStable ? undefined : 'page'}>main</a>
 </nav>
@@ -20,6 +22,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 <style>
   .documentation-version {
     display: flex;
+    flex-wrap: wrap;
     gap: 1rem;
     font-size: var(--sl-text-sm);
   }

@@ -18,8 +18,8 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="https://ydah.github.io/flexr/playground/">Playground</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://ydah.github.io/flexr/">Product site</a>
+  <a href="https://ydah.github.io/flexr/">Documentation</a> ·
+  <a href="https://ydah.github.io/flexr/manual.html">Reference manual</a>
 </p>
 
 ---
@@ -102,6 +102,7 @@ to inspect its tokens, diagnostics, and match decisions.
 ## Documentation
 
 - [Calculator tutorial](docs/tutorial/build-a-calculator-lexer.md) walks through building, checking, and generating a lexer.
+- [Reference manual](doc/manual/manual.md) describes the rule file, commands and scanner interface in one document.
 - [Documentation map](docs/README.md) links to how-to guides, including parser integration and migration.
 - [Reference](docs/reference/README.md) covers the DSL, CLI, diagnostics, and API stability.
 - [Examples](examples/) contains runnable lexers and parser integrations.
