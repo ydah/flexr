@@ -16,7 +16,7 @@ module Flexr
     end
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
-    INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|upcase|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|upcase|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
+    INLINE_EMIT_ARGUMENTS = /\A(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line)(?:\s*,\s*(?::[A-Za-z_]\w*|true|false|nil|-?\d+(?:\.\d+)?|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|text(?:\.(?:to_f|to_i|bytesize|byteslice\([^()\n]+\)))?|lineno|line))*\z/
 
     BATCH_EMISSION = /\Aemit :([A-Za-z_]\w*)(?:,\s*(text|true|false|nil|text\.upcase|text\.to_f|text\.to_i|text\.byteslice\(1\.\.\.-1\)))?\z/
     BATCH_VALUES = {
@@ -860,6 +860,8 @@ module Flexr
       return if body.include?('#{') || body.match?(/text\.byteslice\([^)]*[A-Za-z_]/)
       body = body[1...-1].strip if body.start_with?("{") && body.end_with?("}")
       body = body[2...-3].strip if body.start_with?("do") && body.end_with?("end")
+      return body if BATCH_EMISSION.match?(body)
+
       match = INLINE_EMIT.match(body)
       return unless match
 
