@@ -416,6 +416,19 @@ RSpec.describe "single scan kernel" do
       scanner.instance_variable_get(:@interpreter)
     end
 
+    it "skips unused matching policies on plain input but still filters parser expectations" do
+      lexer = Class.new(Flexr::Lexer) do
+        rule("if", emit: :IF)
+        rule(/[a-z]+/, emit: :WORD)
+      end
+      scanner = lexer.new("ifif")
+      calls = []
+      trace = TracePoint.new(:call) { |event| calls << event.defined_class if event.method_id == :scan }
+      expect(trace.enable { scanner.next_token }).to eq([:WORD, "ifif"])
+      expect(calls).not_to include(Flexr::Runtime::ShortestMatch, Flexr::Runtime::TaggedTrailing)
+      expect(lexer.new("if").next_token(expect: [:WORD])).to eq([:WORD, "if"])
+    end
+
     it "generates each runtime lexer's scanners for its own table layouts" do
       words = Class.new(Flexr::Lexer) do
         rule(/[a-z]+/, emit: :WORD)

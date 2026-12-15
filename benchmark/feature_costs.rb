@@ -20,6 +20,14 @@ module Flexr
       VARIANTS = %w[without with].freeze
 
       CASES = {
+        "next_token" => ["alpha beta ", [WORD, SKIP_SPACE], [WORD, SKIP_SPACE]],
+        "struct" => ["alpha beta ", [WORD, SKIP_SPACE], ["token_kind :struct", WORD, SKIP_SPACE]],
+        "states" => [
+          "alpha #comment\nbeta ",
+          [WORD, SKIP_SPACE, 'rule(/#[^\n]*\n/, skip: true)'],
+          [WORD, SKIP_SPACE, 'rule("#") { push_state :comment }', "state :comment do",
+           '  rule(/[^\n]+/, skip: true)', '  rule(/\n/) { pop_state }', "end"]
+        ],
         "captures" => [
           "alpha beta ",
           ['rule(/[a-z]+/) { emit :WORD, text }', SKIP_SPACE],
@@ -98,10 +106,12 @@ module Flexr
           input.freeze if options[:input_mode] == "frozen"
           [name, measure(name, bodies, input, options.fetch(:iterations))]
         end
-        check = compare_unused(baseline, report, options.fetch(:threshold)) if options[:baseline]
-        report["unused_regression_check"] = check if check
+        if options[:baseline]
+          report["unused_regression_check"] = compare(baseline, report, options.fetch(:threshold), "without")
+          report["scanner_regression_check"] = compare(baseline, report, options.fetch(:threshold), "with")
+        end
         out.puts JSON.pretty_generate(report)
-        check && !check.fetch("passed") ? 1 : 0
+        report.values_at("unused_regression_check", "scanner_regression_check").compact.all? { |check| check.fetch("passed") } ? 0 : 1
       rescue ArgumentError, OptionParser::ParseError, SystemCallError, JSON::ParserError => e
         err.puts "feature benchmark error: #{e.message}"
         2
@@ -138,7 +148,10 @@ module Flexr
               raise "#{name}/#{variant}/#{mode} returned no tokens" if tokens.empty?
 
               digest = Digest::SHA256.new
-              tokens.each { |token| digest << Marshal.dump(token) }
+              tokens.each do |token|
+                token = [token.type, token.value] if token.is_a?(Runtime::Token)
+                digest << Marshal.dump(token)
+              end
               token_digests[[variant, mode]] = digest.hexdigest
               rate = throughput(tokenize, input.bytesize, iterations)
               [mode, { "prepare_seconds" => prepare, "bytes_per_second" => rate }]
@@ -163,9 +176,9 @@ module Flexr
 
         case name
         when "channels" then scanner.tokens(channels: :all)
-        when "expect"
+        when "expect", "next_token"
           output = []
-          while (token = scanner.next_token(expect: [:WORD]))
+          while (token = name == "expect" ? scanner.next_token(expect: [:WORD]) : scanner.next_token)
             output << token
           end
           output
@@ -189,7 +202,7 @@ module Flexr
         Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
 
-      def compare_unused(baseline, report, threshold)
+      def compare(baseline, report, threshold, variant)
         keys = %w[schema ruby engine input_mode]
         raise ArgumentError, "baseline differs in #{keys.join(', ')}" unless baseline.is_a?(Hash) &&
           baseline.values_at(*keys) == report.values_at(*keys)
@@ -197,14 +210,16 @@ module Flexr
         minimum = 1 - threshold
         features = baseline.fetch("features")
         failed = report.fetch("features").flat_map do |name, result|
+          next [] if variant == "with" && !%w[states struct next_token].include?(name)
+
           previous = features.fetch(name)
           raise ArgumentError, "#{name} baseline fixture differs" unless previous.fetch("fixture_sha256") == result.fetch("fixture_sha256")
 
           MODES.filter_map do |mode|
-            before = previous.fetch("without").fetch(mode).fetch("bytes_per_second")
+            before = previous.fetch(variant).fetch(mode).fetch("bytes_per_second")
             raise ArgumentError, "invalid #{name}/#{mode} baseline throughput" unless before.is_a?(Numeric) && before.positive? && before.finite?
 
-            ratio = result.fetch("without").fetch(mode).fetch("bytes_per_second") / before
+            ratio = result.fetch(variant).fetch(mode).fetch("bytes_per_second") / before
             { "feature" => name, "mode" => mode, "ratio" => ratio } if ratio < minimum
           end
         end

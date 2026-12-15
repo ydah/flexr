@@ -16,67 +16,50 @@ end
 module JsonExample
   class Lexer < Flexr::Lexer
     Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 3, compiler_version: "<compiler-version>", runtime_abi_version: 3, unicode_version: "17.0.0", capabilities: [:longest, :opaque_actions]}, rules: { index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], patterns: [[/[ \t\r\n]+/], [/\{/], [/\}/], [/\[/], [/\]/], [/:/], [/,/], [/true/], [/false/], [/null/], [/-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/], [/"(?:\\.|[^"\\])*"/]], pattern_conditions: [[[0, 0, false, false]], [[1, 0, false, false]], [[2, 0, false, false]], [[3, 0, false, false]], [[4, 0, false, false]], [[5, 0, false, false]], [[6, 0, false, false]], [[7, 0, false, false]], [[8, 0, false, false]], [[9, 0, false, false]], [[10, 0, false, false]], [[11, 0, false, false]]], trailing: [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil], action: [:skip, [:emit, :LBRACE], [:emit, :RBRACE], [:emit, :LBRACKET], [:emit, :RBRACKET], [:emit, :COLON], [:emit, :COMMA], :__flexr_generated_method, :__flexr_generated_method, :__flexr_generated_method, :__flexr_generated_method, :__flexr_generated_method], states: [[:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial], [:initial]], bol_only: [false, false, false, false, false, false, false, false, false, false, false, false], end_anchor: [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil] }, backend: :direct, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [:LBRACE, :RBRACE, :LBRACKET, :RBRACKET, :COLON, :COMMA, :STRING, :NUMBER, :TRUE, :FALSE, :NULL], options: {}, eof_rules: {  }, states: [], inclusive_states: {initial: true}, compiled: { machines: { :initial => { state_name: :initial, dfa: {accepts: [[], [[0, 0, false, false]], [], [[6, 0, false, false]], [], [[10, 0, false, false]], [[10, 0, false, false]], [[5, 0, false, false]], [[3, 0, false, false]], [[4, 0, false, false]], [], [], [], [[1, 0, false, false]], [[2, 0, false, false]], [[11, 0, false, false]], [], [], [], [], [], [], [], [], [], [], [], [], [], [[10, 0, false, false]], [], [[10, 0, false, false]], [], [], [], [], [[9, 0, false, false]], [[7, 0, false, false]], [[8, 0, false, false]]], ec: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 7, 8, 9, 9, 9, 9, 9, 9, 9, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 21, 22, 23, 24, 24, 24, 25, 26, 26, 26, 27, 28, 29, 29, 29, 29, 29, 30, 31, 32, 33, 33, 33, 34, 35, 36, 37, 38, 38, 38, 38, 38, 39, 40, 41, 42, 42, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 43, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 46, 46, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 50, 51, 51, 52, 53, 53, 53, 54, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55], class_count: 56, state_count: 39, start: 0, rule_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], direct: {encoding: :base64, bits: 16, nxt: "//8BAAEA//8BAP//AQD//wIA/////wMABAD/////BQAGAAcA////////CAD//wkA//////////8KAP///////wsA////////DAD/////DQD//w4A////////////////////////////////////////AQABAP//AQD//wEA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8CAAIAAgACAAIAAgACAAIADwACAAIAAgACAAIAAgACAAIAAgACAAIAAgACABAAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAP//////////EQASABMAFAATABUAFgAXAP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wUABgD//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xgA/////////////xkA//////////////////8ZAP////////////////////////////////////////////////////////////////////////////////////////////////////////////8YAP//BgAGAP////8ZAP//////////////////GQD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////GgD//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xsA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8cAP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wIAAgD//wIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIA//////////8RABIAEwAUABMAFQAWABcA/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wIAAgACAP//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////EQD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////EQARABEA/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xEAEQD//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMAEwD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////EwATABMA/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA////////////////////////////////////////////////////////////////////////HQAdAP//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////HgD//x4A/////x8AHwD///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8gAP//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////IQD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////IgD///////////////////////////////////////////////////////////////////////////////////////8dAB0A/////xkA//////////////////8ZAP//////////////////////////////////////////////////////////////////////////////////////////////////////////////////HwAfAP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////x8AHwD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////IwD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////JAD//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////yUA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8mAP//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////", classes: 56}}, backup_recovery_states: [nil, nil, true, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true, true, true, true, true, true, true, true, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil] } }, states: [:initial], stats: {initial: {states: 39, classes: 56, accepting_states: 15}}, diagnostics: [] } })
-    def __flexr_generated_scan_stable_direct(source)
-      position = byte_pos
-      return unless valid_utf8_at?(position)
+    @__flexr_generated_tables = nil
+    def self.__flexr_generated_tables
+      return @__flexr_generated_tables if @__flexr_generated_tables
 
-      start, transitions, classes, ec, winners =
-        (@__flexr_generated_stable_layout ||= __flexr_generated_stable_layout)
-      current = start
-      cursor = position
-      while (byte = source.getbyte(cursor))
-        current = transitions[(current * classes) + ec[byte]]
-        break if current < 0
-
-        cursor += 1
-        if (rule = winners[current])
-          winner = rule
-          ending = cursor
+      tables = __flexr_compiled.machines.transform_values do |machine|
+        dfa = machine.dfa
+        winners = dfa.accepts.map { |entries| entries.first&.rule_index }
+        machine.backup_memo_states&.each_index do |state|
+          winners[state] = false if machine.backup_memo_states[state] && !winners[state]
         end
-      end
-      return unless winner
-
-      match = (@__flexr_generated_match ||= Flexr::Runtime::Match.new)
-      match.rule = winner
-      match.start_pos = position
-      match.end_pos = ending
-      match.total_end_pos = ending
-      match
-    end
-
-    def __flexr_generated_stable_layout
-      dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
-      rules = self.class.__flexr_rules
-      matches = dfa.accepts.map { |entries| rules.fetch(entries.first.rule_index) unless entries.empty? }
-      [dfa.start, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec, matches.freeze].freeze
+        [dfa.start, winners.freeze, dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec].freeze
+      end.freeze
+      @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
+      tables
     end
 
     # Scans, runs actions, and tracks locations until a token, keeping skipped tokens in this loop.
     # Returns false where next_token has to take over, such as at EOF or without a match.
     def __flexr_generated_next_token
       source = @__flexr_stable_scan_source
-      return false unless @generated_scanner && source && @valid_utf8_input && !@max_steps && !@cancellation &&
-        !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)
-      unless @__flexr_generated_direct_source.equal?(source)
-        return false unless source.instance_of?(String) && source.singleton_methods.empty?
+      return false unless @generated_scanner && source && !@on_error
+      unless @__flexr_generated_checked_source.equal?(source)
+        return false unless @valid_utf8_input && @error_mode == :raise && !@max_steps && !@cancellation &&
+          !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none) &&
+          source.instance_of?(String) && source.singleton_methods.empty?
 
-        @__flexr_generated_direct_source = source
+        @__flexr_generated_checked_source = source
       end
       limit = @stable_input_end
-      start, transitions, classes, ec, winners =
-        (@__flexr_generated_stable_layout ||= __flexr_generated_stable_layout)
+      tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)
+      rules = self.class.__flexr_rules
       while true
         position = @position
-        return false if position >= limit || @halted || @pending || @more_start || @state != :initial ||
+        return false if position >= limit || @halted || @pending || @more_start ||
           @__flexr_pending_inputs || @__flexr_input_frames
 
+        scan_state = @state
+        start, winners, direct_nxt, direct_classes, ec = tables.fetch(scan_state)
         current = start
         cursor = position
         winner = nil
         while (byte = source.getbyte(cursor))
-          current = transitions[(current * classes) + ec[byte]]
+          current = direct_nxt[(current * direct_classes) + ec[byte]]
           break if current < 0
-
           cursor += 1
           if (rule = winners[current])
             winner = rule
@@ -85,6 +68,7 @@ module JsonExample
         end
         return false unless winner
 
+        winner = rules.fetch(winner)
         @match_start = @text_start = position
         @match_end = ending
         @text_line = @line
@@ -98,7 +82,7 @@ module JsonExample
           finalize_more if @more_requested
           unless @position > position && @non_progress_signatures.empty?
             match = Flexr::Runtime::Match.new(rule: winner, start_pos: position, end_pos: ending, total_end_pos: ending)
-            ensure_progress!(match, :initial, empty_match: false)
+            ensure_progress!(match, scan_state, empty_match: false)
           end
           update_position
         ensure
@@ -111,17 +95,8 @@ module JsonExample
         return token
       end
     end
-    private :__flexr_generated_scan_stable_direct, :__flexr_generated_stable_layout, :__flexr_generated_next_token
+    private :__flexr_generated_next_token
     def scan_one
-      source = @__flexr_stable_scan_source
-      if source && @simple_location_input && @error_mode == :raise && !@on_error &&
-          !@max_steps && !@cancellation && !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)
-        return __flexr_generated_scan_stable_direct(source) if @__flexr_generated_direct_source.equal?(source)
-        if source.instance_of?(String) && source.singleton_methods.empty?
-          @__flexr_generated_direct_source = source
-          return __flexr_generated_scan_stable_direct(source)
-        end
-      end
       if @__flexr_generated_scan_state != @state
         machine = self.class.__flexr_compiled.machines.fetch(@state)
         @__flexr_generated_scan_state = @state
@@ -359,11 +334,10 @@ module JsonExample
       best
     end
     FLEXR_BATCH_OWNER = self
-    FLEXR_BATCH_ACCEPTS = [nil, 0, nil, 6, nil, 10, 10, 5, 3, 4, nil, nil, nil, 1, 2, 11, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 10, nil, 10, nil, nil, nil, nil, 9, 7, 8].freeze
     FLEXR_BATCH_TYPES = [nil, :LBRACE, :RBRACE, :LBRACKET, :RBRACKET, :COLON, :COMMA, :TRUE, :FALSE, :NULL, :NUMBER, :STRING].freeze
     FLEXR_BATCH_VALUES = [nil, nil, nil, nil, nil, nil, nil, true, false, nil, nil, nil].freeze
     FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
-    private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_ACCEPTS, :FLEXR_BATCH_TYPES,
+    private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
                      :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
 
     def __flexr_generated_token_batch
@@ -377,14 +351,13 @@ module JsonExample
         Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
         method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
 
-      dfa = self.class.__flexr_compiled.machines.fetch(:initial).dfa
-      layout = dfa.direct
-      tables = [dfa.start, layout.fetch(:nxt), layout.fetch(:classes), dfa.ec]
+      tables = self.class.__flexr_generated_tables.fetch(:initial)
       result = []
       progress = [0, nil, nil]
       limit = source.bytesize
       while progress[0] < limit
-        return unless __flexr_generated_token_chunk(source, limit, tables, result, progress)
+        status = __flexr_generated_token_chunk(source, limit, tables, result, progress)
+        return unless status
       end
       position, last_start, text = progress
 
@@ -403,9 +376,9 @@ module JsonExample
       @matched = text
       result
     end
+
     def __flexr_generated_token_chunk(source, limit, tables, result, progress)
-      start, transitions, classes, ec = tables
-      accepts = FLEXR_BATCH_ACCEPTS
+      start, winners, direct_nxt, direct_classes, ec = tables
       position = progress[0]
       # Bound each call so the JIT reaches the matching loop during a large input.
       stop = position + 256
@@ -415,11 +388,10 @@ module JsonExample
         cursor = position
         winner = nil
         while (byte = source.getbyte(cursor))
-          current = transitions[(current * classes) + ec[byte]]
+          current = direct_nxt[(current * direct_classes) + ec[byte]]
           break if current < 0
-
           cursor += 1
-          if (rule = accepts[current])
+          if (rule = winners[current])
             winner = rule
             ending = cursor
           end
@@ -460,7 +432,7 @@ module JsonExample
         position = ending
       end
       progress[0] = position
-      progress[1] = last_start
+      progress[1] = last_start if last_start
       progress[2] = text
       true
     end

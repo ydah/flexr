@@ -74,9 +74,16 @@ class NativeLexerTest < Minitest::Test
     stream, scans = native_calls { lexer.new(JSON_INPUT).each_token.to_a }
 
     assert_equal 1, batches
-    assert_operator scans, :>, 0
+    assert_equal 0, scans
     assert_equal expected, batch
     assert_equal expected, stream
+  end
+
+  def test_preserves_ruby_batches_for_artifacts_without_native_actions
+    lexer = load_json_lexer(File.read(File.join(ROOT, "benchmark/golden/json_lexer.rb")))
+    scanner = lexer.new(JSON_INPUT)
+    assert_nil scanner.__flexr_native_cursor
+    assert_equal lexer.new(JSON_INPUT).each_token.to_a, scanner.tokens
   end
 
   def test_disabling_native_works_after_building_the_lexer

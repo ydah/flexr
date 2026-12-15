@@ -16,6 +16,86 @@ end
 module WithRacc
   class RaccLexer < Flexr::Lexer
     Flexr::Generated.install_compiled!(self, { artifact: {schema_version: 3, compiler_version: "<compiler-version>", runtime_abi_version: 3, unicode_version: "17.0.0", capabilities: [:longest]}, rules: { index: [0, 1, 2, 3], patterns: [[/[ \t\r\n]+/], [/-?[0-9]+/], [/\+/], [/-/]], pattern_conditions: [[[0, 0, false, false]], [[1, 0, false, false]], [[2, 0, false, false]], [[3, 0, false, false]]], trailing: [nil, nil, nil, nil], action: [:skip, [:emit, :INTEGER], [:emit, :PLUS], [:emit, :MINUS]], states: [[:initial], [:initial], [:initial], [:initial]], bol_only: [false, false, false, false], end_anchor: [nil, nil, nil, nil] }, backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [:INTEGER, :PLUS, :MINUS], options: {}, eof_rules: {  }, states: [], inclusive_states: {initial: true}, compiled: { machines: { :initial => { state_name: :initial, dfa: {accepts: [[], [[0, 0, false, false]], [[2, 0, false, false]], [[3, 0, false, false]], [[1, 0, false, false]]], ec: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 8, 9, 10, 10, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12], class_count: 13, state_count: 5, start: 0, rule_ids: [0, 1, 2, 3], packed: {encoding: :base64, bits: 16, base: "AAABAAAAAQACAA==", default: "/////////////w==", next: "//8BAAEAAQABAAEAAQACAP//AwD//wQABAAEAA==", check: "//8AAAEAAAABAAAAAQAAAP//AAD//wAAAwAEAA=="}} } }, states: [:initial], stats: {initial: {states: 5, classes: 13, accepting_states: 4}}, diagnostics: [] } })
+    @__flexr_generated_tables = nil
+    def self.__flexr_generated_tables
+      return @__flexr_generated_tables if @__flexr_generated_tables
+
+      tables = __flexr_compiled.machines.transform_values do |machine|
+        dfa = machine.dfa
+        winners = dfa.accepts.map { |entries| entries.first&.rule_index }
+        machine.backup_memo_states&.each_index do |state|
+          winners[state] = false if machine.backup_memo_states[state] && !winners[state]
+        end
+        [dfa.start, winners.freeze, dfa.transitions.map { |row| row.values_at(*dfa.ec).freeze }.freeze].freeze
+      end.freeze
+      @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
+      tables
+    end
+
+    # Scans, runs actions, and tracks locations until a token, keeping skipped tokens in this loop.
+    # Returns false where next_token has to take over, such as at EOF or without a match.
+    def __flexr_generated_next_token
+      source = @__flexr_stable_scan_source
+      return false unless @generated_scanner && source && !@on_error
+      unless @__flexr_generated_checked_source.equal?(source)
+        return false unless @valid_utf8_input && @error_mode == :raise && !@max_steps && !@cancellation &&
+          !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none) &&
+          source.instance_of?(String) && source.singleton_methods.empty?
+
+        @__flexr_generated_checked_source = source
+      end
+      limit = @stable_input_end
+      tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)
+      rules = self.class.__flexr_rules
+      while true
+        position = @position
+        return false if position >= limit || @halted || @pending || @more_start ||
+          @__flexr_pending_inputs || @__flexr_input_frames
+
+        scan_state = @state
+        start, winners, transitions = tables.fetch(scan_state)
+        current = start
+        cursor = position
+        winner = nil
+        while (byte = source.getbyte(cursor))
+          current = transitions[current][byte]
+          break unless current
+          cursor += 1
+          if (rule = winners[current])
+            winner = rule
+            ending = cursor
+          end
+        end
+        return false unless winner
+
+        winner = rules.fetch(winner)
+        @match_start = @text_start = position
+        @match_end = ending
+        @text_line = @line
+        @text_column = @column
+        @matched = nil
+        @more_requested = false
+        @position = ending
+        @active_rule = winner
+        begin
+          execute(winner)
+          finalize_more if @more_requested
+          unless @position > position && @non_progress_signatures.empty?
+            match = Flexr::Runtime::Match.new(rule: winner, start_pos: position, end_pos: ending, total_end_pos: ending)
+            ensure_progress!(match, scan_state, empty_match: false)
+          end
+          update_position
+        ensure
+          @active_rule = nil
+        end
+        token = @pending
+        next unless token
+
+        @pending = nil
+        return token
+      end
+    end
+    private :__flexr_generated_next_token
     def scan_one
       if @__flexr_generated_scan_state != @state
         machine = self.class.__flexr_compiled.machines.fetch(@state)
@@ -229,6 +309,89 @@ module WithRacc
       end
       best
     end
+    FLEXR_BATCH_OWNER = self
+    FLEXR_BATCH_TYPES = [nil, :INTEGER, :PLUS, :MINUS].freeze
+    FLEXR_BATCH_VALUES = [nil, nil, nil, nil].freeze
+    FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
+    private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
+                     :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
+
+    def __flexr_generated_token_batch
+      source = @__flexr_stable_scan_source
+      return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
+        @stable_input_end >= 128 &&
+        @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+        !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
+        (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
+        source.singleton_methods.empty? && @valid_utf8_input &&
+        Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
+        method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
+
+      tables = self.class.__flexr_generated_tables.fetch(:initial)
+      result = []
+      progress = [0, nil, nil]
+      limit = source.bytesize
+      while progress[0] < limit
+        status = __flexr_generated_token_chunk(source, limit, tables, result, progress)
+        return unless status
+      end
+      position, last_start, text = progress
+
+      @position = @match_end = position
+      @match_start = @text_start = last_start
+      @matched = nil
+      if @simple_location_input
+        @text_line = @line = 1
+        @text_column = last_start + 1
+        @column = position + 1
+      else
+        @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
+        @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+      end
+      @bol = source.getbyte(position - 1) == 0x0a
+      @matched = text
+      result
+    end
+
+    def __flexr_generated_token_chunk(source, limit, tables, result, progress)
+      start, winners, transitions = tables
+      position = progress[0]
+      # Bound each call so the JIT reaches the matching loop during a large input.
+      stop = position + 256
+      stop = limit if stop > limit
+      while position < stop
+        current = start
+        cursor = position
+        winner = nil
+        while (byte = source.getbyte(cursor))
+          current = transitions[current][byte]
+          break unless current
+          cursor += 1
+          if (rule = winners[current])
+            winner = rule
+            ending = cursor
+          end
+        end
+        return unless winner
+
+        text = nil
+        case winner
+        when 0
+          nil
+        when 1, 2, 3
+          text = source.byteslice(position, ending - position)
+          result << [FLEXR_BATCH_TYPES[winner], text]
+        end
+        last_start = position
+        position = ending
+      end
+      progress[0] = position
+      progress[1] = last_start if last_start
+      progress[2] = text
+      true
+    end
+    private :__flexr_generated_token_chunk
+    private :__flexr_generated_token_batch
     def __flexr_generated_execute(rule)
       case rule.index
       when 0
@@ -242,6 +405,8 @@ module WithRacc
         instance_exec(&rule.action)
       end
     end
+    FLEXR_BATCH_ACTION_SOURCE = instance_method(:__flexr_generated_execute).source_location.map(&:freeze).freeze
+    private_constant :FLEXR_BATCH_ACTION_SOURCE
 
 
 

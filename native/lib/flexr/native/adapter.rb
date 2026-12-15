@@ -63,12 +63,13 @@ module Flexr
         return unless Native.enabled? && source.instance_of?(String) && source.singleton_methods.empty? &&
           @valid_utf8_input && !__flexr_recovers_unmatched? && !token_limit_required? && !scan_steps_guarded?
 
+        # Extending the scanner would disable Ruby batching even when no C batch is available.
+        return if @generated_loop && !self.class.const_defined?(:FLEXR_NATIVE_ACTIONS, false)
+
         @__flexr_native_cursor = Cursor.build(self)
         return unless @__flexr_native_cursor && @generated_scanner
 
         extend GeneratedScan
-        # The generated next_token loop scans without scan_one, which the native cursor replaces.
-        @generated_loop = false
       end
 
       attr_reader :__flexr_native_cursor

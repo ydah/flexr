@@ -46,7 +46,7 @@ RSpec.describe "generated automatic region acceleration" do
         rule("!") { begin_state :initial }
       end
     RUBY
-    lexer = generated_lexer(:auto, declarations: declarations).new("a@x!b")
+    lexer = generated_lexer(:auto, declarations: declarations).new("a@x!b", max_steps: 100)
 
     expect(lexer.next_token).to eq([:WORD, "a"])
     initial_layout = lexer.instance_variable_get(:@__flexr_generated_scan_layout)

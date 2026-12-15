@@ -7,7 +7,11 @@ module Flexr
 
       def initialize(filename: nil, byte_begin: nil, byte_end: nil, line_begin: nil, column_begin: nil,
                      line_end: nil, column_end: nil, column_values: nil, eager_columns: false)
-        @column_values = [column_begin || column_values&.first, column_end || column_values&.last].freeze
+        @column_values = if column_values&.frozen? && !column_begin && !column_end
+          column_values
+        else
+          [column_begin || column_values&.first, column_end || column_values&.last].freeze
+        end
         filename = -filename if filename.is_a?(String)
         column_begin ||= @column_values&.first if eager_columns
         column_end ||= @column_values&.last if eager_columns
