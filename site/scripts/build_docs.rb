@@ -59,6 +59,9 @@ Dir.chdir(File.expand_path("../..", __dir__)) do
     Dir[File.join(output, "*.html")].each do |page|
       File.write(page, File.read(page).gsub('href="https://ydah.github.io/flexr/', 'href="./'))
     end
+    # The dev server resolves the root through Astro's router.
+    FileUtils.mkdir_p("site/.astro")
+    FileUtils.mv(File.join(output, "index.html"), "site/.astro/rdoc-index.html")
     FileUtils.mkdir_p("site/public")
     FileUtils.cp_r(Dir[File.join(output, "*")].reject { |path| path.end_with?(".rid") }, "site/public")
   end

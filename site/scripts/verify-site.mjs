@@ -5,6 +5,7 @@ const root = resolve(new URL('..', import.meta.url).pathname);
 const japaneseGuide = 'src/content/docs/learn/getting-started-ja.md';
 const required = [
   'astro.config.mjs',
+  'src/pages/index.astro',
   'src/pages/overview.astro',
   '../doc/Index.md',
   '../doc/manual/manual.md',
