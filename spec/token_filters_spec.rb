@@ -288,13 +288,13 @@ RSpec.describe "previous-token rule filters" do
   def kinds(lexer, input, **) = lexer.new(input, **).tokens.map(&:first)
 
   it "applies previous-token filters to frozen direct input" do
-    source = generate_static(<<~SPEC, backend: :direct)
+    generated = generate_static(<<~SPEC, backend: :direct)
       %%
       "x"  emit :X
       "a"  [after_token: :X] emit :AFTER_X
       "a"  emit :OTHER
     SPEC
-    namespace = Flexr::Source.load_ruby(source)
+    namespace = Flexr::Source.load_ruby(generated)
     expect(kinds(namespace::StaticFilters, "axa")).to eq(%i[OTHER X AFTER_X])
   end
 
@@ -628,7 +628,7 @@ RSpec.describe "previous-token rule filters" do
       class FilterScenario < Flexr::Lexer
       end
     SPEC
-    inputs = ["a / b\nreturn /x/\n", "f\n  - (a\n/ b)\n- c", "{x =} /re/\n{= x} / c", "\n\nreturn /r/\nd / e"]
+    scenario_inputs = ["a / b\nreturn /x/\n", "f\n  - (a\n/ b)\n- c", "{x =} /re/\n{= x} / c", "\n\nreturn /r/\nd / e"]
     runner = <<~RUBY
       require "json"
       require "stringio"
@@ -663,7 +663,7 @@ RSpec.describe "previous-token rule filters" do
       outcomes = variants.map do |file, standalone|
         command = [RbConfig.ruby]
         command.push("-I", File.expand_path("../lib", __dir__)) unless standalone
-        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, JSON.generate(inputs))
+        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file, JSON.generate(scenario_inputs))
         expect(status).to be_success, stderr
         JSON.parse(stdout)
       end
