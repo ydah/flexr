@@ -4,7 +4,6 @@
 /.yardoc
 /_yardoc/
 /coverage/
-/doc/
 /pkg/
 /spec/reports/
 /tmp/
@@ -15,7 +14,7 @@ gemfiles/*.lock
 site/node_modules
 site/dist
 site/.astro
-site/public/playground-runtime/
+site/public/
 /site/src/content/docs/stable/
 site/test-results/
 site/playwright-report/

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'doc/**'
       - 'lib/**'
       - 'examples/**'
       - '.github/workflows/pages.yml'
@@ -44,6 +45,8 @@ jobs:
         uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
         with:
           ruby-version: '4.0'
+          working-directory: site
+          bundler-cache: true
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

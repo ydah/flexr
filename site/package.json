@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare:docs": "node scripts/prepare-docs.mjs",
+    "prepare:docs": "node scripts/prepare-docs.mjs && bundle exec ruby scripts/build_docs.rb",
     "prepare:playground": "node scripts/prepare-playground.mjs",
     "dev": "pnpm prepare:docs && pnpm prepare:playground && astro dev",
     "build": "pnpm prepare:docs && pnpm prepare:playground && astro check && astro build",

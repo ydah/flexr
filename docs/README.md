@@ -1,5 +1,8 @@
 # flexr documentation
 
+Start with the [documentation index](../doc/Index.md) or open the
+[Flexr Reference Manual](../doc/manual/manual.md) for the complete workflow on one page.
+
 The documentation is organized by reader intent. The executable specifications
 under `examples/` are the source of truth for commands and token output; prose
 pages explain how to use those specifications.

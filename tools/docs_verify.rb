@@ -15,6 +15,7 @@ module FlexrDocumentation
     File.join(ROOT, "README.md"),
     File.join(ROOT, "CHANGELOG.md"),
     File.join(ROOT, "CONTRIBUTING.md"),
+    *Dir[File.join(ROOT, "doc/**/*.md")],
     *Dir[File.join(ROOT, "docs/**/*.md")],
     *Dir[File.join(ROOT, "examples/**/README.md")]
   ].freeze
@@ -26,9 +27,10 @@ module FlexrDocumentation
     verify_links
     verify_english
     verify_tutorial
+    verify_manual
     verify_cli_snapshot
     verify_dsl_reference
-    puts "docs: links, language, tutorial, CLI snapshot, and DSL coverage passed"
+    puts "docs: links, language, tutorial, manual, CLI snapshot, and DSL coverage passed"
   end
 
   def verify_links
@@ -69,6 +71,23 @@ module FlexrDocumentation
       stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-rjson", "-r", output, "-e", script, input, chdir: ROOT)
       raise "Ruby example failed: #{stderr}" unless status.success?
       raise "tutorial output mismatch: #{stdout}" unless JSON.parse(stdout) == expected
+    end
+  end
+
+  def verify_manual
+    manual = File.read(File.join(ROOT, "doc/manual/manual.md"))
+    examples = manual.split("```text\n").drop(1).map { |block| block.partition("```").first }
+    examples.select! { |source| source.include?("< Flexr::Lexer") }
+    raise "no complete rule files in manual" if examples.empty?
+
+    Dir.mktmpdir("flexr-manual") do |directory|
+      path = File.join(directory, "example.flexr")
+      examples.each do |source|
+        File.write(path, source)
+        flags = source.include?("class PortableLexer ") ? ["--portable"] : []
+        out, err, status = command("check", path, "--warn-as-error", *flags)
+        raise "invalid manual example:\n#{source}\n#{out}#{err}" unless status.success?
+      end
     end
   end
 
