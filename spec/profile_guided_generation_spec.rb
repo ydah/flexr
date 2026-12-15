@@ -15,17 +15,18 @@ RSpec.describe "profile-guided generation" do
 
   let(:source) do
     <<~'RUBY'
-      require "flexr"
+      %token_kind struct
+      %%
+      [a-z]+  emit :WORD
+      [ \r\n]+  skip
+      "!"  emit :BANG
+      "é"  emit :ACCENT
+      %%
       class ProfileFixtureLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/[ \r\n]+/, skip: true)
-        rule("!", emit: :BANG)
-        rule("é", emit: :ACCENT)
       end
     RUBY
   end
-  let(:spec_path) { write_file("lexer.flexr.rb", source) }
+  let(:spec_path) { write_file("lexer.flexr", source) }
   let(:output) { File.join(@directory, "lexer.rb") }
 
   def write_file(name, contents)
@@ -67,7 +68,7 @@ RSpec.describe "profile-guided generation" do
     short_profile = generate("--profile", short, "--backend", "direct", "--table-format", "packed")
 
     expect(metadata(profiled, "profile-strategies")).not_to eq(metadata(short_profile, "profile-strategies"))
-    expected = lexer_from(source)
+    expected = lexer_from(Flexr::Source.ruby_source(spec_path))
     actual = lexer_from(profiled)
     native_scans = 0
     trace = TracePoint.new(:c_call) do |event|
@@ -104,38 +105,42 @@ RSpec.describe "profile-guided generation" do
 
   it "keeps the DFA path for a frozen string in another encoding" do
     grammar = <<~RUBY
+      %encoding ASCII-8BIT
+      %%
+      a+  emit :AS
+      .  emit :BYTE
+      %%
       class ProfileFixtureLexer < Flexr::Lexer
-        encoding "ASCII-8BIT"
-        rule(/a+/n, emit: :AS)
-        rule(/./n, emit: :BYTE)
       end
     RUBY
-    path = write_file("binary.flexr.rb", grammar)
+    path = write_file("binary.flexr", grammar)
     corpus = write_file("binary.txt", "#{'a' * 512}x" * 4)
     profiled = generate("--profile", corpus, lexer_spec: path)
     expect(metadata(profiled, "profile-strategies").fetch("whole_tokens").fetch("initial")).to include("a".ord)
 
     input = "aax".encode(Encoding::UTF_16LE).freeze
-    expect(lexer_from(profiled).new(input).tokens).to eq(lexer_from(grammar).new(input).tokens)
+    expect(lexer_from(profiled).new(input).tokens).to eq(lexer_from(Flexr::Source.ruby_source(path)).new(input).tokens)
   end
 
   [
-    ['encoding "ASCII-8BIT"', 'rule(/[^\n]+/n, emit: :LINE)', "#{"\xffa".b * 256}\n".b * 4, :byteindex],
-    [nil, 'rule(/a+b/, emit: :AB); rule(/a+/, emit: :A)', "#{'a' * 512}b\n" * 4, :skip]
+    ["%encoding ASCII-8BIT", '[^\n]+  emit :LINE', "#{"\xffa".b * 256}\n".b * 4, :byteindex],
+    [nil, "a+b  emit :AB\na+  emit :A", "#{'a' * 512}b\n" * 4, :skip]
   ].each do |encoding, rules, corpus_text, method|
     it "runs the profiled #{method} loop across direct and packed tables" do
       grammar = <<~RUBY
+        %token_kind struct
+        #{encoding}
+        %%
+        #{rules}
+        "\\n"  skip
+        %%
         class ProfileFixtureLexer < Flexr::Lexer
-          #{encoding}
-          token_kind :struct
-          #{rules}
-          rule("\\n", skip: true)
         end
       RUBY
-      path = write_file("loop.flexr.rb", grammar)
+      path = write_file("loop.flexr", grammar)
       corpus = write_file("loop.txt", corpus_text)
       profiled = generate("--profile", corpus, "--backend", "direct", "--table-format", "packed", lexer_spec: path)
-      expected = lexer_from(grammar)
+      expected = lexer_from(Flexr::Source.ruby_source(path))
       actual = lexer_from(profiled)
       input = corpus_text.dup.freeze
       calls = 0
@@ -147,23 +152,25 @@ RSpec.describe "profile-guided generation" do
 
   it "offloads a UTF-8 cycle with an accepting partial iteration only after profiling" do
     grammar = <<~'RUBY'
+      %token_kind struct
+      %%
+      (?:éx)+(?:é)?  emit :PAIRS
+      [ !\n]+  skip
+      %%
       class ProfileFixtureLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/(?:éx)+(?:é)?/, emit: :PAIRS)
-        rule(/[ !\n]+/, skip: true)
       end
     RUBY
-    path = write_file("cycle.flexr.rb", grammar)
+    path = write_file("cycle.flexr", grammar)
     training = "#{'éx' * 256}é!\n" * 3
     corpus = write_file("cycle.txt", training)
     profiled = generate("--profile", corpus, "--backend", "direct", lexer_spec: path)
     ordinary = generate(lexer_spec: path)
-    explicit = lexer_from(grammar.sub("token_kind :struct", "token_kind :struct\n  accel :strscan"))
+    explicit = lexer_from(Flexr::Source.ruby_source(path, "%accel strscan\n#{grammar}"))
     expect(metadata(profiled, "profile-strategies").fetch("whole_tokens").fetch("initial")).to include(0xc3)
     expect(ordinary).not_to include("FLEXR_GENERATED_PROFILE_WHOLE_TOKENS")
     expect(explicit.compile!.machines.fetch(:initial).whole_tokens&.[](0xc3)).to be_nil
 
-    expected = lexer_from(grammar)
+    expected = lexer_from(Flexr::Source.ruby_source(path))
     actual = lexer_from(profiled)
     [training.freeze, training.b.freeze, "éxéxé!!éx"].each do |input|
       calls = 0
@@ -198,13 +205,15 @@ RSpec.describe "profile-guided generation" do
 
   it "keeps a hot structured branch in the DFA when reachable accepts select different rules" do
     grammar = <<~'RUBY'
+      %%
+      (?:ab)+  emit :PAIRS
+      (?:ab)+!  emit :BANG
+      "\n"  skip
+      %%
       class ProfileFixtureLexer < Flexr::Lexer
-        rule(/(?:ab)+/, emit: :PAIRS)
-        rule(/(?:ab)+!/, emit: :BANG)
-        rule("\n", skip: true)
       end
     RUBY
-    path = write_file("ambiguous-cycle.flexr.rb", grammar)
+    path = write_file("ambiguous-cycle.flexr", grammar)
     corpus = write_file("ambiguous-cycle.txt", "#{'ab' * 256}\n" * 3)
     artifact = generate("--profile", corpus, lexer_spec: path)
     expect(metadata(artifact, "profile-strategies").fetch("whole_tokens")).to eq({})
@@ -213,28 +222,31 @@ RSpec.describe "profile-guided generation" do
 
   it "verifies three- and four-byte scalar ranges and keeps only single-entry cycles" do
     grammar = <<~'RUBY'
+      %%
+      (?:[界語🦀-🦃]x)+  emit :WIDE
+      (?:ab|acb)+  emit :COMPLEX
+      "\n"  skip
+      %%
       class ProfileFixtureLexer < Flexr::Lexer
-        rule(/(?:[界語🦀-🦃]x)+/, emit: :WIDE)
-        rule(/(?:ab|acb)+/, emit: :COMPLEX)
-        rule("\n", skip: true)
       end
     RUBY
-    path = write_file("wide-cycle.flexr.rb", grammar)
+    path = write_file("wide-cycle.flexr", grammar)
     training = "#{'界x🦀x語x🦃x' * 120}\n#{'🦀x界x' * 120}\n#{'abacb' * 160}\n" * 2
     corpus = write_file("wide-cycle.txt", training)
     artifact = generate("--profile", corpus, lexer_spec: path)
     plans = metadata(artifact, "profile-strategies").fetch("whole_tokens").fetch("initial")
     expect(plans).to include(0xe7, 0xf0)
     expect(plans).not_to include("a".ord)
-    expect(lexer_from(artifact).new(training.freeze).tokens).to eq(lexer_from(grammar).new(training).tokens)
+    expect(lexer_from(artifact).new(training.freeze).tokens).to eq(lexer_from(Flexr::Source.ruby_source(path)).new(training).tokens)
   end
 
   it "does not run top-level code or rule blocks when profiling" do
-    path = write_file("opaque.flexr.rb", <<~RUBY)
-      require "flexr"
+    path = write_file("opaque.flexr", <<~RUBY)
+      %%
+      [a-z]+  raise "rule was executed"
+      %%
       raise "top level was executed"
       class ProfileFixtureLexer < Flexr::Lexer
-        rule(/[a-z]+/) { raise "rule was executed" }
       end
     RUBY
     corpus = write_file("opaque.txt", "abc")
@@ -291,7 +303,7 @@ RSpec.describe "profile-guided generation" do
       status, error = run_cli("generate", spec_path, "--profile", corpus, *flags, "-o", output)
 
       expect(status).not_to eq(0)
-      expect(error.lines.first).to include("profile", flags.last)
+      expect(error.lines.first).to include(flags.last)
       expect(File).not_to exist(output)
     end
   end

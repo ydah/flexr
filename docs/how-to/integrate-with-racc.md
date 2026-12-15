@@ -1,22 +1,29 @@
 # Integrate with Racc
 
 flexr exposes the conventional `racc_next_token` method, so a parser can use a
-lexer without an adapter:
+lexer without an adapter. Save the following rules as `lexer.flexr`.
+
+```text
+%emits INTEGER PLUS
+%%
+[ \t\r\n]+  skip
+[0-9]+      emit :INTEGER
+"+"         emit :PLUS
+%%
+class Lexer < Flexr::Lexer
+end
+```
+
+Run `flexr generate lexer.flexr -o lexer.rb` and load the generated file.
 
 ```ruby
-class Lexer < Flexr::Lexer
-  emits :INTEGER, :PLUS
-  rule(/[ \t\r\n]+/, skip: true)
-  rule(/[0-9]+/, emit: :INTEGER)
-  rule(/\+/, emit: :PLUS)
-end
-
+require_relative "lexer"
 lexer = Lexer.new("12 + 3")
 lexer.racc_next_token # => [:INTEGER, "12"]
 ```
 
-At EOF the method returns `[false, "$end"]`. Keep the names in `emits` aligned
-with the grammar's `%token` declarations. `flexr tokens SPEC.flexr.rb` prints
+At EOF the method returns `[false, "$end"]`. Keep the names in `%emits` aligned
+with the grammar's `%token` declarations. `flexr tokens SPEC.flexr` prints
 the declared names for a build-time comparison.
 
 A parser adapter that already knows which terminals are valid at its current
@@ -32,7 +39,7 @@ grammar with the same Racc version so their state numbers agree. The racc gem
 is needed at generation time only.
 
 ```sh
-flexr generate lexer.flexr.rb --racc-grammar parser.y -o lexer.rb
+flexr generate lexer.flexr --racc-grammar parser.y -o lexer.rb
 racc -o parser.rb parser.y
 ```
 
@@ -68,7 +75,7 @@ including default reductions and `nonassoc` errors. Check for ties before
 generating the lexer:
 
 ```sh
-flexr check lexer.flexr.rb --racc-grammar parser.y --warn-as-error
+flexr check lexer.flexr --racc-grammar parser.y --warn-as-error
 ```
 
 The complete executable lexer is in

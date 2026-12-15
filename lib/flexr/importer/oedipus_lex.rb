@@ -1,19 +1,37 @@
 # frozen_string_literal: true
 
-begin
-  require "prism"
-rescue LoadError
-  raise Flexr::CompileError, "Prism is required for oedipus_lex import. Install it with gem install prism"
-end
-require_relative "../source/static_eval"
-
 module Flexr
   class Importer
     class OedipusLex
       REGEXP = %r{\A(/(?:\\.|[^/\\])*/)([a-zA-Z]*)(?:\s+(.*))?\z}
       SECTION = /\A(macros?|rules?|options?|inner|start)\s*(?:#.*)?\z/
-      LITERALS = [Prism::SymbolNode, Prism::StringNode, Prism::IntegerNode, Prism::FloatNode,
-                  Prism::TrueNode, Prism::FalseNode, Prism::NilNode].freeze
+
+      # Only literal values may be copied into an emitted pair. Double quotes
+      # allow escapes, but interpolation belongs exclusively to regexp macros.
+      STRING = /"(?:\\.|[^"\\#]|#(?![{@$]))*"|'(?:\\.|[^'\\])*'/
+      SYMBOL = %r{:(?:#{STRING}|[[:alpha:]_][[:alnum:]_]*[!?=]?|[-+*/%&|^!~<>])}
+      NUMBER = /[+-]?(?:0[xX]\h+|0[bB][01]+|0[oO]?[0-7]+|(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/
+      KIND = /#{SYMBOL}|#{STRING}|text/
+      VALUE = /#{KIND}|#{NUMBER}|true|false|nil|text\.(?:to_i|to_f|to_sym)(?:\(\s*\))?/
+      PAIR = /\A\[\s*(#{KIND})\s*,\s*(#{VALUE})\s*,?\s*\]\z/
+      BLOCK = /\A(?:\{(.*?)\}|do\b(.*?)\bend)\s*(?:#.*)?\z/
+
+      def self.regexp(literal, macros)
+        match = REGEXP.match(literal)
+        raise ArgumentError, "invalid regexp. Check its delimiters and escapes" unless match && !match[3]
+
+        # Consume an escape as one unit so an escaped hash stays literal.
+        pattern = match[1][1...-1].gsub(/\\.|#\{\s*([A-Z]\w*)\s*\}|#[{@$]/m) do |token|
+          if (name = ::Regexp.last_match(1))
+            macros.fetch(name) { raise ArgumentError, "undefined regexp macro #{name}. Declare it before use" }.to_s
+          elsif token.start_with?("#")
+            raise ArgumentError, "unsupported regexp interpolation. Reference only declared regexp macros"
+          else
+            token == '\/' ? "/" : token
+          end
+        end
+        ::Regexp.new(pattern, match[2].delete("o"))
+      end
 
       def initialize(path, source)
         @path = path
@@ -106,11 +124,7 @@ module Flexr
         return unless supported_rule_regexp?(regexp, number)
 
         pattern = regexp.casefold? ? regexp.to_s : regexp.source
-        @rules << if emission == :skip
-          "  rule(::Regexp.new(#{pattern.dump}), skip: true)"
-        else
-          "  rule(::Regexp.new(#{pattern.dump})) { #{emission} }"
-        end
+        @rules << "#{Importer.rule_pattern(pattern)}  #{emission}"
       end
 
       def parse_regexp(line, number)
@@ -118,28 +132,9 @@ module Flexr
         return warn_at(number, "expected a slash-delimited regexp followed by an optional action") unless match
         return warn_at(number, "unsupported regexp flag #{match[2].inspect}. Use no flag, /i, or /o") unless %w[i o].include?(match[2]) || match[2].empty?
 
-        literal = match[1] + match[2]
-        node = expression(literal)
-        return warn_at(number, "invalid regexp. Check its delimiters and escapes") unless node.is_a?(Prism::RegularExpressionNode) || node.is_a?(Prism::InterpolatedRegularExpressionNode)
-        return if node.is_a?(Prism::InterpolatedRegularExpressionNode) && !valid_macros?(node, number)
-
-        [Source::StaticEval.new(literal, constants: @macros).call(node), match[3].to_s]
-      rescue StaticResolutionError => e
-        detail = e.diagnostic.note.split("; runtime mode", 2).first
-        warn_at(number, "cannot import regexp: #{detail}")
-      end
-
-      def valid_macros?(node, number)
-        node.parts.each do |part|
-          next if part.is_a?(Prism::StringNode)
-
-          body = part.is_a?(Prism::EmbeddedStatementsNode) ? part.statements&.body : nil
-          return warn_at(number, "unsupported regexp interpolation. Reference only declared regexp macros") unless body&.one? && body.first.is_a?(Prism::ConstantReadNode)
-
-          name = body.first.name.to_s
-          return warn_at(number, "undefined regexp macro #{name}. Declare it before use") unless @macros.key?(name)
-        end
-        true
+        [self.class.regexp(match[1] + match[2], @macros), match[3].to_s]
+      rescue ArgumentError, RegexpError => e
+        warn_at(number, "cannot import regexp: #{e.message}")
       end
 
       def supported_rule_regexp?(regexp, number)
@@ -171,46 +166,20 @@ module Flexr
         return warn_at(number, "unsupported state action. Translate the state transition and emitted token together") if
           action.match?(/\A(?::\w+|nil)(?:\s|\z)/)
 
-        call = expression("proc #{action}")
-        if call.is_a?(Prism::CallNode) && call.receiver.nil? && call.name == :proc &&
-            call.arguments.nil? && call.block.is_a?(Prism::BlockNode) && call.block.parameters.nil?
-          body = call.block.body&.body
-          return :skip if body.nil? || (body.one? && skip_action?(body.first))
-          pair = body.first if body.one?
-          converted = convert_pair(pair)
-          return converted if converted
+        block = BLOCK.match(action)
+        if block
+          body = (block[1] || block[2]).strip.delete_suffix(";").rstrip
+          return :skip if body.empty? || %w[nil next].include?(body)
+
+          pair = PAIR.match(body)
+          return "emit(#{pair[1]}, #{pair[2]})" if pair && !state_symbol?(pair[1])
         end
         warn_at(number, "unsupported Ruby action. Translate it manually to emit(token, value) or skip")
       end
 
-      def skip_action?(node)
-        node.is_a?(Prism::NilNode) || (node.is_a?(Prism::NextNode) && node.arguments.nil?)
-      end
-
-      def convert_pair(pair)
-        return unless pair.is_a?(Prism::ArrayNode) && pair.elements.length == 2
-
-        kind, value = pair.elements
-        return unless kind.is_a?(Prism::StringNode) || kind.is_a?(Prism::SymbolNode) || simple_call?(kind, :text)
-        return if kind.is_a?(Prism::SymbolNode) && kind.unescaped == "state"
-        return unless LITERALS.any? { |literal| value.is_a?(literal) } || simple_call?(value, :text) || text_conversion?(value)
-
-        "emit(#{kind.slice}, #{value.slice})"
-      end
-
-      def text_conversion?(node)
-        node.is_a?(Prism::CallNode) && %i[to_i to_f to_sym].include?(node.name) &&
-          node.arguments.nil? && node.block.nil? && simple_call?(node.receiver, :text)
-      end
-
-      def simple_call?(node, name)
-        node.is_a?(Prism::CallNode) && node.slice == name.to_s
-      end
-
-      def expression(source)
-        parsed = Prism.parse(source)
-        statements = parsed.value.statements.body
-        statements.first if parsed.success? && statements.one?
+      def state_symbol?(kind)
+        # A state transition cannot be imported as a token. Reject ambiguous escapes.
+        kind.start_with?(":") && (kind.include?("\\") || %w[:state :"state" :'state'].include?(kind))
       end
 
       def blank_or_comment?(text)
@@ -223,9 +192,7 @@ module Flexr
       end
 
       def render
-        lines = ["# frozen_string_literal: true", "", 'require "flexr"', "",
-                 "class #{@class_name} < Flexr::Lexer", "  backend :firstmatch", *@rules, "end", ""]
-        lines.join("\n")
+        ["%backend firstmatch", "%%", *@rules, "%%", "class #{@class_name} < Flexr::Lexer", "end", ""].join("\n")
       end
     end
   end

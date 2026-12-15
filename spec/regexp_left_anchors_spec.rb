@@ -105,7 +105,7 @@ RSpec.describe "regexp left anchors" do
 
   it "serializes the active source checks in generated and standalone lexers" do
     Dir.mktmpdir("flexr-left-anchors-") do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       program = <<~'RUBY'
         require "stringio"
@@ -117,13 +117,14 @@ RSpec.describe "regexp left anchors" do
       RUBY
       %i[table direct firstmatch].product([true, false]).each do |mode, standalone|
         File.write(source, <<~RUBY)
-          require "flexr"
+          %backend #{mode}
+          %%
+          \\Aa  emit :SOURCE
+          (?=(?:^a|b))[ab]  emit :LINE
+          a  emit :OTHER
+          (?m:.)  skip
+          %%
           class LeftAnchorFixture < Flexr::Lexer
-            backend :#{mode}
-            rule(/\\Aa/, emit: :SOURCE)
-            rule(/(?=(?:^a|b))[ab]/, emit: :LINE)
-            rule(/a/, emit: :OTHER)
-            rule(/./m, skip: true)
           end
         RUBY
         Flexr::Generator.new(source, output: output, options: { standalone: standalone }).generate

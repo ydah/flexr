@@ -172,13 +172,15 @@ RSpec.describe "Unicode POSIX and property matching" do
 
   it "embeds the extra property tables in a standalone firstmatch lexer that names one" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "emoji.flexr.rb")
+      path = File.join(directory, "emoji.flexr")
       standalone = File.join(directory, "emoji.standalone.rb")
       File.binwrite(path, <<~RUBY)
+        %backend firstmatch
+        %%
+        \\p{Emoji_Presentation}+  emit :EMOJI
+        (?m:.)  emit :CHAR
+        %%
         class EmojiLexer < Flexr::Lexer
-          backend :firstmatch
-          rule(/\\p{Emoji_Presentation}+/, emit: :EMOJI)
-          rule(/./m, emit: :CHAR)
         end
       RUBY
       Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
@@ -240,14 +242,14 @@ RSpec.describe "Unicode POSIX and property matching" do
   end
 
   it "keeps POSIX matching in generated lexers" do
-    path = File.join(Dir.tmpdir, "flexr-unicode-posix-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-unicode-posix-#{Process.pid}.flexr")
     output = "#{path}.generated.rb"
     File.binwrite(path, <<~RUBY)
-      require "flexr"
-
+      %%
+      [[:alpha:]]+  emit :WORD
+      .  emit :CHAR
+      %%
       class UnicodePosixGeneratedLexer < Flexr::Lexer
-        rule(/[[:alpha:]]+/) { emit :WORD }
-        rule(/./) { emit :CHAR }
       end
     RUBY
 

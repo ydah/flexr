@@ -15,9 +15,9 @@ RSpec.describe "flexr certify" do
   it "reproduces a certificate and detects changed evidence, inputs and artifacts" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule('a', emit: :WORD)\nend\n")
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb").generate
-        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json]
+        File.write("mini.flexr", "%%\na  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n")
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
+        args = %w[certify mini.flexr --artifact mini.rb -o cert.json]
         err = StringIO.new
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         first = File.binread("cert.json")
@@ -43,10 +43,10 @@ RSpec.describe "flexr certify" do
   it "records empty argument and input lists for a default certificate" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule('a', emit: :WORD)\nend\n")
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { standalone: true }).generate
+        File.write("mini.flexr", "%%\na  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n")
+        Flexr::Generator.new("mini.flexr", output: "mini.rb", options: { standalone: true }).generate
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json --], err: err)).to eq(0), err.string
+        expect(Flexr::CLI.run(%w[certify mini.flexr --artifact mini.rb -o cert.json --], err: err)).to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
         expect(report).to include("schema" => 3, "certify_arguments" => [], "generator_arguments" => [], "generator_inputs" => [])
         expect(Flexr::CLI.run(%w[certify --verify cert.json], out: StringIO.new, err: err)).to eq(0), err.string
@@ -58,10 +58,12 @@ RSpec.describe "flexr certify" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
         source = <<~RUBY
+          %%
+          "a"  emit :A
+          %%
           # standalone: false
           # spec-digest: sha256:#{'0' * 64}
           class Mini < Flexr::Lexer
-            rule("a", emit: :A)
           end
           __END__
 
@@ -69,11 +71,11 @@ RSpec.describe "flexr certify" do
           # spec-digest: sha256:#{'f' * 64}
         RUBY
         source << ("\n" * 1024)
-        File.binwrite("mini.flexr.rb", source.gsub("\n", "\r\n"))
-        generated = Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { standalone: true }).generate
+        File.binwrite("mini.flexr", source.gsub("\n", "\r\n"))
+        generated = Flexr::Generator.new("mini.flexr", output: "mini.rb", options: { standalone: true }).generate
         digest = generated[/^# spec-digest: sha256:([0-9a-f]{64})\n# artifact-schema: /, 1]
         expect(digest).not_to be_nil
-        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json]
+        args = %w[certify mini.flexr --artifact mini.rb -o cert.json]
         err = StringIO.new
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         expect(JSON.parse(File.read("cert.json")).fetch("payload_digest")).to eq(digest)
@@ -96,14 +98,14 @@ RSpec.describe "flexr certify" do
   it "records profile corpus files and replays the profiled artifact" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule(/[a-z]+/, emit: :WORD)\n  rule(/ +/)\nend\n")
+        File.write("mini.flexr", "%%\n[a-z]+  emit :WORD\n[ ]+  emit(nil, text)\n%%\nclass Mini < Flexr::Lexer\nend\n")
         FileUtils.mkdir_p("corpus")
         File.write("corpus/a.txt", Array.new(8) { "a" * 2000 }.join(" "))
         File.write("corpus/b.txt", Array.new(8) { "b" * 1000 }.join(" "))
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { profile: ["corpus/*.txt"], table_format: :packed }).generate
+        Flexr::Generator.new("mini.flexr", output: "mini.rb", options: { profile: ["corpus/*.txt"], table_format: :packed }).generate
         expect(File.binread("mini.rb")).to include('# profile-strategies: {"loops":{},"whole_tokens":{"initial":[97,98]}}')
         err = StringIO.new
-        args = ["certify", "mini.flexr.rb", "--artifact", "mini.rb", "-o", "cert.json",
+        args = ["certify", "mini.flexr", "--artifact", "mini.rb", "-o", "cert.json",
                 "--", "--table-format", "packed", "--profile", "corpus/*.txt"]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         first = File.binread("cert.json")
@@ -133,7 +135,7 @@ RSpec.describe "flexr certify" do
         expect(err.string).to include("generator input is missing: corpus/b.txt")
 
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o corpus/a.txt -- --profile corpus/a.txt],
+        expect(Flexr::CLI.run(%w[certify mini.flexr --artifact mini.rb -o corpus/a.txt -- --profile corpus/a.txt],
                               err: err)).to eq(2)
         expect(err.string).to include("refusing to overwrite input file: corpus/a.txt")
         expect(File.binread("corpus/a.txt")).to start_with("a" * 2000)
@@ -144,16 +146,16 @@ RSpec.describe "flexr certify" do
   it "replays profile and grammar paths whose names begin with a dash" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule(/[a-z]+/, emit: :WORD)\nend\n")
+        File.write("mini.flexr", "%%\n[a-z]+  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n")
         File.write("-corpus.txt", "abc")
         File.write("-parser.y", "%token WORD\n%%\nprogram: WORD ;\n")
         require "flexr/grammar/lrama"
         allow(Flexr::Grammar::Lrama).to receive(:read).with("./-parser.y").and_return([%i[WORD]])
         options = { profile: ["./-corpus.txt"], lrama_grammar: "./-parser.y" }
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: options).generate
+        Flexr::Generator.new("mini.flexr", output: "mini.rb", options: options).generate
 
         err = StringIO.new
-        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json -- --profile ./-corpus.txt --lrama-grammar ./-parser.y]
+        args = %w[certify mini.flexr --artifact mini.rb -o cert.json -- --profile ./-corpus.txt --lrama-grammar ./-parser.y]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
         expect(report.fetch("generator_arguments")).to eq(%w[--lrama-grammar ./-parser.y --profile ./-corpus.txt])
@@ -168,19 +170,19 @@ RSpec.describe "flexr certify" do
       dir = File.join(root, "project")
       Dir.mkdir(dir)
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule('a', emit: :WORD)\nend\n")
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { backend: :direct }).generate
+        File.write("mini.flexr", "%%\na  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n")
+        Flexr::Generator.new("mini.flexr", output: "mini.rb", options: { backend: :direct }).generate
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json], err: err)).to eq(1)
+        expect(Flexr::CLI.run(%w[certify mini.flexr --artifact mini.rb -o cert.json], err: err)).to eq(1)
         expect(err.string).to include("artifact does not match a fresh static generation")
-        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json -- -b direct]
+        args = %w[certify mini.flexr --artifact mini.rb -o cert.json -- -b direct]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
         expect(report).to include("generator_arguments" => %w[--backend direct], "generator_inputs" => [])
 
         File.write("local.y", "%%\n")
         forged = {
-          ["--eval"] => "certify cannot reproduce --eval",
+          ["--eval"] => "remove --eval",
           ["--backend", "direct", "--warn-as-error"] => "certify cannot reproduce --warn-as-error",
           ["--backend", "direct", "-o", "mini.rb"] => "remove -o after --",
           ["--backend", "direct", "--lrama-grammar", "../outside.y"] => "certificate input is outside the current project",
@@ -215,14 +217,14 @@ RSpec.describe "flexr certify" do
   it "refuses native certification without a native scan and accepts only the recorded selector" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule(/[a-z]+/, emit: :WORD)\n  rule(/ +/)\nend\n")
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb").generate
+        File.write("mini.flexr", "%%\n[a-z]+  emit :WORD\n[ ]+  emit(nil, text)\n%%\nclass Mini < Flexr::Lexer\nend\n")
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
         FileUtils.mkdir_p(%w[missing/flexr inert/flexr])
         File.write("missing/flexr/native.rb", "require 'flexr'\nrequire 'flexr_native_ext_absent'\n")
         File.write("inert/flexr/native.rb", "require 'flexr'\nmodule Flexr\n  module Native\n    class Table; end\n  end\nend\n")
         missing = File.expand_path("missing")
         inert = File.expand_path("inert")
-        args = %w[certify mini.flexr.rb --artifact mini.rb --native -o cert.json]
+        args = %w[certify mini.flexr --artifact mini.rb --native -o cert.json]
         {
           missing => "flexr-native is not available: cannot load such file -- flexr_native_ext_absent",
           inert => "native verification never called Flexr::Native::Table"
@@ -234,7 +236,7 @@ RSpec.describe "flexr certify" do
         expect(File).not_to exist("cert.json")
 
         err = StringIO.new
-        expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify mini.flexr.rb --artifact mini.rb -o cert.json], err: err) })
+        expect(with_rubylib(inert) { Flexr::CLI.run(%w[certify mini.flexr --artifact mini.rb -o cert.json], err: err) })
           .to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
         expect(report).to include("certify_arguments" => [])
@@ -256,15 +258,15 @@ RSpec.describe "flexr certify" do
         expect(Flexr::CLI.run(%w[certify --verify cert.json --native], err: err)).to eq(2)
         expect(err.string).to include("--verify takes only a certificate")
 
-        File.write("loads_native.flexr.rb", File.read("mini.flexr.rb").sub("require 'flexr'", "require 'flexr/native'"))
-        Flexr::Generator.new("loads_native.flexr.rb", output: "loads_native.rb").generate
+        File.write("loads_native.flexr", File.read("mini.flexr").sub("class Mini", "require 'flexr/native'\nclass Mini"))
+        Flexr::Generator.new("loads_native.flexr", output: "loads_native.rb").generate
         err = StringIO.new
-        args = %w[certify loads_native.flexr.rb --artifact loads_native.rb]
+        args = %w[certify loads_native.flexr --artifact loads_native.rb]
         expect(with_rubylib(inert) { Flexr::CLI.run(args, out: StringIO.new, err: err) }).to eq(0), err.string
 
-        Flexr::Generator.new("mini.flexr.rb", output: "standalone.rb", options: { standalone: true }).generate
+        Flexr::Generator.new("mini.flexr", output: "standalone.rb", options: { standalone: true }).generate
         err = StringIO.new
-        expect(Flexr::CLI.run(%w[certify mini.flexr.rb --artifact standalone.rb --native], err: err)).to eq(2)
+        expect(Flexr::CLI.run(%w[certify mini.flexr --artifact standalone.rb --native], err: err)).to eq(2)
         expect(err.string).to include("certify --native requires an artifact that loads the flexr gem")
       end
     end
@@ -273,34 +275,35 @@ RSpec.describe "flexr certify" do
   it "compares parser-state masks with runtime expect filtering" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        File.write("mini.flexr.rb", <<~RUBY)
-          require 'flexr'
+        File.write("mini.flexr", <<~RUBY)
+          %%
+          [a-z]+  emit :WORD
+          [0-9]+  emit :NUM
+          [a-z0-9]+  emit :NAME
+          [ ]+  emit(nil, text)
+          %%
           class Mini < Flexr::Lexer
-            rule(/[a-z]+/, emit: :WORD)
-            rule(/[0-9]+/, emit: :NUM)
-            rule(/[a-z0-9]+/, emit: :NAME)
-            rule(/ +/)
           end
         RUBY
         File.write("parser.y", "%%\nprogram: WORD | NUM ;\n")
         require "flexr/grammar/lrama"
         allow(Flexr::Grammar::Lrama).to receive(:read).with("parser.y").and_return([%i[WORD], %i[NUM NAME], %i[WORD], %i[NAME NUM]])
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb", options: { lrama_grammar: "parser.y" }).generate
+        Flexr::Generator.new("mini.flexr", output: "mini.rb", options: { lrama_grammar: "parser.y" }).generate
         err = StringIO.new
-        args = %w[certify mini.flexr.rb --artifact mini.rb -o cert.json -- --lrama-grammar ./parser.y]
+        args = %w[certify mini.flexr --artifact mini.rb -o cert.json -- --lrama-grammar ./parser.y]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         report = JSON.parse(File.binread("cert.json"))
         expect(report.fetch("generator_arguments")).to eq(%w[--lrama-grammar parser.y])
         expect(report.fetch("capabilities")).to include("parser_contexts")
         parity = report.fetch("parity")
         expect(parity).to include("parser_states" => [0, 1], "mismatches" => [])
-        cases = Flexr::Skeleton.new(Flexr::CLI.compile(Flexr::CLI.read_spec("mini.flexr.rb")), encoding: Encoding::UTF_8).report
+        cases = Flexr::Skeleton.new(Flexr::CLI.compile(Flexr::CLI.read_spec("mini.flexr")), encoding: Encoding::UTF_8).report
         expect(parity.fetch("compared")).to eq(cases.fetch(:cases).length * 2)
         expect(Flexr::CLI.run(%w[certify --verify cert.json], out: StringIO.new, err: err)).to eq(0), err.string
 
-        parsed = Flexr::CLI.read_spec("mini.flexr.rb")
+        parsed = Flexr::CLI.read_spec("mini.flexr")
         cases = [{ state: :initial, input: "ab 12" }]
-        verification = Flexr::Skeleton::Verification.new("mini.flexr.rb", class_name: parsed.class_name,
+        verification = Flexr::Skeleton::Verification.new("mini.flexr", class_name: parsed.class_name,
                                                          options: { lrama_grammar: "parser.y" })
         result = verification.compare(cases, contexts: [{ parser_state: 0, expect: %i[NUM] }])
         expect(result.fetch(:mismatches).length).to eq(1)
@@ -316,16 +319,16 @@ RSpec.describe "flexr certify" do
   it "pins a baseline to its commit and reproduces its witness after HEAD moves" do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
-        source = "require 'flexr'\nclass Mini < Flexr::Lexer\n  rule('a', emit: :WORD)\nend\n"
-        File.write("mini.flexr.rb", source)
+        source = "%%\na  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n"
+        File.write("mini.flexr", source)
         git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
         expect(system(*git, "init", "-q")).to be(true)
-        expect(system(*git, "add", "mini.flexr.rb")).to be(true)
+        expect(system(*git, "add", "mini.flexr")).to be(true)
         expect(system(*git, "commit", "-qm", "old lexer")).to be(true)
-        File.write("mini.flexr.rb", source.sub(":WORD", ":LETTER"))
-        Flexr::Generator.new("mini.flexr.rb", output: "mini.rb").generate
+        File.write("mini.flexr", source.sub(":WORD", ":LETTER"))
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
         err = StringIO.new
-        args = %w[certify mini.flexr.rb --artifact mini.rb --baseline HEAD -o cert.json]
+        args = %w[certify mini.flexr --artifact mini.rb --baseline HEAD -o cert.json]
         expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
         baseline = JSON.parse(File.binread("cert.json")).fetch("baseline")
         expect(baseline.fetch("commit")).to eq(IO.popen([*git, "rev-parse", "HEAD"], &:read).chomp)

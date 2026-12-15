@@ -43,14 +43,13 @@ RSpec.describe "named regexp captures" do
 
   it "uses the winning pattern and original body across streaming and action controls" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      ^(?<leading>ab)/(?<lookahead>,)  emit :WORD, [text, captures]
+      (?'middle'ab)/(?<lookahead>,)  less(1) if text.start_with?("!"); emit :WORD, [text, captures]
+      "!"  more
+      [b, ]  skip
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule([/^(?<leading>ab)/, /(?'middle'ab)/], followed_by: /(?<lookahead>,)/) do
-          less(1) if text.start_with?("!")
-          emit :WORD, [text, captures]
-        end
-        rule("!") { more }
-        rule(/[b, ]/, skip: true)
       end
     RUBY
 
@@ -60,26 +59,28 @@ RSpec.describe "named regexp captures" do
 
   it "uses the native firstmatch choice and the DFA's longest match otherwise" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      (?<part>a|ab)  emit :CAPTURE, captures[:part]
+      "b"  emit :B
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(/(?<part>a|ab)/) { emit :CAPTURE, captures[:part] }
-        rule("b", emit: :B)
       end
     RUBY
 
     expect(outcomes(source, "ab")).to all(eq([%w[CAPTURE ab]]))
-    firstmatch = source.sub("rule(/", "backend :firstmatch\n  rule(/")
+    firstmatch = "%backend firstmatch\n#{source}"
     expect(outcomes(firstmatch, "ab")).to all(eq([%w[CAPTURE a], %w[B b]]))
   end
 
   it "keeps firstmatch alternate captures across one-byte chunks in every execution mode" do
     source = <<~RUBY
-      require "flexr"
+      %backend firstmatch
+      %%
+      (?<heading>^header)  emit :HEADING, captures[:heading]
+      (?<long>abc)|(?<short>a)  emit :WORD, [captures[:long], captures[:short]]
+      (?m:.)  emit :OTHER
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(/(?<heading>^header)/) { emit :HEADING, captures[:heading] }
-        rule(/(?<long>abc)|(?<short>a)/) { emit :WORD, [captures[:long], captures[:short]] }
-        rule(/./m, emit: :OTHER)
       end
     RUBY
 
@@ -89,11 +90,12 @@ RSpec.describe "named regexp captures" do
 
   it "replays only the selected rule's captures after applying expectations and priority" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      (?<head>a)/"b"  [emits: :CONTEXT, priority: 2] emit :CONTEXT, captures
+      a(?<tail>b)  [emits: :PAIR, priority: 10] emit :PAIR, captures
+      (?<whole>abc)  [emits: :LONG] emit :LONG, captures
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(/(?<head>a)/, followed_by: "b", emits: :CONTEXT, priority: 2) { emit :CONTEXT, captures }
-        rule(/a(?<tail>b)/, emits: :PAIR, priority: 10) { emit :PAIR, captures }
-        rule(/(?<whole>abc)/, emits: :LONG) { emit :LONG, captures }
       end
     RUBY
     requests = [%i[CONTEXT PAIR], [:CONTEXT], %i[CONTEXT PAIR LONG]]
@@ -106,11 +108,12 @@ RSpec.describe "named regexp captures" do
 
   it "uses native firstmatch capture data for the first eligible pattern" do
     source = <<~RUBY
-      require "flexr"
+      %backend firstmatch
+      %%
+      (?<earlier>ab)  [emits: :EARLY] emit :EARLY, captures
+      (?<later>a|ab)  [emits: :KEEP] emit :KEEP, captures
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(/(?<earlier>ab)/, emits: :EARLY) { emit :EARLY, captures }
-        rule(/(?<later>a|ab)/, emits: :KEEP) { emit :KEEP, captures }
       end
     RUBY
 
@@ -119,18 +122,12 @@ RSpec.describe "named regexp captures" do
 
   it "clears captures and restores the direct scanner layout across state changes" do
     source = <<~RUBY
-      require "flexr"
+      %x inside
+      %%
+      (?<part>a)  push(:inside); emit :CAPTURE, captures
+      <inside>"b"  pop; emit :PLAIN, captures
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(/(?<part>a)/) do
-          push(:inside)
-          emit :CAPTURE, captures
-        end
-        state(:inside) do
-          rule("b") do
-            pop
-            emit :PLAIN, captures
-          end
-        end
       end
     RUBY
 
@@ -150,10 +147,11 @@ RSpec.describe "named regexp captures" do
 
   it "captures a value matched with vendored Unicode shorthands" do
     source = <<~'RUBY'
-      require "flexr"
+      %option unicode
+      %%
+      (?<digit>\d)  emit :DIGIT, captures[:digit]
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        option :unicode
-        rule(/(?<digit>\d)/) { emit :DIGIT, captures[:digit] }
       end
     RUBY
 
@@ -162,11 +160,11 @@ RSpec.describe "named regexp captures" do
 
   it "supports capture replay across duplicate names and inline regexp options" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      (?x)(?:(?<part>ab)|(?<part>(?i:C)))  emit :VALUE, captures[:part]
+      " "  skip
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(/(?x)(?:(?<part>ab)|(?<part>(?i:C))) # trailing comment
-            /) { emit :VALUE, captures[:part] }
-        rule(" ", skip: true)
       end
     RUBY
 
@@ -175,10 +173,11 @@ RSpec.describe "named regexp captures" do
 
   it "captures byte values in binary lexers" do
     source = <<~'RUBY'
-      require "flexr"
+      %encoding BINARY
+      %%
+      (?<part>[\xF0-\xFF])  emit :BYTE, captures[:part].bytes
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        encoding Encoding::BINARY
-        rule(/(?<part>[\xF0-\xFF])/n) { emit :BYTE, captures[:part].bytes }
       end
     RUBY
 
@@ -187,15 +186,12 @@ RSpec.describe "named regexp captures" do
 
   it "uses saved tag offsets in runtime, generated, and standalone with streamed input" do
     source = <<~'RUBY'
-      require "flexr"
+      %accel strscan
+      %%
+      (?<word>[\p{L}]+)(?<suffix>!)?  raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset); emit :WORD, captures
+      [ ]+  skip
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        accel :strscan
-        rule(/(?<word>[\p{L}]+)(?<suffix>!)?/) do
-          raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset)
-
-          emit :WORD, captures
-        end
-        rule(/ +/, skip: true)
       end
     RUBY
 
@@ -205,15 +201,13 @@ RSpec.describe "named regexp captures" do
     end
   end
 
-  it "keeps the binary encoding of an ASCII-only /n capture in all scanner modes" do
+  it "keeps the binary encoding of an ASCII-only capture in all scanner modes" do
     source = <<~RUBY
-      require "flexr"
+      %encoding BINARY
+      %%
+      (?<letter>a)  raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset); emit :ENCODING, captures.fetch(:letter).encoding.name
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(/(?<letter>a)/n) do
-          raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset)
-
-          emit :ENCODING, captures.fetch(:letter).encoding.name
-        end
       end
     RUBY
 
@@ -221,25 +215,24 @@ RSpec.describe "named regexp captures" do
   end
 
   it "uses the winning pattern's tag plan or replay descriptor within one rule" do
-    source = <<~RUBY
-      require "flexr"
-      class NamedCaptureLexer < Flexr::Lexer
-        rule([/(?<first>ab)/, /(?<second>a)(?=c)/]) do
-          emit :CAPTURE, [@capture_match.capture.respond_to?(:byteoffset), captures]
-        end
-        rule(/[!c]/, skip: true)
+    lexer = Class.new(Flexr::Lexer) do
+      backend :direct
+      rule([/(?<first>ab)/, /(?<second>a)(?=c)/]) do
+        emit :CAPTURE, [@capture_match.capture.respond_to?(:byteoffset), captures]
       end
-    RUBY
+      rule(/[!c]/, skip: true)
+    end
 
-    expected = [["CAPTURE", [true, {"first" => "ab"}]], ["CAPTURE", [false, {"second" => "a"}]]]
-    expect(outcomes(source, "ab!ac", backend: :direct)).to all(eq(expected))
+    expected = [[:CAPTURE, [true, {first: "ab"}]], [:CAPTURE, [false, {second: "a"}]]]
+    expect(lexer.new(StringIO.new("ab!ac"), chunk_size: 1).tokens).to eq(expected)
   end
 
   it "captures the body of the absence example" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      "<script>"(?<body>(?~"</script>"))"</script>"  emit :SCRIPT, captures[:body]
+      %%
       class NamedCaptureLexer < Flexr::Lexer
-        rule(%r{<script>(?<body>(?~</script>))</script>}) { emit :SCRIPT, captures[:body] }
       end
     RUBY
 
@@ -265,12 +258,13 @@ RSpec.describe "named regexp captures" do
 
   it "requires runtimes loading an artifact with named captures to support them" do
     Dir.mktmpdir("flexr-capture-abi-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       File.binwrite(path, <<~RUBY)
-        require "flexr"
+        %%
+        (?<part>ab)  emit :VALUE, captures[:part]
+        %%
         class NamedCaptureLexer < Flexr::Lexer
-          rule(/(?<part>ab)/) { emit :VALUE, captures[:part] }
         end
       RUBY
       Flexr::Generator.new(path, output: generated).generate
@@ -294,12 +288,13 @@ RSpec.describe "named regexp captures" do
   it "loads tagged standalone lexers alongside the installed runtime" do
     Dir.mktmpdir("flexr-tagged-standalone-") do |directory|
       lexers = %w[FirstTaggedLexer SecondTaggedLexer].map do |name|
-        path = File.join(directory, "#{name}.flexr.rb")
+        path = File.join(directory, "#{name}.flexr")
         standalone = File.join(directory, "#{name}.standalone.rb")
         File.binwrite(path, <<~RUBY)
-          require "flexr"
+          %%
+          (?<head>a)(?<tail>b+)  emit :VALUE, captures
+          %%
           class #{name} < Flexr::Lexer
-            rule(/(?<head>a)(?<tail>b+)/) { emit :VALUE, captures }
           end
         RUBY
         Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
@@ -321,7 +316,7 @@ RSpec.describe "named regexp captures" do
 
   def outcomes(source, input, requests: nil, backend: nil)
     Dir.mktmpdir("flexr-captures-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
       File.binwrite(path, source)
@@ -346,7 +341,9 @@ RSpec.describe "named regexp captures" do
         end
         puts JSON.generate(tokens)
       RUNNER
-      [path, generated, standalone].map do |file|
+      runtime = File.join(directory, "runtime.rb")
+      File.binwrite(runtime, Flexr::Source.ruby_source(path))
+      [runtime, generated, standalone].map do |file|
         command = [RbConfig.ruby]
         command << "-Ilib" unless file == standalone
         data = [JSON.generate(requests), input.b].join("\n")

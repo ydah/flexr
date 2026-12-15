@@ -5,11 +5,17 @@
 ```sh
 bundle install
 bundle exec rake test
-bundle exec rubocop
 ```
 
 The runtime and generator require Ruby 3.4 or newer.
-The generator uses Prism for source analysis.
+The default test bundle excludes the `prism` and `parser` gems. RuboCop and IRB
+use a separate bundle because they bring their own parser dependencies.
+
+```sh
+BUNDLE_GEMFILE=gemfiles/tools.gemfile bundle install
+BUNDLE_GEMFILE=gemfiles/tools.gemfile bundle exec rubocop
+BUNDLE_GEMFILE=gemfiles/tools.gemfile bundle exec irb -rflexr
+```
 
 ## Validation layers
 

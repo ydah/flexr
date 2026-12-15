@@ -1,6 +1,7 @@
 # DSL reference
 
-The DSL is extended onto a subclass of `Flexr::Lexer`. Class bodies are normal
+Use the DSL in a subclass of `Flexr::Lexer` at runtime. For generation,
+use a [rule file](cli.md#lex-style-rule-files). Class bodies are normal
 Ruby and may contain constants, methods, requires, comments, and ordinary
 expressions.
 
@@ -57,13 +58,7 @@ lexical variables and constants and run on the consuming lexer instance.
 At runtime, each call takes a snapshot of the rule declarations. Subclasses
 start with their own rules and call `use` where they want the shared rules.
 
-For static generation, define each rule set in a named module in the same
-file before its first use. Use nested module declarations for namespaces
-and pass the rule set as a constant. Write its `rule` calls directly in
-the module body. Write state selection, EOF,
-keywords, and other lexer configuration in the consuming lexer. The
-generated file checks the number of declarations when it loads, so a
-dynamic rule addition produces an error.
+Rule files can reuse named patterns. Declare their actions in the rules section.
 
 ## `pattern(*values)`
 
@@ -99,13 +94,10 @@ for regular expressions that Ruby cannot construct, such as
 
 Complement is relative to valid Unicode scalar strings in a UTF-8 lexer and
 all byte strings in a binary lexer. Use line anchors in a plain rule regexp.
-Pattern operations and earlier constant definitions are resolved by the static
-generator. `flexr explain` and `flexr dot` display the constant names used
-in a rule.
+Pattern operators are available in the runtime DSL.
 
 Use `table`, `direct`, or `auto` for rule bodies built from pattern values.
-All backends can use pattern values as trailing context. Runtime and generated
-scanners keep the usual longest-match and rule order policies. Whole-token
+All backends can use pattern values as trailing context. Scanners keep the usual longest-match and rule order policies. Whole-token
 acceleration is disabled in states that contain pattern values.
 
 ## `upto(terminator)`
@@ -133,9 +125,7 @@ channels preserve tokens as trivia for `tokens(channels: :all)`.
 in every consumer. `:all` selects channels when collecting tokens.
 With a trivia channel and no explicit action or `emit:`, the channel name
 becomes the token type and the matched text becomes the value.
-Static generation requires a symbol literal or a statically resolvable
-symbol constant for the channel name. With `--eval`, a Ruby expression can
-compute that symbol.
+In a rule file use a literal attribute such as `[channel: :trivia]`.
 
 `priority:` accepts an integer and defaults to zero. In longest-match states,
 the highest priority wins among rules with the same total match length,
@@ -189,9 +179,8 @@ declared, emitted by a rule, `:error`, or an indentation type. Otherwise
 compilation fails with `FLEXR-E018`. When every default-channel rule states
 its types with `emit:` or `emits:`, `FLEXR-W027` reports a filter that no
 possible previous token satisfies, such as one that names only a comment
-channel's type. Static generation requires Symbol literals or
-statically resolvable constants; with `--eval`, a Ruby expression can
-compute them.
+channel's type. In a rule file use literal attributes such as
+`[after_token: :NUMBER]`.
 
 ## `state(*names, inclusive: false, match: :longest, &block)`
 
@@ -332,9 +321,8 @@ cannot silently change behavior.
 `max_backreference_expansion:` sets how many distinct strings one referenced
 capture can match when flexr [expands a backreference](regexp.md#backreferences).
 The default is 16. It accepts an Integer from 1 to 256 and raises
-`ArgumentError` for other values. Static generation requires a literal value or
-a constant that it can resolve. The same limit applies to runtime, generated, and
-standalone lexers, and to `flexr check`, `explain`, `trace`, and `fix`.
+`ArgumentError` for other values. Rule files accept this setting as
+`%option max_backreference_expansion: 32`.
 
 ```ruby
 class Lexer < Flexr::Lexer

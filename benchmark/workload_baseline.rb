@@ -37,7 +37,7 @@ module Flexr
         end
         cells = RubyMatrix::WORKLOADS.product(INPUT_MODES, engines.keys)
         verified = cells.to_h do |workload, input_mode, engine|
-          spec = File.join(root, "examples", workload, "lexer.flexr.rb")
+          spec = File.join(root, "examples", workload, "lexer.flexr")
           args = ["--spec", spec, "--input-mode", input_mode]
           [[workload, input_mode, engine], [args, child(engine, __FILE__, "verify", *args)]]
         end

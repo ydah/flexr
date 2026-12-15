@@ -2,8 +2,7 @@
 
 require "json"
 require_relative "runtime" unless defined?(Flexr::Lexer)
-require_relative "source/static_eval"
-require_relative "source/prism_reader"
+require_relative "source/rule_file"
 require_relative "source/passthrough"
 
 module Flexr
@@ -25,15 +24,44 @@ module Flexr
       %w[.l .lex .flexr].include?(File.extname(path))
     end
 
-    def self.ruby_source(path, source = nil)
-      source ||= File.binread(path).force_encoding(Encoding::UTF_8)
-      return source unless rule_file?(path)
+    def self.require_syntrix!(feature)
+      begin
+        require "syntrix"
+        return if ::Syntrix.respond_to?(:parse)
+      rescue LoadError => e
+        raise unless e.path == "syntrix"
+      end
 
-      require_relative "source/rule_file"
-      file = RuleFile.new(source, path: path)
-      ruby = file.to_ruby
-      yield file if block_given?
-      ruby
+      diagnostic = Diagnostics.error("FLEXR-E037", "#{feature} requires syntrix 0.1.1 or later",
+                                     help: 'Add gem "syntrix", "~> 0.1.1" to your Gemfile and run bundle install.')
+      raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+    end
+
+    def self.parse_ruby(source, feature: "Ruby source processing")
+      require_syntrix!(feature)
+      result = ::Syntrix.parse(source, ruby: "4.0")
+      return result if result.valid?
+
+      error = result.diagnostics.first
+      raise CompileError, "invalid Ruby at byte #{error.range.begin}: #{error.message}"
+    end
+
+    def self.data_offset(source)
+      return source.bytesize unless source.match?(/^__END__$/)
+
+      parse_ruby(source, feature: "detecting __END__").tokens.last.location.start_offset
+    end
+
+    def self.read(path, source = nil)
+      raise ArgumentError, "expected a rule file (.flexr, .l, .lex), got #{path}" unless rule_file?(path)
+
+      RuleFile.new(source || File.binread(path).force_encoding(Encoding::UTF_8), path: path).read
+    end
+
+    def self.ruby_source(path, source = nil)
+      parsed = read(path, source)
+      yield parsed.rule_file if block_given?
+      parsed.source
     end
 
     autoload :RougeExporter, File.expand_path("source/rouge_exporter", __dir__)

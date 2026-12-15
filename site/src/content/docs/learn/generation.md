@@ -3,14 +3,14 @@ title: Generation
 description: Generate deterministic Ruby from the same specification used at runtime.
 ---
 
-Generation turns a `.flexr.rb` specification into Ruby source. The generated lexer keeps rule actions as Ruby code, so review the specification and generated artifact as executable code.
+Generation turns a `.flexr`, `.l`, or `.lex` rule file into Ruby source. The generated lexer keeps rule actions as Ruby code, so review the specification and generated artifact as executable code.
 
 ```sh
-bundle exec flexr check lexer.flexr.rb
-bundle exec flexr generate lexer.flexr.rb -o lexer.rb
+bundle exec flexr check lexer.flexr
+bundle exec flexr generate lexer.flexr -o lexer.rb
 ```
 
-The generator supports the longest-match `table`, `direct`, and `auto` backends. Select `backend :firstmatch` explicitly to use the first matching rule in definition order. This backend is stable and requires no experimental option.
+The generator supports the longest-match `table`, `direct`, and `auto` backends. Select `%backend firstmatch` explicitly to use the first matching rule in definition order. This backend is stable and requires no experimental option.
 
 ## Runtime dependencies
 

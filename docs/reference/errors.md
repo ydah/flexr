@@ -81,7 +81,7 @@ insertion point and shows the suffix when available. An LSP server can map
 `diagnostic.location` to its negotiated position encoding and use
 `diagnostic.help` as the correction hint. Use a text edit only when the
 edit range and replacement can be represented in the editor's encoding.
-The Ruby LSP add-on analyzes lexer specifications. An input language server
+The Ruby LSP add-on analyzes runtime lexer classes. An input language server
 can get these diagnostics by running its own lexer.
 
 `LexError#byte_pos` and `#text` still identify the byte used by recovery.

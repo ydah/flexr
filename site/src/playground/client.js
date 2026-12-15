@@ -1,6 +1,6 @@
 import workerUrl from './worker.mjs?worker&url';
 import graphWorkerUrl from './graph-worker.mjs?worker&url';
-import { PRESETS } from './presets.mjs';
+import { PRESETS } from '../../.astro/playground-presets.mjs';
 import { issueDraft } from './issue.mjs';
 import { formatTokens, runJavaScript } from './javascript-mode.mjs';
 import { decodeState, encodeState, validateState } from './share.mjs';
@@ -70,7 +70,7 @@ function display(result) {
   steps.max = String(Math.max(0, trace.length - 1));
   steps.disabled = trace.length === 0;
   selectStep(0);
-  stop(`${result.tokens.length} token${result.tokens.length === 1 ? '' : 's'}, ${trace.length} step${trace.length === 1 ? '' : 's'}. Ruby ${result.ruby_version}, Prism ${result.prism_version}.`);
+  stop(`${result.tokens.length} token${result.tokens.length === 1 ? '' : 's'}, ${trace.length} step${trace.length === 1 ? '' : 's'}. Ruby ${result.ruby_version}.`);
   show('metrics', `${(Number(result.wasm_bytes) / 1_048_576).toFixed(2)} MiB Ruby download; download/compile ${Math.round(Number(result.download_ms))} ms; VM and flexr startup ${Math.round(Number(result.startup_ms))} ms. Cached downloads may be faster.`);
 }
 

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "prism"
+require "strscan"
 require_relative "source"
 
 module Flexr
@@ -16,10 +16,10 @@ module Flexr
       allow_empty_match: "empty matches", indentation: "indentation tokens", input_stack: "input stacks",
       delegation: "lexer delegation", dynamic_delimiters: "runtime delimiters", reject: "candidate rejection"
     }.freeze
-    LITERAL_NODES = [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::FloatNode,
-                     Prism::SymbolNode, Prism::StringNode].freeze
     MAX_SAFE_INTEGER = (2**53) - 1
-    private_constant :UNSUPPORTED_OPTIONS, :LITERAL_NODES, :MAX_SAFE_INTEGER
+    INTEGER = /[+-]?(?:0|[1-9](?:_?\d)*)/
+    NUMBER = /#{INTEGER}(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?/
+    private_constant :UNSUPPORTED_OPTIONS, :MAX_SAFE_INTEGER, :INTEGER, :NUMBER
 
     attr_reader :diagnostics, :rules, :eof, :trailers
 
@@ -32,7 +32,7 @@ module Flexr
       @rules = []
       @eof = {}
       @trailers = {}
-      @root = Prism.parse(parsed.source).value
+      @locations = parsed.rule_file.directive_locations
       @class_location = parsed.states.fetch(:initial).fetch(:location)
       analyze
       @diagnostics.sort_by! { |diagnostic| [*Array(diagnostic.location), diagnostic.message] }
@@ -49,20 +49,18 @@ module Flexr
     private
 
     def analyze
-      blocker("the firstmatch backend selects rules by Ruby regexp order", dsl_location(:backend)) if @backend == :firstmatch
-      blocker("non-UTF-8 input encodings are not portable", dsl_location(:encoding)) unless
+      blocker("the firstmatch backend selects rules by Ruby regexp order", @locations[:backend]) if @backend == :firstmatch
+      blocker("non-UTF-8 input encodings are not portable", @locations[:encoding]) unless
         @parsed.config.fetch(:encoding) == Encoding::UTF_8
       options = @parsed.config.fetch(:options, {})
       UNSUPPORTED_OPTIONS.each do |name, label|
         next unless options[name] || used?(name)
 
-        location = name == :indentation ? dsl_location(:indentation) : dsl_location(:option, name)
-        blocker("#{label} (#{name}) are not supported by portable targets", location)
+        blocker("#{label} (#{name}) are not supported by portable targets", @locations[name])
       end
       @parsed.config.fetch(:eof_rules, {}).each_key { |state| analyze_eof(state) }
-      overrides.each do |node|
-        location = node.name_loc
-        blocker("an overridden #{node.name} method is not portable", [location.start_offset, location.end_offset])
+      @parsed.rule_file.overrides.each do |name, span|
+        blocker("an overridden #{name} method is not portable", span)
       end
       @parsed.rules.each { |rule| analyze_rule(rule) }
     end
@@ -80,7 +78,6 @@ module Flexr
     def analyze_rule(rule)
       compiled_rule = @compiled.rules.fetch(rule.index)
       span = rule.span
-      blocker("dynamic token channels cannot be reproduced outside Ruby", span) if rule.dynamic_channel
       blocker("previous-token filters are not supported by portable targets", span) if rule.after_token || rule.not_after_token
       unless @backend == :firstmatch
         analyze_compiled_rule(compiled_rule, span)
@@ -110,9 +107,8 @@ module Flexr
     end
 
     def analyze_eof(state)
-      span = eof_location(state)
-      block = call_at(span)&.block
-      steps = action_steps(block)
+      source, span = @parsed.eof_action_sources.fetch(state)
+      steps = action_steps(source, span)
       if steps&.one? && %i[emit skip].include?(steps.first.first)
         action, type, value = steps.first
         if !value || %i[text literal symbol integer].include?(value.first)
@@ -129,21 +125,18 @@ module Flexr
         RulePlan.new(index: rule.index, action: :skip, type: nil, value: nil, operations: [], keyword_remap: false)
       elsif action.is_a?(Array) && action.first == :emit
         RulePlan.new(index: rule.index, action: :emit, type: action[1], value: [:text], operations: [], keyword_remap: rule.channel.nil?)
-      elsif action == "proc { emit(nil, text) }" && !rule.bind_action
-        RulePlan.new(index: rule.index, action: :emit, type: nil, value: [:text], operations: [], keyword_remap: false)
       else
         block_plan(rule)
       end
     end
 
     def block_plan(rule)
-      block = call_at(rule.span)&.block
       diagnostic_count = @diagnostics.size
-      steps = action_steps(block)
+      steps = action_steps(rule.action, rule.span)
       unless steps
         if @diagnostics.size == diagnostic_count
           blocker("opaque rule action cannot be reproduced outside Ruby", rule.span,
-                  help: "use emit:, skip:, or a block of emit, skip, push, pop, and begin_state calls")
+                  help: "use emit, skip, push, pop, or begin_state with literal arguments")
         end
         return
       end
@@ -154,189 +147,138 @@ module Flexr
                    operations: steps.reject { |step| %i[emit skip].include?(step.first) }.freeze, keyword_remap: false)
     end
 
-    def action_steps(block)
-      return unless block.is_a?(Prism::BlockNode) && block.parameters.nil?
-      return [] unless block.body
-      return unless block.body.is_a?(Prism::StatementsNode)
+    # Consume the entire action supplied by RuleFile. A recognized prefix
+    # alone says nothing about the effects of the remaining Ruby code.
+    def action_steps(source, span)
+      scanner = StringScanner.new(source)
+      return unless scanner.skip(/proc\{\s*/)
 
-      steps = block.body.body.map { |statement| action_step(statement) }
-      steps if steps.all?
+      steps = []
+      loop do
+        step = action_step(scanner, span)
+        return unless step
+
+        steps << step
+        return steps if scanner.skip(/\s*;?\s*\}\z/)
+        return unless scanner.skip(/\s*;\s*/)
+      end
     end
 
-    def action_step(call)
-      return unless call.is_a?(Prism::CallNode) && call.block.nil?
-      return unless call.receiver.nil? || call.receiver.is_a?(Prism::SelfNode)
+    def action_step(scanner, span)
+      if scanner.skip(/self\.state\s*=\s*/)
+        state = state_name(scanner)
+        return [:begin_state, state] if state
+        return
+      end
 
-      arguments = Array(call.arguments&.arguments)
-      return if arguments.any? { |argument| !argument.is_a?(Prism::Node) || argument.is_a?(Prism::KeywordHashNode) }
+      scanner.skip(/self\./)
+      return [:skip] if scanner.skip(/skip(?:\(\s*\))?/)
+      return [:pop] if scanner.skip(/pop(?:_state)?(?:\(\s*\))?/)
 
-      if call.name == :emit
-        return unless (1..2).cover?(arguments.length)
+      name = scanner.scan(/emit|push_state|push|begin_state/)
+      return unless name
 
-        type = token_name(arguments.first)
-        return if type == false
+      parens = scanner.skip(/\(\s*/)
+      return unless parens || scanner.skip(/\s+/)
 
-        value = arguments.length == 2 ? value_plan(arguments.last) : [:text]
-        unless value
-          location = arguments.last.location
-          blocker("token value expression cannot be reproduced outside Ruby", [location.start_offset, location.end_offset],
-                  help: "emit text, a literal, or apply a supported String operation directly to text")
-          return
-        end
+      if name == "emit"
+        step = emission(scanner, span)
+      elsif (state = state_name(scanner))
+        step = [Source::ActionEffects::STATE_OPERATIONS.fetch(name.to_sym), state]
+      end
+      return if parens && !scanner.skip(/\s*\)/)
 
+      step
+    end
+
+    def emission(scanner, span)
+      unless scanner.skip(/nil\b/)
+        type = symbol_name(scanner)
+        return unless type
+      end
+      return [:emit, type, [:text]] unless scanner.skip(/\s*,\s*/)
+
+      value = value_plan(scanner)
+      if value && scanner.check(/\s*[);}]/)
         [:emit, type, value]
-      elsif call.name == :skip
-        [:skip] if arguments.empty?
       else
-        operation = Source::ActionEffects::STATE_OPERATIONS[call.name]
-        return unless operation
-        return arguments.empty? ? [:pop] : nil if operation == :pop
-        return unless arguments.one?
-
-        name = state_name(arguments.first)
-        [operation, name] if name
+        blocker("token value expression cannot be reproduced outside Ruby", span,
+                help: "emit text, a literal, or apply a supported String operation directly to text")
+        nil
       end
     end
 
-    def token_name(node)
-      return nil if node.is_a?(Prism::NilNode)
-      return false unless node.is_a?(Prism::SymbolNode)
-
-      name = node.unescaped
-      name.valid_encoding? ? name.to_sym : false
+    def state_name(scanner)
+      scanner.check(/:/) ? symbol_name(scanner) : string_value(scanner)&.to_sym
     end
 
-    def state_name(node)
-      return unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+    def symbol_name(scanner)
+      return unless scanner.skip(/:/)
 
-      name = node.unescaped
-      name.to_sym if name.valid_encoding?
+      (scanner.scan(/[a-zA-Z_]\w*[!?=]?/) || string_value(scanner))&.to_sym
     end
 
-    def value_plan(node)
-      if literal?(node)
-        return [:symbol, node.unescaped] if node.is_a?(Prism::SymbolNode)
-        return [:integer, node.value.to_s] if node.is_a?(Prism::IntegerNode) && node.value.abs > MAX_SAFE_INTEGER
-
-        return [:literal, literal(node)]
+    def string_value(scanner)
+      if (literal = scanner.scan(/'(?:\\.|[^'\\])*'/))
+        return literal[1...-1].gsub(/\\(['\\])/, '\1')
       end
-      return [:text] if text_call?(node)
-      return unless node.is_a?(Prism::CallNode) && node.block.nil? && text_call?(node.receiver)
 
-      arguments = Array(node.arguments&.arguments)
-      case node.name
-      when :to_f then [:float] if arguments.empty?
-      when :upcase then [:upcase] if arguments.empty?
-      when :byteslice then byte_slice(arguments)
+      literal = scanner.scan(/"(?:\\[abefnrstv"\\#ux]|[^"\\#]|#(?![{@$]))*"/)
+      return unless literal
+      return literal[1...-1] unless literal.include?("\\")
+
+      # String#undump expects ASCII input and does not decode Ruby's \s.
+      escaped = literal.gsub(/\\.|[^\x00-\x7f]/) do |part|
+        next part.dump[1...-1] unless part.ascii_only?
+
+        part == "\\s" ? " " : part
+      end
+      string = escaped.undump
+      string if string.valid_encoding?
+    rescue RuntimeError
+      nil
+    end
+
+    def value_plan(scanner)
+      return [:float] if scanner.skip(/text\.to_f(?:\(\s*\))?/)
+      return [:upcase] if scanner.skip(/text\.upcase(?:\(\s*\))?/)
+      return byte_slice(scanner) if scanner.skip(/text\.byteslice\(\s*/)
+      return [:text] if scanner.skip(/text\b/)
+
+      if (keyword = scanner.scan(/nil|true|false/))
+        [:literal, { "nil" => nil, "true" => true, "false" => false }.fetch(keyword)]
+      elsif scanner.check(/:/)
+        name = symbol_name(scanner)
+        [:symbol, name.to_s] if name
+      elsif (text = string_value(scanner))
+        [:literal, text]
+      elsif (literal = scanner.scan(NUMBER))
+        number = literal.match?(/[.eE]/) ? Float(literal) : Integer(literal)
+        return [:integer, number.to_s] if number.is_a?(Integer) && number.abs > MAX_SAFE_INTEGER
+
+        [:literal, number] if number.finite?
       end
     end
 
-    def literal?(node)
-      return false unless LITERAL_NODES.any? { |type| node.is_a?(type) }
-      return node.value.finite? if node.is_a?(Prism::FloatNode)
-      return node.unescaped.valid_encoding? if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+    def byte_slice(scanner)
+      if scanner.scan(/(#{INTEGER})?\s*(\.\.\.?)\s*(#{INTEGER})?\s*\)/)
+        return unless scanner[1] || scanner[3]
 
-      true
-    end
+        first = scanner[1]&.to_i
+        last = scanner[3]&.to_i
+        return if [first, last].compact.any? { |value| value.abs > MAX_SAFE_INTEGER }
 
-    def literal(node)
-      case node
-      when Prism::NilNode then nil
-      when Prism::TrueNode then true
-      when Prism::FalseNode then false
-      when Prism::StringNode then node.unescaped
-      else node.value
+        [:byteslice, ["range", first, last, scanner[2] == "..."]]
+      elsif scanner.scan(/(#{INTEGER})(?:\s*,\s*(#{INTEGER}))?\s*\)/)
+        indices = scanner.captures.compact.map(&:to_i)
+        return if indices.any? { |value| value.abs > MAX_SAFE_INTEGER }
+
+        [:byteslice, ["index", *indices]]
       end
-    end
-
-    def text_call?(node)
-      node.is_a?(Prism::CallNode) && node.name == :text && node.receiver.nil? && node.arguments.nil? &&
-        node.block.nil?
-    end
-
-    def byte_slice(arguments)
-      if arguments.one? && (range = arguments.first).is_a?(Prism::RangeNode)
-        endpoints = [range.left, range.right]
-        return unless endpoints.all? { |endpoint| endpoint.nil? || safe_index?(endpoint) }
-
-        return [:byteslice, ["range", *endpoints.map { |endpoint| endpoint&.value }, range.exclude_end?]]
-      end
-      return unless (1..2).cover?(arguments.length) && arguments.all? { |argument| safe_index?(argument) }
-
-      [:byteslice, ["index", *arguments.map(&:value)]]
-    end
-
-    def safe_index?(node)
-      node.is_a?(Prism::IntegerNode) && node.value.abs <= MAX_SAFE_INTEGER
     end
 
     def blocker(message, location, help: nil)
       @diagnostics << Diagnostics.error(ERROR_CODE, message, location: location || @class_location, help: help)
-    end
-
-    def call_at(span)
-      unless @calls
-        @calls = {}
-        each_node(@root) do |node|
-          @calls[[node.location.start_offset, node.location.end_offset]] = node if node.is_a?(Prism::CallNode)
-        end
-      end
-      @calls[span]
-    end
-
-    def dsl_location(name, argument = nil)
-      node = lexer_body_calls.find do |call|
-        next false unless call.name == name
-        next true unless argument
-
-        Array(call.arguments&.arguments).any? { |value| value.is_a?(Prism::SymbolNode) && value.unescaped == argument.to_s }
-      end
-      node && [node.location.start_offset, node.location.end_offset]
-    end
-
-    def eof_location(state)
-      edit = @parsed.dsl_edits.reverse_each.find do |_, _, replacement|
-        replacement.start_with?("__flexr_bind_generated_eof(#{state.inspect}, ")
-      end
-      edit&.take(2)
-    end
-
-    def lexer_body_calls
-      @lexer_body_calls ||= begin
-        klass = lexer_class
-        klass ? each_node(klass).select { |node| node.is_a?(Prism::CallNode) && node.receiver.nil? } : []
-      end
-    end
-
-    def lexer_class
-      start = @class_location.first
-      each_node(@root).find { |node| node.is_a?(Prism::ClassNode) && node.location.start_offset == start }
-    end
-
-    def overrides
-      klass = lexer_class
-      return [] unless klass&.body
-
-      each_node(klass.body).select do |node|
-        next false unless node.is_a?(Prism::DefNode)
-
-        if node.receiver
-          Lexer.respond_to?(node.name, true)
-        else
-          Lexer.method_defined?(node.name) || Lexer.private_method_defined?(node.name)
-        end
-      end
-    end
-
-    def each_node(root)
-      return enum_for(__method__, root) unless block_given?
-
-      stack = [root]
-      until stack.empty?
-        node = stack.pop
-        yield node
-        stack.concat(node.compact_child_nodes.reverse)
-      end
     end
   end
 end

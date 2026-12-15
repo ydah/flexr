@@ -33,10 +33,11 @@ RSpec.describe "Racc parser-state token selection" do
 
   let(:rules) do
     <<~LEXER
-      rule(/[ \\t]+/, skip: true)
-      rule(/-?[0-9]+/, emit: :INTEGER)
-      rule("+", emit: :PLUS)
-      rule("-", emit: :MINUS)
+      %%
+      [ \\t]+  skip
+      -?[0-9]+  emit :INTEGER
+      "+"  emit :PLUS
+      "-"  emit :MINUS
     LEXER
   end
 
@@ -49,9 +50,9 @@ RSpec.describe "Racc parser-state token selection" do
   def with_parser_sources
     Dir.mktmpdir("flexr-racc-context-") do |directory|
       grammar = File.join(directory, "parser.y")
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       File.write(grammar, grammar_source)
-      File.write(source, "require \"flexr\"\nclass RaccContextLexer < Flexr::Lexer\n#{rules}\nend\n")
+      File.write(source, "#{rules}%%\nclass RaccContextLexer < Flexr::Lexer\nend\n")
       yield source, grammar, directory
     end
   end
@@ -135,9 +136,10 @@ RSpec.describe "Racc parser-state token selection" do
 
     let(:rules) do
       <<~LEXER
-        rule(/[a-z]+/, emit: :IDENT)
-        rule("=", emit: :"=")
-        rule(";", emit: :";")
+        %%
+        [a-z]+  emit :IDENT
+        "="  emit :"="
+        ";"  emit :";"
       LEXER
     end
 
@@ -185,14 +187,6 @@ RSpec.describe "Racc parser-state token selection" do
                                                options: {racc_grammar: grammar, lrama_grammar: grammar})
 
       expect { generator.generate }.to raise_error(ArgumentError, /choose one parser grammar/)
-    end
-  end
-
-  it "refuses parser-state generation with --eval" do
-    with_parser_sources do |source, grammar, _directory|
-      generator = Flexr::Generator.new(source, eval_mode: true, options: {racc_grammar: grammar})
-
-      expect { generator.generate }.to raise_error(ArgumentError, /--racc-grammar requires static generation/)
     end
   end
 

@@ -5,7 +5,7 @@ module Flexr
     ROOT = File.join(__dir__, "project_templates")
     NAME = /\A[A-Za-z0-9][A-Za-z0-9_-]*\z/
     PARSERS = %w[lrama racc].freeze
-    COMMON_FILES = %w[.gitignore lexer.flexr.rb test_calculator.rb].freeze
+    COMMON_FILES = %w[.gitignore lexer.flexr test_calculator.rb].freeze
     PARSER_FILES = %w[Gemfile README.md Rakefile calculator.rb parser.y].freeze
 
     module_function

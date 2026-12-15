@@ -4,6 +4,14 @@ require "stringio"
 
 RSpec.describe "language lexer examples" do
   {
+    "json" => ["JsonExample::Lexer", '{"a":[-2.5e2,true,false,null]}', [
+      [:LBRACE, "{"], [:STRING, "a"], [:COLON, ":"], [:LBRACKET, "["], [:NUMBER, -250.0],
+      [:COMMA, ","], [:TRUE, true], [:COMMA, ","], [:FALSE, false], [:COMMA, ","], [:NULL, nil],
+      [:RBRACKET, "]"], [:RBRACE, "}"]]],
+    "toy_lang" => ["ToyLang::Lexer", 'answer + 12 + "ok"', [
+      [:IDENT, "answer"], [:PLUS, "+"], [:INT, 12], [:PLUS, "+"], [:STRING, "ok"]]],
+    "ruby_subset" => ["RubySubset::Lexer", 'class Foo "ok" end', [
+      %i[KEYWORD class], [:IDENT, "Foo:identifier"], [:STRING, "ok"], %i[KEYWORD end]]],
     "toml" => ["TomlExample::Lexer", 'title = "flexr" # config', [[:NAME, "title"], [:EQUAL, "="], [:STRING, '"flexr"']]],
     "graphql" => ["GraphqlExample::Lexer", 'query { user(id: 12) { name } }', [
       [:NAME, "query"], [:LBRACE, "{"], [:NAME, "user"], [:LPAREN, "("], [:NAME, "id"], [:COLON, ":"],
@@ -13,9 +21,9 @@ RSpec.describe "language lexer examples" do
       [:NAME, "id"], [:OPERATOR, ">="], [:NUMBER, "12"], [:SEMICOLON, ";"]]]
   }.each do |name, (constant, input, expected)|
     it "keeps #{name} tokens identical in runtime and generated modes" do
-      path = File.expand_path("../examples/#{name}/lexer.flexr.rb", __dir__)
+      path = File.expand_path("../examples/#{name}/lexer.flexr", __dir__)
       runtime = Module.new
-      runtime.module_eval(File.read(path), path)
+      runtime.module_eval(Flexr::Source.ruby_source(path), path)
       generated = Module.new
       generated.module_eval(Flexr::Generator.new(path).generate, path)
       [runtime, generated].each do |scope|

@@ -142,9 +142,9 @@ set = Flexr::DiagnosticSet.new << diagnostic
 # @type var rendered: String
 rendered = set.render(format: :json)
 # @type var generation: String
-generation = Flexr::Generator.new("lexer.flexr.rb").generate
+generation = Flexr::Generator.new("lexer.flexr").generate
 # @type var status: Integer
-status = Flexr::CLI.run(["check", "lexer.flexr.rb"])
+status = Flexr::CLI.run(["check", "lexer.flexr"])
 # @type var accepted: bool
 accepted = Flexr.compile_pattern(/a/).accept?("a")
 recognizer = Flexr::Lexer.recognizer

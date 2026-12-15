@@ -261,9 +261,11 @@ RSpec.describe "incremental lexing" do
   [[:table, false], [:direct, true]].each do |backend, standalone|
     it "matches whole-input scanning and reuses its suffix in generated #{backend} mode with standalone=#{standalone}" do
       source = <<~RUBY
+        %%
+        " "  skip
+        [a-z]+  emit :WORD
+        %%
         class IncrementalParityLexer < Flexr::Lexer
-          rule(" ", skip: true)
-          rule(/[a-z]+/, emit: :WORD)
         end
       RUBY
       runner = <<~RUBY
@@ -276,7 +278,7 @@ RSpec.describe "incremental lexing" do
       RUBY
 
       Dir.mktmpdir("flexr-incremental-") do |directory|
-        specification = File.join(directory, "incremental.flexr.rb")
+        specification = File.join(directory, "incremental.flexr")
         artifact = File.join(directory, "incremental.rb")
         File.binwrite(specification, source)
         Flexr::Generator.new(specification, output: artifact, options: {backend: backend, standalone: standalone}).generate

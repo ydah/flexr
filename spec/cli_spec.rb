@@ -5,7 +5,7 @@ require "open3"
 require "rbconfig"
 
 RSpec.describe Flexr::CLI do
-  let(:spec_path) { File.expand_path("fixtures/generated.flexr.rb", __dir__) }
+  let(:spec_path) { File.expand_path("fixtures/generated.flexr", __dir__) }
 
   def run_cli(*arguments)
     output = StringIO.new
@@ -65,7 +65,7 @@ RSpec.describe Flexr::CLI do
     expect(errors).to include("error: RuntimeError: unexpected test failure")
   end
 
-  it "imports a basic flex specification into ordinary Ruby" do
+  it "imports a basic flex specification into a rule file" do
     path = File.join(Dir.tmpdir, "flexr-import-#{Process.pid}.l")
     File.write(path, <<~LEX)
       %x STRING
@@ -81,7 +81,8 @@ RSpec.describe Flexr::CLI do
     status, output, errors = run_cli("import", path)
 
     expect(status).to eq(0)
-    expect(output).to include("class Lexer < Flexr::Lexer", "emits :WORD", "begin_state :STRING")
+    expect(output).to include("class Lexer < Flexr::Lexer", "%emits WORD", "begin_state :STRING")
+    expect(output).to include("%x STRING", "<STRING>[^>]+")
     expect(output).not_to include("FLEXR-TODO")
     expect(errors).to be_empty
   ensure
@@ -90,7 +91,7 @@ RSpec.describe Flexr::CLI do
 
   it "writes a complete import to the requested output path" do
     path = File.join(Dir.tmpdir, "flexr-complete-import-#{Process.pid}.l")
-    output_path = "#{path}.rb"
+    output_path = "#{path}.flexr"
     File.write(path, <<~LEX)
       %token WORD
       %%
@@ -102,7 +103,8 @@ RSpec.describe Flexr::CLI do
     expect(status).to eq(0)
     expect(output).to be_empty
     expect(errors).to be_empty
-    expect(File.read(output_path)).to include("class Lexer < Flexr::Lexer", "emits :WORD")
+    expect(File.read(output_path)).to include("class Lexer < Flexr::Lexer", "%emits WORD")
+    expect(run_cli("check", output_path).first).to eq(0)
   ensure
     FileUtils.rm_f(path)
     FileUtils.rm_f(output_path)
@@ -166,7 +168,7 @@ RSpec.describe Flexr::CLI do
   it "retains an absence group in an imported Ruby regexp" do
     Dir.mktmpdir("flexr-absence-import") do |directory|
       input = File.join(directory, "lexer.rex")
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       File.write(input, <<~REX)
         rule
           /x(?~ab)/ { return ABSENT; }
@@ -175,7 +177,7 @@ RSpec.describe Flexr::CLI do
 
       status, _, warnings = run_cli("import", input, "-o", spec)
       expect(status).to eq(0), warnings
-      expect(File.read(spec)).to include('Regexp.new("x(?~ab)")')
+      expect(File.read(spec)).to include("x(?~ab)")
       status, _, errors = run_cli("check", spec)
       expect(status).to eq(0), errors
     end
@@ -216,7 +218,7 @@ RSpec.describe Flexr::CLI do
     FileUtils.rm_f(path)
   end
 
-  it "reports incomplete imports without emitting generated Ruby" do
+  it "reports incomplete imports without emitting a rule file" do
     path = File.join(Dir.tmpdir, "flexr-incomplete-import-#{Process.pid}.l")
     File.write(path, <<~LEX)
       %%
@@ -234,8 +236,8 @@ RSpec.describe Flexr::CLI do
 
   it "does not create or overwrite an output file for an incomplete import" do
     path = File.join(Dir.tmpdir, "flexr-incomplete-output-#{Process.pid}.l")
-    output_path = "#{path}.rb"
-    missing_output_path = "#{path}.missing.rb"
+    output_path = "#{path}.flexr"
+    missing_output_path = "#{path}.missing.flexr"
     File.write(path, <<~LEX)
       %%
       .    { printf("%s", yytext); }
@@ -272,12 +274,13 @@ RSpec.describe Flexr::CLI do
   end
 
   it "renders warning diagnostics as one JSON document" do
-    path = File.join(Dir.tmpdir, "flexr-warning-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-warning-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)
-      require "flexr"
+      %%
+      a  skip
+      a  skip
+      %%
       class WarningLexer < Flexr::Lexer
-        rule(/a/, skip: true)
-        rule(/a/, skip: true)
       end
     RUBY
 
@@ -290,11 +293,12 @@ RSpec.describe Flexr::CLI do
   end
 
   it "renders compiler diagnostics raised during check" do
-    path = File.join(Dir.tmpdir, "flexr-cli-diagnostic-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-cli-diagnostic-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)
-      require "flexr"
+      %%
+      (?>a)b  emit :A
+      %%
       class InvalidCliLexer < Flexr::Lexer
-        rule(/(?>a)b/) { emit :A }
       end
     RUBY
 
@@ -308,12 +312,13 @@ RSpec.describe Flexr::CLI do
   end
 
   it "reports undeclared emit tokens during check" do
-    path = File.join(Dir.tmpdir, "flexr-undeclared-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-undeclared-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)
-      require "flexr"
+      %emits A
+      %%
+      a  emit :B
+      %%
       class UndeclaredLexer < Flexr::Lexer
-        emits :A
-        rule(/a/) { emit :B }
       end
     RUBY
 
@@ -326,14 +331,14 @@ RSpec.describe Flexr::CLI do
   end
 
   it "includes actionable help for compiler warnings" do
-    path = File.join(Dir.tmpdir, "flexr-warning-help-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-warning-help-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)
-      require "flexr"
+      %emits DECLARED
+      %x unused
+      %%
+      (a)  emit :UNDECLARED
+      %%
       class WarningHelpLexer < Flexr::Lexer
-        emits :DECLARED
-        state :unused do
-        end
-        rule(/(a)/) { emit :UNDECLARED }
       end
     RUBY
 

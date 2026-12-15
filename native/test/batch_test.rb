@@ -23,7 +23,7 @@ class NativeBatchTest < Minitest::Test
   end
 
   def test_materializes_real_json_from_verified_actions
-    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     input = '{ "strings": ["", "é", "\\u00e9"], "values": [null, true, false, -0, 1.23e4] }'
     expected = lexer.new(input).tokens
     [input, input.b.freeze].each do |source|
@@ -35,7 +35,7 @@ class NativeBatchTest < Minitest::Test
   end
 
   def test_replays_invalid_input_through_ruby_for_lexical_errors
-    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     input = '{"answer": ?}'
     expected = assert_raises(Flexr::LexError) { lexer.new(input, filename: "invalid.json").tokens }
     actual = assert_raises(Flexr::LexError) { lexer.new(input, filename: "invalid.json").tokens }
@@ -44,7 +44,7 @@ class NativeBatchTest < Minitest::Test
   end
 
   def test_keeps_cursor_and_last_lexeme_after_batch_and_prior_next_token
-    klass = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    klass = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     input = " {\n  \"é\": 3\n} \n"
     plain = klass.new(input, filename: "cursor.json")
     Flexr.native = false
@@ -76,7 +76,7 @@ class NativeBatchTest < Minitest::Test
   end
 
   def test_retains_the_last_text_object_and_honors_a_singleton_override
-    klass = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    klass = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     lexer = klass.new("[]")
     assert_same lexer.tokens.last.last, lexer.text
 
@@ -94,7 +94,7 @@ class NativeBatchTest < Minitest::Test
 
   def test_warns_once_if_an_out_of_range_float_precedes_a_lexical_error
     previous = $VERBOSE
-    klass = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    klass = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     $VERBOSE = true
     _stdout, warning = capture_io do
       assert_raises(Flexr::LexError) { klass.new("1e999999 ?").tokens }
@@ -105,7 +105,7 @@ class NativeBatchTest < Minitest::Test
   end
 
   def test_matches_ruby_on_seeded_json_lexing_inputs
-    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr.rb")).const_get(:JsonExample)::Lexer
+    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr")).const_get(:JsonExample)::Lexer
     random = Random.new(17)
     pieces = ['{', '}', '[', ']', ',', ':', ' ', "\n", 'null', 'true', 'false', '"é"', '""', '12', '5e9', '-4.5', '?']
     600.times do |index|
@@ -120,11 +120,13 @@ class NativeBatchTest < Minitest::Test
 
   def test_opaque_actions_still_run_once
     Dir.mktmpdir("native-actions-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, <<~RUBY_CODE)
+        %%
+        "a"  COUNT << text; emit :A, COUNT.length
+        %%
         class OpaqueLexer < Flexr::Lexer
           COUNT = []
-          rule("a") { COUNT << text; emit :A, COUNT.length }
         end
       RUBY_CODE
       lexer = generate(path).const_get(:OpaqueLexer)

@@ -1,0 +1,26 @@
+%emits NAME STRING NUMBER SPREAD LBRACE RBRACE LPAREN RPAREN LBRACKET RBRACKET COLON EQUAL BANG DOLLAR AT PIPE AMP
+%%
+[ \t\r\n,]+       skip
+"#"[^\n]*         skip
+[A-Za-z_][A-Za-z_0-9]*  emit :NAME
+-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?  emit :NUMBER
+\"(?:\\.|[^"\\\r\n])*\"  emit :STRING
+"..."             emit :SPREAD
+"{"               emit :LBRACE
+"}"               emit :RBRACE
+"("               emit :LPAREN
+")"               emit :RPAREN
+"["               emit :LBRACKET
+"]"               emit :RBRACKET
+":"               emit :COLON
+"="               emit :EQUAL
+"!"               emit :BANG
+"$"               emit :DOLLAR
+"@"               emit :AT
+"|"               emit :PIPE
+"&"               emit :AMP
+%%
+module GraphqlExample
+  class Lexer < Flexr::Lexer
+  end
+end

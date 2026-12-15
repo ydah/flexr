@@ -4,10 +4,9 @@ require "digest"
 require "fileutils"
 require "net/http"
 require "uri"
-require "prism"
 require "rouge"
 require_relative "../lib/flexr"
-require_relative "../lib/flexr/source/static_eval"
+require_relative "../lib/flexr/importer/oedipus_lex"
 
 module RegexpCorpus
   SOURCES = {
@@ -106,7 +105,7 @@ module RegexpCorpus
           static_regexp(literal, macros)
         end
         patterns << pattern
-      rescue KeyError, RegexpError, Flexr::StaticResolutionError, ArgumentError => e
+      rescue KeyError, RegexpError, ArgumentError => e
         excluded << e.class.name
 
     end
@@ -117,7 +116,7 @@ module RegexpCorpus
     definitions.each_with_object({}) do |line, macros|
       name, value = line.split(/\s+/, 2)
       macros[name] = format == :rexical ? value : static_regexp(value, macros)
-    rescue RegexpError, Flexr::StaticResolutionError, ArgumentError
+    rescue RegexpError, ArgumentError
       # Rules that use this macro will fail to resolve and are counted as exclusions.
       next
     end
@@ -149,11 +148,7 @@ module RegexpCorpus
     match = SLASH_LITERAL.match(literal)
     raise ArgumentError, "missing regexp literal" unless match
 
-    parsed = Prism.parse(match[1])
-    node = parsed.value.statements.body.first
-    raise ArgumentError, "invalid regexp literal" unless parsed.success? && (node.is_a?(Prism::RegularExpressionNode) || node.is_a?(Prism::InterpolatedRegularExpressionNode))
-
-    Flexr::Source::StaticEval.new(match[1], constants: macros).call(node)
+    Flexr::Importer::OedipusLex.regexp(match[1], macros)
   end
 
   def measure(patterns, exclusions)

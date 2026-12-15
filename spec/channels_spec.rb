@@ -71,32 +71,27 @@ RSpec.describe "token channels" do
     expect(lexer.new("a").tokens(channels: :all)).to eq([[:A, "a"]])
   end
 
-  it "uses evaluated channels, priorities and action precedence in generated and standalone scanners" do
+  it "uses explicit channels, priorities and action precedence in generated and standalone scanners" do
     source = <<~SPEC
-      require "flexr"
+      %%
+      "#"  [channel: :comment] emit :comment
+      ":"  [channel: :comment] emit(:COLON, text)
+      "!"  [channel: :skip] raise "discarded action"
+      "$"  skip
+      "@"  [channel: :comment] emit :NOTE
+      "x"  emit :WORD
+      "x"  [channel: :comment, priority: 2] emit :comment
+      %%
       class EvaluatedChannels < Flexr::Lexer
-        def self.trivia_channel = :comment
-        def self.trivia_priority = 2
-        def self.discard_channel = :skip
-        def self.skip_comment = true
-        def self.note_type = :NOTE
-        rule("#", channel: trivia_channel)
-        rule(":", channel: trivia_channel) { emit(:COLON, text) }
-        rule("!", channel: discard_channel) { raise "discarded action" }
-        rule("$", channel: :comment, skip: skip_comment) { raise "discarded action" }
-        rule("@", channel: :comment, emit: note_type)
-        rule("x", emit: :WORD)
-        rule("x", channel: trivia_channel, priority: trivia_priority)
       end
     SPEC
     runner = 'load ARGV.fetch(0); puts JSON.generate(EvaluatedChannels.new("#:@!$x").tokens(channels: :all))'
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "evaluated-channels.flexr.rb")
+      path = File.join(directory, "evaluated-channels.flexr")
       File.binwrite(path, source)
-      expect { Flexr::Generator.new(path).generate }.to raise_error(Flexr::StaticResolutionError)
       [false, true].each do |standalone|
         target = File.join(directory, "evaluated-channels-#{standalone}.rb")
-        Flexr::Generator.new(path, output: target, eval_mode: true, options: { standalone: standalone }).generate
+        Flexr::Generator.new(path, output: target, options: { standalone: standalone }).generate
         command = [RbConfig.ruby]
         command << "-Ilib" unless standalone
         stdout, stderr, status = Open3.capture3(*command, "-e", runner, target)
@@ -110,16 +105,16 @@ RSpec.describe "token channels" do
 
   it "labels hidden rules in explain, DOT and both trace views" do
     source = <<~'SPEC'
-      require "flexr"
+      %emits WORD
+      %%
+      [#][^\n]*  [channel: :comment] emit :comment
+      [a-z]+  emit :WORD
+      %%
       class ChannelViews < Flexr::Lexer
-        CHANNEL = :comment
-        emits :WORD
-        rule(/#[^\n]*/, channel: CHANNEL)
-        rule(/[a-z]+/, emit: :WORD)
       end
     SPEC
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "channels.flexr.rb")
+      path = File.join(directory, "channels.flexr")
       File.binwrite(path, source)
       [["explain"], ["dot"], ["trace"], ["trace", "--input", "# hi"]].each do |command, *flags|
         output = StringIO.new
@@ -135,22 +130,27 @@ RSpec.describe "token channels" do
 
   it "remaps only default-channel identifiers for runtime, generated and standalone lexers" do
     source = <<~'SPEC'
-      require "flexr"
+      %x annotation
+      %keywords IDENT "if"
+      IDENT [a-z]+
+      %%
+      "("  push :annotation
+      <annotation>")"  pop
+      <annotation>{IDENT}  emit :PLAIN_ANNOTATION
+      <annotation>{IDENT}  [channel: :comment, priority: 2] emit :IDENT
+      \s+  skip
+      {IDENT}  emit :IDENT
+      %%
       class ChannelledKeywords < Flexr::Lexer
-        IDENT = pattern(/[a-z]+/)
-        rule("(") { push :annotation }
-        state :annotation do
-          rule(")") { pop }
-          rule(IDENT, emit: :PLAIN_ANNOTATION)
-          rule(IDENT, channel: :comment, emit: :IDENT, priority: 2)
-        end
-        rule(/\s+/, skip: true)
-        rule(IDENT, emit: :IDENT)
-        keywords %w[if], among: :IDENT
       end
     SPEC
     runner = <<~RUBY
-      load ARGV.fetch(0)
+      if ARGV.first.end_with?(".flexr")
+        require "flexr/source"
+        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+      else
+        load ARGV.first
+      end
       input = "(if) if"
       all = ChannelledKeywords.new(input).tokens(channels: :all)
       tokens = ChannelledKeywords.new(input).tokens
@@ -158,7 +158,7 @@ RSpec.describe "token channels" do
       puts JSON.generate([all, tokens, parser.racc_next_token, parser.racc_next_token])
     RUBY
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "channel-keywords.flexr.rb")
+      path = File.join(directory, "channel-keywords.flexr")
       generated = File.join(directory, "channel-keywords.generated.rb")
       standalone = File.join(directory, "channel-keywords.standalone.rb")
       File.binwrite(path, source)
@@ -199,17 +199,18 @@ RSpec.describe "token channels" do
 
   it "excludes hidden literals and identifier rules from keyword grouping suggestions" do
     source = <<~SPEC
-      require "flexr"
+      %%
+      "if"  emit :IF
+      "end"  emit :END
+      [a-z]+  emit :IDENT
+      %%
       class ChannelKeywordGrouping < Flexr::Lexer
-        rule("if", emit: :IF)
-        rule("end", emit: :END)
-        rule(/[a-z]+/, emit: :IDENT)
       end
     SPEC
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "channel-keyword-grouping.flexr.rb")
-      variants = [source, source.sub("emit: :IF", "channel: :comment, emit: :IF"),
-                  source.sub("emit: :IDENT", "channel: :comment, emit: :IDENT")]
+      path = File.join(directory, "channel-keyword-grouping.flexr")
+      variants = [source, source.sub("emit :IF", "[channel: :comment] emit :IF"),
+                  source.sub("emit :IDENT", "[channel: :comment] emit :IDENT")]
       diagnostics = variants.map do |variant|
         File.binwrite(path, variant)
         output = StringIO.new
@@ -223,18 +224,24 @@ RSpec.describe "token channels" do
 
   it "reconstructs generated inputs on runtime, generated and standalone streaming paths" do
     source = <<~'SPEC'
-      require "flexr"
+      %token_kind struct
+      %%
+      [#][^\n]*  [channel: :comment] emit :comment
+      [ \t\n]+  [channel: :whitespace] emit :whitespace
+      [a-z]+|é  emit :WORD
+      %%
       class ChannelRoundTrip < Flexr::Lexer
-        token_kind :struct
-        rule(/#[^\n]*/, channel: :comment)
-        rule(/[ \t\n]+/, channel: :whitespace)
-        rule(/[a-z]+|é/, emit: :WORD)
       end
     SPEC
     compare = <<~RUBY
       require "json"
       require "stringio"
-      load ARGV.fetch(0)
+      if ARGV.first.end_with?(".flexr")
+        require "flexr/source"
+        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+      else
+        load ARGV.first
+      end
       inputs = JSON.parse(ARGV.fetch(1))
       result = inputs.map do |input|
         all = ChannelRoundTrip.new(StringIO.new(input), retain_input: false, chunk_size: 1).tokens(channels: :all)
@@ -251,7 +258,7 @@ RSpec.describe "token channels" do
     inputs = ["", "# trailing é"] + Array.new(16) { Array.new(10) { substrings.sample(random: random) }.join }
 
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "channel.flexr.rb")
+      spec = File.join(directory, "channel.flexr")
       generated = File.join(directory, "channel.generated.rb")
       standalone = File.join(directory, "channel.standalone.rb")
       File.binwrite(spec, source)

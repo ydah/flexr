@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "open3"
 require "stringio"
 require "tmpdir"
 
@@ -13,12 +14,12 @@ RSpec.describe "portable specification subset" do
   end
 
   def example_path(name)
-    File.expand_path("../examples/#{name}/lexer.flexr.rb", __dir__)
+    File.expand_path("../examples/#{name}/lexer.flexr", __dir__)
   end
 
-  def write_spec(body, preamble: "")
-    @source = "raise 'the specification must not execute'\nclass Lexer < Flexr::Lexer\n#{preamble}#{body}\nend\n"
-    path = File.join(@directory, "lexer.flexr.rb")
+  def write_spec(body, preamble: "", footer: "")
+    @source = "#{preamble}%%\n#{body}\n%%\nraise 'the specification must not execute'\nclass Lexer < Flexr::Lexer\n#{footer}end\n"
+    path = File.join(@directory, "lexer.flexr")
     File.binwrite(path, @source)
     path
   end
@@ -42,21 +43,37 @@ RSpec.describe "portable specification subset" do
     end
   end
 
+  it "checks and generates portable actions without loading a Ruby parser" do
+    path = write_spec(<<~SPEC, preamble: "%x body\n")
+      a        self.push_state("body"); emit(:A, text.upcase)
+      <body>b  emit :B, "a;b"; pop_state()
+      c        self.state = :body; skip
+      <<EOF>>  emit :DONE, false
+    SPEC
+    script = <<~RUBY
+      require "flexr/cli"
+      path, output = ARGV
+      abort unless Flexr::CLI.run(["check", path, "--portable"]).zero?
+      abort unless Flexr::CLI.run(["generate", path, "--target", "js", "-o", output]).zero?
+      abort "parser loaded" if defined?(Ripper) || defined?(Prism) || defined?(Parser)
+    RUBY
+    output, status = Open3.capture2e({ "RUBYOPT" => nil }, RbConfig.ruby, "--disable-gems", "-Ilib", "-e", script,
+                                     path, File.join(@directory, "lexer.mjs"))
+    expect(status).to be_success, output
+  end
+
   it "accepts table-based contexts, shortest states, channels, keywords, and declarative EOF" do
-    path = write_spec(<<~'SPEC')
-      keywords({ "end" => :END }, among: :WORD)
-      state :short, match: :shortest do
-        rule(/[a-z]+/, emit: :WORD)
-        on_eof { emit :END, 42 }
-      end
-      rule(/#[^\n]*/, emit: :COMMENT, channel: :trivia)
-      rule(/^a$/, emit: :LINE)
-      rule(/\Az\z/, emit: :WHOLE)
-      rule(/a/, followed_by: /b/, emit: :CONTEXT)
-      rule(/x\R/, emit: :BREAK)
-      rule(/(?<!b)x(?=c)/, emit: :GUARDED)
-      rule(/[a-z]+/, emit: :WORD)
-      on_eof { emit :EOF, nil }
+    path = write_spec(<<~'SPEC', preamble: "%x short\n%shortest short\n%keywords WORD \"end\"\n")
+      <short>[a-z]+   emit :WORD
+      <short><<EOF>>  emit :END, 42
+      "#"[^\n]*      [channel: :trivia] emit :COMMENT
+      ^a$             emit :LINE
+      \Az\z           emit :WHOLE
+      a/b             emit :CONTEXT
+      x\R             emit :BREAK
+      (?<!b)x(?=c)    emit :GUARDED
+      [a-z]+          emit :WORD
+      <<EOF>>         emit :EOF, nil
     SPEC
     status, diagnostics, err = check(path)
     expect([status, err]).to eq([Flexr::CLI::EXIT_OK, ""])
@@ -64,7 +81,7 @@ RSpec.describe "portable specification subset" do
   end
 
   it "rejects arbitrary Ruby value computations without warning of omitted values" do
-    path = write_spec("  rule(/a/) { emit :A, text.reverse }")
+    path = write_spec("a  emit :A, text.reverse")
     status, diagnostics, err = check(path)
 
     expect([status, err]).to eq([Flexr::CLI::EXIT_FAILURE, ""])
@@ -77,37 +94,62 @@ RSpec.describe "portable specification subset" do
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
     errors = diagnostics.select { |item| item.fetch("severity") == "error" }
-    expect(errors.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 13], ["FLEXR-E038", 14], ["FLEXR-E038", 19]])
+    expect(errors.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 6], ["FLEXR-E038", 7], ["FLEXR-E038", 8]])
     expect(errors.first.fetch("message")).to include("value expression")
   end
 
   it "accepts literal values, text values, priorities, and literal state operations" do
-    path = write_spec(<<~SPEC)
-      rule(/"/) { push :string }
-      state :string do
-        rule(/[^"]+/) { emit :CHARS, text }
-        rule(/"/) do
-          emit :QUOTE, nil
-          pop
-        end
-      end
-      rule(/true/, priority: 1) { emit :BOOL, true }
-      rule(/[a-z]+/) { emit :WORD, "word" }
-      rule(/[0-9]+/) { emit :INT, 42 }
-      rule(/\\./) { begin_state :initial }
-      rule(/ +/)
+    path = write_spec(<<~'SPEC', preamble: "%x string\n")
+      \"             push :string
+      <string>[^"]+  emit :CHARS, text
+      <string>\"     emit :QUOTE, nil; pop
+      true           [priority: 1] emit :BOOL, true
+      [a-z]+         emit :WORD, "word"
+      [0-9]+         emit :INT, 42
+      \.             begin_state :initial
+      [ ]+           emit nil
     SPEC
 
     expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
   end
 
+  it "rejects executable expressions, interpolation and blocks without running them" do
+    path = write_spec(<<~'SPEC')
+      a  emit :A, "#{raise 'interpolation'}"
+      b  other.emit :B
+      c  emit(:C) { raise 'block' }
+      d  emit :D, text.byteslice(1, dangerous)
+      e  emit :E if false
+    SPEC
+
+    status, diagnostics, = check(path)
+    expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
+    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq([2, 3, 4, 5, 6])
+  end
+
+  it "requires complete calls, including the end of every value expression" do
+    path = write_spec(<<~'SPEC')
+      a  emit :A, text.upcase.reverse
+      b  emit :B, "#@secret"
+      c  emit :C, text.byteslice(1..3) + "x"
+      d  emit :D, 12 * 3
+      e  emit :E, "a;b"; unknown
+      f  emit(:F
+      g  emit :G, text.byteslice(1, 2, 3)
+      h  pop_state(1)
+      i  emit :I, :42
+    SPEC
+    status, diagnostics, = check(path)
+    expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
+    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq((2..10).to_a)
+  end
+
   it "lists non-portable constructs at their source locations with reasons" do
-    path = write_spec(<<~SPEC, preamble: "  option :allow_empty_match\n")
-      rule(/(?<name>g)/) { emit :G, captures[:name] }
-      rule(/h/) { emit :H, Integer(text) }
-      rule(/i/) { more }
-      on_eof { report_document }
-      def next_token = super
+    path = write_spec(<<~SPEC, preamble: "%option allow_empty_match\n", footer: "  def next_token = super\n")
+      (?<name>g)  emit :G, captures[:name]
+      h           emit :H, Integer(text)
+      i           more
+      <<EOF>>     report_document
     SPEC
 
     status, diagnostics, = check(path)
@@ -116,27 +158,27 @@ RSpec.describe "portable specification subset" do
     diagnostics = diagnostics.select { |item| item.fetch("code") == "FLEXR-E038" }
     messages = diagnostics.map { |item| [line_of(item), item.fetch("message")] }
     expect(messages).to include(
-      [3, a_string_including("allow_empty_match")],
-      [4, a_string_including("captures")],
-      [5, a_string_including("value")],
-      [6, a_string_including("opaque rule action")],
-      [7, a_string_including("EOF action")],
-      [8, a_string_including("overridden next_token")]
+      [1, a_string_including("allow_empty_match")],
+      [3, a_string_including("captures")],
+      [4, a_string_including("value")],
+      [5, a_string_including("opaque rule action")],
+      [6, a_string_including("EOF action")],
+      [11, a_string_including("overridden next_token")]
     )
     expect(diagnostics.map { |item| item.fetch("location").first }).to eq(diagnostics.map { |item| item.fetch("location").first }.sort)
   end
 
   it "rejects firstmatch backends at the backend declaration" do
-    path = write_spec("  backend :firstmatch\n  rule(/a/, emit: :A)")
+    path = write_spec("a  emit :A", preamble: "%backend firstmatch\n")
     status, diagnostics, = check(path)
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
-    expect(diagnostics.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 3]])
+    expect(diagnostics.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 1]])
     expect(diagnostics.first.fetch("message")).to include("firstmatch")
   end
 
   it "rejects firstmatch selected on the command line" do
-    path = write_spec("  rule(/a/, emit: :A)")
+    path = write_spec("a  emit :A")
     status, diagnostics, = check(path, "--backend", "firstmatch")
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
@@ -144,11 +186,7 @@ RSpec.describe "portable specification subset" do
   end
 
   it "rejects non-UTF-8 specifications and runtime-only options" do
-    path = write_spec(<<~SPEC)
-      encoding Encoding::BINARY
-      option :input_stack
-      rule(/a/, emit: :A)
-    SPEC
+    path = write_spec("a  emit :A", preamble: "%encoding BINARY\n%option input_stack\n")
 
     status, diagnostics, = check(path)
 
@@ -159,16 +197,16 @@ RSpec.describe "portable specification subset" do
   end
 
   it "renders human output with source excerpts" do
-    path = write_spec("  rule(/h/) { emit :H, Integer(text) }")
+    path = write_spec("h  emit :H, Integer(text)")
     out = StringIO.new
     status = Flexr::CLI.run(["check", path, "--portable", "--color", "never"], out: out, err: StringIO.new)
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
-    expect(out.string).to include("error[FLEXR-E038]", "lexer.flexr.rb:3:24", "^")
+    expect(out.string).to include("error[FLEXR-E038]", "lexer.flexr:2:1", "^")
   end
 
   it "keeps the default check unchanged" do
-    path = write_spec("  rule(/h/) { emit :H, Integer(text) }")
+    path = write_spec("h  emit :H, Integer(text)")
 
     expect(Flexr::CLI.run(["check", path], out: StringIO.new, err: StringIO.new)).to eq(Flexr::CLI::EXIT_OK)
   end

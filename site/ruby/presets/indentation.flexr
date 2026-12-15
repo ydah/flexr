@@ -1,0 +1,13 @@
+%token_kind struct
+%indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT, brackets: ["()"], tab_width: 4
+%%
+"if"              emit :IF
+[a-z_][a-z_0-9]*  emit :IDENT
+":"               emit :COLON
+[()]              emit :PAREN
+\r?\n             emit :NEWLINE
+[ \t]+            [channel: :whitespace] emit :whitespace
+"#"[^\r\n]*        [channel: :comment] emit :comment
+%%
+class Lexer < Flexr::Lexer
+end

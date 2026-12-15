@@ -1,0 +1,8 @@
+DIGIT [0-9]
+%%
+{DIGIT}+  emit :INT, text.to_i
+%%
+module GeneratedFixture
+  class Lexer < Flexr::Lexer
+  end
+end

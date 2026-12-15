@@ -5,13 +5,14 @@ require "stringio"
 RSpec.describe "specialized scanner" do
   let(:source) do
     <<~RUBY
-      require "flexr"
+      %backend direct
+      %%
+      [ ]+  skip
+      [a-z]+  emit :WORD
+      [0-9]+  emit :NUMBER, text.to_i
+      é+  emit :WORD
+      %%
       class SpecializedScannerFixture < Flexr::Lexer
-        backend :direct
-        rule(/[ ]+/, skip: true)
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/[0-9]+/) { emit :NUMBER, text.to_i }
-        rule(/é+/, emit: :WORD)
       end
     RUBY
   end
@@ -97,12 +98,13 @@ RSpec.describe "specialized scanner" do
 
   it "keeps exact floating values and independent mutable strings in collected tokens" do
     specification = <<~'RUBY'
-      require "flexr"
+      %backend direct
+      %%
+      [ ]+  skip
+      \"[^"]*\"|z  emit :STRING, text.byteslice(1...-1)
+      [+\-a-z0-9.]+  emit :NUMBER, text.to_f
+      %%
       class SpecializedScannerFixture < Flexr::Lexer
-        backend :direct
-        rule(/ +/, skip: true)
-        rule(/"[^"]*"|z/) { emit :STRING, text.byteslice(1...-1) }
-        rule(/[+\-a-z0-9.]+/) { emit :NUMBER, text.to_f }
       end
     RUBY
     with_lexer(specification) do |lexer|
@@ -128,9 +130,9 @@ RSpec.describe "specialized scanner" do
   end
 
   it "keeps longer matches and newline locations when collecting direct tokens" do
-    specification = source.sub('rule(/[ ]+/', 'rule(/[ \n]+/').sub('rule(/é+/, emit: :WORD)', <<~RUBY.chomp)
-      rule("=", emit: :EQ)
-      rule("==", emit: :DOUBLE_EQ)
+    specification = source.sub('[ ]+', '[ \n]+').sub('é+  emit :WORD', <<~RUBY.chomp)
+      "="  emit :EQ
+      "=="  emit :DOUBLE_EQ
     RUBY
     with_lexer(specification) do |lexer|
       prefix = "= ==\n" * 32
@@ -143,14 +145,15 @@ RSpec.describe "specialized scanner" do
 
   it "matches the runtime lexer for skips, UTF-8, and newlines in the generated next_token loop" do
     specification = <<~'RUBY'
-      require "flexr"
+      %backend direct
+      %%
+      [ \n]+  skip
+      [a-z]+  emit :WORD, text
+      é+  emit :ACCENT, text
+      <[a-z]*>  emit :TAG, text
+      [0-9]  emit :DIGIT, text
+      %%
       class SpecializedScannerFixture < Flexr::Lexer
-        backend :direct
-        rule(/[ \n]+/, skip: true)
-        rule(/[a-z]+/) { emit :WORD, text }
-        rule(/é+/) { emit :ACCENT, text }
-        rule(/<[a-z]*>/) { emit :TAG, text }
-        rule(/[0-9]/) { emit :DIGIT, text }
       end
     RUBY
     input = "ab <cd>\n123 é\n\nxyz <> é9"
@@ -163,7 +166,7 @@ RSpec.describe "specialized scanner" do
       end
       rows
     end
-    runtime = Module.new.tap { |namespace| namespace.module_eval(specification) }.const_get(:SpecializedScannerFixture)
+    runtime = Module.new.tap { |namespace| namespace.module_eval(Flexr::Source.ruby_source("lexer.flexr", specification)) }.const_get(:SpecializedScannerFixture)
     expected = scan.call(runtime.new(input))
     expect(expected.map(&:first)).to eq([[:WORD, "ab"], [:TAG, "<cd>"], [:DIGIT, "1"], [:DIGIT, "2"], [:DIGIT, "3"],
                                          [:ACCENT, "é"], [:WORD, "xyz"], [:TAG, "<>"], [:ACCENT, "é"], [:DIGIT, "9"]])
@@ -219,7 +222,7 @@ RSpec.describe "specialized scanner" do
   end
 
   it "reuses the interpreter across tokens that require trailing context" do
-    specification = source.sub("rule(/[a-z]+/, emit: :WORD)", 'rule(/[a-z]+/, followed_by: " ", emit: :WORD)')
+    specification = source.sub("[a-z]+  emit :WORD", '[a-z]+/" "  emit :WORD')
     with_lexer(specification) do |lexer|
       scanner = lexer.new("foo 12 bar 34")
       expect(Flexr::Runtime::Interpreter).to receive(:new).with(scanner).once.and_call_original
@@ -229,9 +232,9 @@ RSpec.describe "specialized scanner" do
 
   it "omits specialization for additional matching or stream capabilities" do
     [
-      source.sub("rule(/[a-z]+/, emit: :WORD)", 'rule(/[a-z]+/, followed_by: " ", emit: :WORD)'),
-      source.sub("rule(/[ ]+/, skip: true)", 'rule(/\R/, skip: true)'),
-      source.sub("backend :direct", "backend :direct\n  option :input_stack")
+      source.sub("[a-z]+  emit :WORD", '[a-z]+/" "  emit :WORD'),
+      source.sub("[ ]+  skip", '\R  skip'),
+      source.sub("%backend direct", "%backend direct\n%option input_stack")
     ].each do |specification|
       with_lexer(specification) do |lexer|
         expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(false)
@@ -240,8 +243,8 @@ RSpec.describe "specialized scanner" do
   end
 
   it "batches small default and auto tables and keeps the cursor on the last match" do
-    ["", "backend :auto"].each do |backend|
-      with_lexer(source.sub("backend :direct", backend)) do |lexer|
+    ["", "%backend auto"].each do |backend|
+      with_lexer(source.sub("%backend direct", backend)) do |lexer|
         scanner = lexer.new("abc 123 " * 32)
         expect(scanner.send(:__flexr_generated_token_batch)).to eq([[:WORD, "abc"], [:NUMBER, 123]] * 32)
         expect(scanner.byte_pos).to eq(256)
@@ -251,12 +254,12 @@ RSpec.describe "specialized scanner" do
   end
 
   it "uses the stable loop across state changes and runs opaque actions just once" do
-    specification = source.sub("backend :direct", <<~'RUBY')
-      rule("#") { push_state :comment }
-      state :comment do
-        rule(/[a-z]+/) { emit :COMMENT, [text.upcase, line] }
-        rule(/\n/) { pop_state }
-      end
+    specification = source.sub("%backend direct\n%%", <<~'RUBY')
+      %x comment
+      %%
+      "#"  push_state :comment
+      <comment>[a-z]+  emit :COMMENT, [text.upcase, line]
+      <comment>\n  pop_state
     RUBY
     with_lexer(specification) do |lexer|
       scanner = lexer.new("abc#hi\n123 " * 32)
@@ -269,9 +272,9 @@ RSpec.describe "specialized scanner" do
   end
 
   it "falls back at memoized suffixes without rescanning a long failed tail for each token" do
-    specification = source.sub("rule(/[a-z]+/, emit: :WORD)", <<~RUBY)
-      rule("a", emit: :A)
-      rule(/a*b/, emit: :AB)
+    specification = source.sub("[a-z]+  emit :WORD", <<~RUBY)
+      "a"  emit :A
+      a*b  emit :AB
     RUBY
     with_lexer(specification) do |lexer|
       input = ("a" * 512).freeze
@@ -309,7 +312,7 @@ RSpec.describe "specialized scanner" do
 
   def with_lexer(source)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, source)
       namespace = Module.new
       namespace.module_eval(Flexr::Generator.new(path).generate, path)

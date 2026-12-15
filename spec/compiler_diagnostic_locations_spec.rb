@@ -5,7 +5,7 @@ require "stringio"
 RSpec.describe "compiler diagnostic locations" do
   around do |example|
     Dir.mktmpdir("flexr-compiler-locations") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       @output_path = File.join(directory, "lexer.rb")
       example.run
     end
@@ -14,7 +14,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   def write_spec(body)
-    @source = "# UTF-8: é\nclass CompilerLocationFixture < Flexr::Lexer\n#{body}\nend\n"
+    body = "%%\n#{body}" unless body.start_with?("%")
+    @source = "# UTF-8: é\n#{body}\n%%\nclass CompilerLocationFixture < Flexr::Lexer\nend\n"
     File.binwrite(@path, @source)
   end
 
@@ -31,13 +32,12 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   {
-    "FLEXR-E005" => "rule(/a*/, skip: true)",
-    "FLEXR-E007" => "rule(/a{1001}/, skip: true)",
-    "FLEXR-E009" => "rule(pattern(/^a/), skip: true)",
-    "FLEXR-E014" => "rule(/(?>a)b/, skip: true)"
+    "FLEXR-E005" => "a*  skip",
+    "FLEXR-E007" => "a{1001}  skip",
+    "FLEXR-E014" => "(?>a)b  skip"
   }.each do |code, statement|
     it "locates #{code} in both check output and generator errors" do
-      write_spec("  rule(/z/, skip: true)\n  #{statement}")
+      write_spec("z  skip\n#{statement}")
 
       status, diagnostics = check
 
@@ -52,8 +52,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates errors in trailing context and preserves their exception class" do
-    statement = "rule(/a/, followed_by: /(?>b)c/, skip: true)"
-    write_spec("  #{statement}")
+    statement = "a/(?>b)c  skip"
+    write_spec(statement)
 
     expect { Flexr::Generator.new(@path).generate }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
       expect(error.diagnostic.code).to eq("FLEXR-E014")
@@ -83,7 +83,8 @@ RSpec.describe "compiler diagnostic locations" do
       '/[\g]/' => 'rule(/[g]/)',
       '/[\X]/' => 'rule(/[X]/)'
     }.each do |pattern, example|
-      write_spec("  rule(#{pattern}, emit: :A)")
+      regexp = pattern[1...-1].gsub('"') { '\\"' }
+      write_spec("#{regexp}  emit :A")
 
       status, diagnostics = check
 
@@ -97,12 +98,12 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "accepts absence statically and identifies the firstmatch restriction at the rule" do
-    statement = "rule(/x(?~ab)/, emit: :A)"
-    write_spec("  #{statement}")
+    statement = "x(?~ab)  emit :A"
+    write_spec(statement)
     expect(check).to eq([0, []])
-    expect(Flexr::Generator.new(@path).generate).to include("/x(?~ab)/")
+    expect(Flexr::Generator.new(@path).generate).to include("x(?~ab)")
 
-    write_spec("  backend :firstmatch\n  #{statement}")
+    write_spec("%backend firstmatch\n%%\n#{statement}")
     status, diagnostics = check
     expect(status).to eq(1)
     expect(diagnostics.first).to include("code" => "FLEXR-E014", "location" => span(statement))
@@ -111,10 +112,12 @@ RSpec.describe "compiler diagnostic locations" do
 
   it "preserves the suggested match-reset suffix location in generated code" do
     write_spec(<<~RUBY)
-      token_kind :struct
-      rule(/a/, followed_by: /b/) { begin_state :suffix }
-      state(:suffix) { rule(/b/) { begin_state :initial; emit :B } }
-      rule(/./m) { emit :OTHER }
+      %token_kind struct
+      %x suffix
+      %%
+      a/b  begin_state :suffix
+      <suffix>b  begin_state :initial; emit :B
+      (?m:.)  emit :OTHER
     RUBY
     Flexr::Generator.new(@path, output: @output_path).generate
     load @output_path
@@ -127,8 +130,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates regexp errors when empty matches bypass the initial validation" do
-    statement = "rule(/(?>a)b/, skip: true)"
-    write_spec("  option :allow_empty_match\n  #{statement}")
+    statement = "(?>a)b  skip"
+    write_spec("%option allow_empty_match\n%%\n#{statement}")
 
     expect { Flexr::Generator.new(@path).generate }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
       expect(error.diagnostic.location).to eq(span(statement))
@@ -136,8 +139,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates rule warnings and keeps one undeclared-token warning at its first emitting rule" do
-    statement = "rule(/(a)+/, followed_by: /b+/, emit: :B)"
-    write_spec("  emits :A\n  rule(/z/, emit: :A)\n  #{statement}\n  rule(/c/, emit: :B)")
+    statement = "(a)+/b+  emit :B"
+    write_spec("%emits A\n%%\nz  emit :A\n#{statement}\nc  emit :B")
 
     status, diagnostics = check
     expected_codes = %w[FLEXR-W003 FLEXR-W012 FLEXR-W013 FLEXR-W014]
@@ -165,8 +168,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates firstmatch warnings at the later rule" do
-    statement = "rule(/aa/, skip: true)"
-    write_spec("  backend :firstmatch\n  rule(/a/, skip: true)\n  #{statement}")
+    statement = "aa  skip"
+    write_spec("%backend firstmatch\n%%\na  skip\n#{statement}")
 
     status, diagnostics = check
 
@@ -177,8 +180,8 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates the first block emitting a token even when later rules use emit options" do
-    statement = "rule(/a/) { emit :B; emit :C }"
-    write_spec("  emits :A\n  #{statement}\n  rule(/b/, emit: :B)")
+    statement = "a  emit :B; emit :C"
+    write_spec("%emits A\n%%\n#{statement}\nb  emit :B")
 
     status, diagnostics = check
     warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W014" }
@@ -190,7 +193,7 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "renders compiler error source context through the CLI" do
-    write_spec("  rule(/(?>a)b/, skip: true)")
+    write_spec("(?>a)b  skip")
     output = StringIO.new
     errors = StringIO.new
 
@@ -198,8 +201,8 @@ RSpec.describe "compiler diagnostic locations" do
 
     expect(status).to eq(1)
     expect(output.string).to be_empty
-    expect(errors.string).to include("error[FLEXR-E014]", "  --> #{@path}:3:3\n",
-                                    "3 |   rule(/(?>a)b/, skip: true)\n", "  |   ^",
+    expect(errors.string).to include("error[FLEXR-E014]", "  --> #{@path}:3:1\n",
+                                    "3 | (?>a)b  skip\n", "  | ^",
                                     "DFA-compatible rewrite")
   end
 

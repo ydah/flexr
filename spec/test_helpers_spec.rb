@@ -24,11 +24,13 @@ RSpec.describe "lexer test helpers" do
 
   it "passes initialization options to generated lexers" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %%
+        [0-9]+  emit :INTEGER, text.to_i
+        %%
         class TestHelperGeneratedLexer < Flexr::Lexer
-          rule(/[0-9]+/) { emit :INTEGER, text.to_i }
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate
@@ -101,11 +103,13 @@ RSpec.describe "lexer test helpers" do
 
   it "runs Minitest assertions and snapshots with actionable failures" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
+        %%
+        [0-9]+  emit :INTEGER, text.to_i
+        %%
         class MinitestGeneratedHelperLexer < Flexr::Lexer
-          rule(/[0-9]+/) { emit :INTEGER, text.to_i }
         end
       RUBY
       Flexr::Generator.new(source, output: generated).generate

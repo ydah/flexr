@@ -73,15 +73,16 @@ RSpec.describe "DFA backup analysis" do
   context "when inspecting a lexer specification" do
     around do |example|
       Dir.mktmpdir("flexr-backup-") do |directory|
-        @path = File.join(directory, "lexer.flexr.rb")
+        @path = File.join(directory, "lexer.flexr")
         File.binwrite(@path, <<~RUBY)
+          %x bounded
+          %%
+          a  emit :A
+          a*b  emit :AB
+          <bounded>x  emit :X
+          <bounded>xy{3}z  emit :LONG
+          %%
           class BackupLexer < Flexr::Lexer
-            rule(/a/, emit: :A)
-            rule(/a*b/, emit: :AB)
-            state :bounded do
-              rule(/x/, emit: :X)
-              rule(/xy{3}z/, emit: :LONG)
-            end
           end
         RUBY
         example.run

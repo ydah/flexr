@@ -1,9 +1,11 @@
 # Migrate from flex
 
-Use the importer to translate a flex `.l` file into a Ruby specification:
+Translate a flex `.l` file into a Flexr rule file and generate a Ruby lexer.
 
 ```sh
-flexr import scanner.l -o lexer.flexr.rb
+flexr import scanner.l -o lexer.flexr
+flexr check lexer.flexr
+flexr lexer.flexr -o lexer.rb
 ```
 
 Common rules and actions are translated, including `return`, `BEGIN`,
@@ -34,10 +36,8 @@ Rewrite the action with `reject!`, and call `reject!` before the action emits
 a token or changes state. Define helpers such as `unit?` as methods of the
 lexer class.
 
-```ruby
-rule(/[0-9]+[a-z]+/) do
-  unit?(text) ? emit(:SIZE) : reject!
-end
+```text
+[0-9]+[a-z]+  unit?(text) ? emit(:SIZE) : reject!
 ```
 
 See [Reject a match from an action](reject-a-match.md) for a runnable example.

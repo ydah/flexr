@@ -11,6 +11,10 @@ module Flexr
       evidence[:parser_contexts] = [] if parser_contexts
       options = source.config.fetch(:options, {})
       evidence[:reject] ||= [] if options[:reject] || source.reject_states&.any?
+      { input_stack: :input_stack, delegation: :delegation, dynamic_delimiters: :delimiters }.each do |option, name|
+        (evidence[name] ||= []) << source.rule_file.directive_locations[option] if options[option]
+      end
+      source.eof_action_sources.each_value { |action, span| action_features(action, span, evidence) }
       parser_options = options.slice(:max_backreference_expansion).merge(unicode: options[:unicode] == true)
       shortest = Array(options[:shortest_states])
       evidence[:shortest_states] = shortest.filter_map { |state| source.states.fetch(state)[:location] } if shortest.any?
@@ -18,6 +22,7 @@ module Flexr
       compiled.rules.each do |rule|
         declaration = source.rules.fetch(rule.index)
         names = []
+        action_features(declaration.action_source, declaration.span, evidence) if declaration.bind_action
         names << :priority unless rule.priority.zero?
         names << :channels if rule.channel
         names << :trailing_context if rule.trailing
@@ -36,6 +41,20 @@ module Flexr
         locations.compact.uniq.sort.map { |location| location.dup.freeze }.freeze
       end.freeze
       new(names: evidence.keys.to_set.freeze, evidence: evidence)
+    end
+
+    # Rule actions are Ruby text. Recognize direct calls at statement boundaries
+    # and use explicit %option declarations for features invoked indirectly.
+    def self.action_features(action, span, evidence)
+      action.scan(/(?:\A|[;{\n])\s*(?:self\.)?(more|less|push_input|delegate|scan_until(?:_line)?)\b(?![!?:=])/) do |call|
+        name = case call.first
+               when "more", "less" then :more_less
+               when "push_input" then :input_stack
+               when "delegate" then :delegation
+               when "scan_until", "scan_until_line" then :delimiters
+               end
+        (evidence[name] ||= []) << span
+      end
     end
 
     def self.regexp_features(pattern, encoding, parser_options, names)
@@ -72,6 +91,6 @@ module Flexr
         ast_features(node.child, names)
       end
     end
-    private_class_method :regexp_features, :ast_features
+    private_class_method :action_features, :regexp_features, :ast_features
   end
 end

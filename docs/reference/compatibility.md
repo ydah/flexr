@@ -5,12 +5,13 @@
 | Surface | Requirement |
 |---|---|
 | Runtime gem | Ruby 3.4+ |
-| Generator | Ruby 3.4+ with Prism available |
+| Generator | Ruby 3.4+ with the flexr gem |
 | Standalone runtime | Compatible Ruby plus the generated file |
 | Optional acceleration | Ruby `strscan` when available; regexp fallback remains valid |
 
-Runtime mode does not require Prism. Generated mode uses Prism only while
-reading the source; normal generated output does not need the generator.
+The generator reads Flexr rule files directly. Install `syntrix` 0.1.1 or later for
+`--target-ruby`, `--isolate-runtime`, or a Ruby section containing a line
+that reads `__END__`. Generated scanners run without Syntrix.
 Alternate Ruby implementations must implement Ruby 3.4 before using this
 major version. The former JRuby and TruffleRuby jobs targeting older language
 versions are removed; this does not claim those engines have been verified.

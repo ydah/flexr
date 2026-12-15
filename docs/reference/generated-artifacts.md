@@ -5,8 +5,8 @@
 | Use | Build-time requirement | Runtime requirement |
 |---|---|---|
 | Runtime mode | None beyond the flexr gem | `flexr` gem |
-| Normal generated mode | flexr gem and Prism on Ruby 3.4+ | `flexr` gem and Ruby 3.4+ |
-| Standalone generated mode | flexr gem and Prism on Ruby 3.4+ | Generated file and Ruby 3.4+ standard library |
+| Normal generated mode | `flexr` gem on Ruby 3.4+ | `flexr` gem and Ruby 3.4+ |
+| Standalone generated mode | `flexr` gem on Ruby 3.4+ | Generated file and Ruby 3.4+ standard library |
 
 The runtime gem and generator support Ruby 3.4 and newer. A generated file can be loaded by a compatible
 runtime without the generator installed.
@@ -21,7 +21,7 @@ gem, so regenerate them only to pick up generator changes.
 Load a generated class in the main Ractor, then explicitly prepare its data:
 
 ```ruby
-load "lexer.generated.rb"
+load "lexer.rb"
 Flexr::Generated.shareable!(Lexer)
 worker = Ractor.new(Lexer) { |klass| klass.new("input").tokens }
 tokens = worker.respond_to?(:value) ? worker.value : worker.take
@@ -42,33 +42,27 @@ starting workers; it does not make an existing lexer instance shareable.
 
 ## Static evaluation boundary
 
-The default generator resolves:
+The generator accepts [rule files](cli.md#lex-style-rule-files) ending in
+`.flexr`, `.l`, or `.lex`. It reads definitions, directives, patterns,
+and actions without executing the Ruby section. The [Ruby DSL](dsl.md)
+is available for lexers defined at runtime. A Ruby source file cannot
+be passed to the generator.
 
-- regexp, string, numeric, symbol, and range literals;
-- arrays and hashes made from supported values;
-- constants in lexical and qualified scope;
-- interpolation whose expressions resolve statically;
-- `.freeze` on a static value; and
-- `Regexp.union` with static arguments.
-
-Methods with runtime-dependent results, `Time`, IO, environment reads, and
-arbitrary dynamic calls produce `FLEXR-E017`. `--eval` is the explicit escape
-hatch and executes the complete specification.
-
-Constants are resolved in source order, array splats are flattened with Ruby
-semantics, and regexp interpolation retains the embedded regexp's options.
-Receiver-qualified DSL calls, DSL hidden in conditionals or other unsupported
-control flow, unknown DSL keywords, and files containing multiple candidate
-lexer classes fail closed with `FLEXR-E017`. A file intended for static
-generation should contain one lexer class and place DSL statements directly in
-that class or a `state`/`all_states` body.
+Use a single Ruby expression or a method call for each action. Put longer
+methods in the lexer class after the second `%%`. Loading the output runs
+Ruby in the class body, and scanning input can run user actions. Only load
+generated files from sources you trust.
 
 ## Source transformation
 
-The generator removes DSL call spans, inserts `Flexr::Generated.install_compiled!`,
-and adds generated scanner methods. Source edits use Prism spans, so heredocs and
-the `__END__` data section are not rewritten. User actions remain Ruby source. A generated
-header records:
+The generator inserts compiled tables and scanner methods into the lexer
+class in the Ruby section. It uses the rule file's own source locations
+to associate diagnostics with the original patterns and actions. Flexr
+uses the public `Syntrix.parse` and `Syntrix.check` APIs in the optional
+`syntrix` gem (0.1.1 or later) for legacy Ruby syntax, runtime isolation,
+and locating a Ruby `__END__` marker.
+
+The generated header records the following fields.
 
 - source path;
 - SHA-256 digest of the generated payload;
@@ -108,8 +102,8 @@ with the same golden files.
 Generation refuses to write through the input path, including aliases made with
 symbolic or hard links. Outputs are written to a file in the destination directory,
 synced, and atomically renamed. An unchanged output is left untouched so build
-timestamps remain stable. For input names other than `*.flexr.rb`, the default
-output is `*.generated.rb`.
+timestamps remain stable. The default output replaces the input extension
+with `.rb` for Ruby or `.mjs` for JavaScript.
 
 ## Table formats
 
@@ -135,7 +129,7 @@ Standalone output embeds a runtime core, not the compiler or generator. The
 regexp reference matcher and vendored Unicode tables are added only for a
 `firstmatch` backend or trailing-context rules that can use that matcher.
 
-The generator compiles `followed_by:` expressions into read-only DFA tables
+The generator compiles trailing context after `/` into read-only DFA tables
 stored with their rules. These tables use the selected compression and table
 format, so scanning trailing context does not require the compiler at runtime.
 Any errors found while compiling them are reported at the rule declaration

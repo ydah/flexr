@@ -181,18 +181,24 @@ RSpec.describe "lexer checkpoints and seeking" do
 
   it "has the same positioning and EOF behavior in runtime, generated and standalone lexers" do
     source = <<~'RUBY'
-      require "flexr"
+      %token_kind struct
+      %%
+      [a-zé]+  emit :WORD
+      \n  skip
+      ^!  emit :BOL
+      <<EOF>>  emit(:EOF, "")
+      %%
       class ReplayingLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/[a-zé]+/, emit: :WORD)
-        rule(/\n/, skip: true)
-        rule(/^!/, emit: :BOL)
-        on_eof { emit(:EOF, "") }
       end
     RUBY
     consumer = <<~'RUBY'
       require "json"
-      load ARGV.fetch(0)
+      if ARGV.first.end_with?(".flexr")
+        require "flexr/source"
+        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+      else
+        load ARGV.first
+      end
       lexer = ReplayingLexer.new("é\n!b")
       checkpoint = lexer.checkpoint
       lexer.seek(3)
@@ -201,7 +207,7 @@ RSpec.describe "lexer checkpoints and seeking" do
       puts JSON.generate([rows, lexer.next_token.value, lexer.byte_pos, lexer.lineno])
     RUBY
     Dir.mktmpdir("flexr-checkpoints-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
       File.binwrite(path, source)

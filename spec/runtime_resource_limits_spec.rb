@@ -180,16 +180,13 @@ RSpec.describe "Flexr runtime resource limits" do
 
   it "enforces the same early token limit in generated scanners" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "resource.flexr.rb")
+      source = File.join(directory, "resource.flexr")
       output = File.join(directory, "resource.generated.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
-
+        %%
+        a+  less(1); emit :WORD
+        %%
         class GeneratedResourceLimitLexer < Flexr::Lexer
-          rule(/a+/) do
-            less(1)
-            emit :WORD
-          end
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate

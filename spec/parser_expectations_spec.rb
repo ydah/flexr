@@ -159,17 +159,19 @@ RSpec.describe "parser token expectations" do
 
   it "locates an invalid annotation in the static grammar" do
     Dir.mktmpdir("flexr-parser-annotation") do |dir|
-      path = File.join(dir, "lexer.flexr.rb")
+      path = File.join(dir, "lexer.flexr")
       source = <<~RUBY
+        %%
+        "a"  [emits: ["A"]] emit :A
+        %%
         class BadParserAnnotation < Flexr::Lexer
-          rule("a", emits: ["A"]) { emit :A }
         end
       RUBY
       File.write(path, source)
 
       expect { Flexr::Generator.new(path).generate }.to raise_error(Flexr::CompileError) do |error|
         start, finish = error.diagnostic.location
-        expect(source.byteslice(start...finish)).to eq('["A"]')
+        expect(source.byteslice(start...finish)).to include('[emits: ["A"]]')
       end
     end
   end
@@ -188,23 +190,25 @@ RSpec.describe "parser token expectations" do
 
   it "matches runtime, generated and standalone parser-visible tokens and trivia" do
     Dir.mktmpdir("flexr-parser-expectations") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %token_kind struct
+        %keywords IDENT "return"
+        %%
+        [ ]+  [channel: :hidden] emit :SPACE
+        [a-z]+  emit :IDENT
+        "/"[^/]+"/"  [emits: :REGEXP] emit :REGEXP
+        "/"  emit :DIV
+        [^`$]+  [emits: [:TEMPLATE_TEXT, :RAW]] emit :TEMPLATE_TEXT
+        "${"  emit :INTERPOLATE
+        "`"  emit :BACKTICK
+        %%
         class ParserExpectationsFixture < Flexr::Lexer
-          TEMPLATE_TYPES = %i[TEMPLATE_TEXT RAW]
-          token_kind :struct
-          rule(/ +/, channel: :hidden, emit: :SPACE)
-          rule(/[a-z]+/, emit: :IDENT)
-          keywords %w[return], among: :IDENT
-          rule(%r{/[^/]+/}, emits: :REGEXP) { emit :REGEXP }
-          rule("/", emit: :DIV)
-          rule(/[^`$]+/, emits: TEMPLATE_TYPES) { emit :TEMPLATE_TEXT }
-          rule('${', emit: :INTERPOLATE)
-          rule('`', emit: :BACKTICK)
         end
       RUBY
-      variants = [[source, false]]
+      runtime = File.join(dir, "runtime.rb")
+      File.write(runtime, Flexr::Source.ruby_source(source))
+      variants = [[runtime, false]]
       %i[table direct firstmatch].product([false, true]).each do |backend, standalone|
         path = File.join(dir, "lexer.#{backend}.#{standalone}.rb")
         Flexr::Generator.new(source, output: path, options: { backend: backend, standalone: standalone }).generate

@@ -36,12 +36,14 @@ RSpec.describe "acceleration contracts" do
   end
 
   it "finds acceleration regions only for the DFA states a generated scan of an IO reaches" do
-    source_path = File.join(Dir.tmpdir, "flexr-lazy-accel-#{Process.pid}.flexr.rb")
+    source_path = File.join(Dir.tmpdir, "flexr-lazy-accel-#{Process.pid}.flexr")
     output_path = "#{source_path}.generated.rb"
     File.write(source_path, <<~RUBY)
+      %%
+      \\p{L}[\\p{L}\\p{N}_]*  emit :WORD
+      \\s+  skip
+      %%
       class GeneratedLazyAccelerationFixture < Flexr::Lexer
-        rule(/\\p{L}[\\p{L}\\p{N}_]*/, emit: :WORD)
-        rule(/\\s+/, skip: true)
       end
     RUBY
     Flexr::Generator.new(source_path, output: output_path).generate
@@ -60,16 +62,16 @@ RSpec.describe "acceleration contracts" do
   end
 
   it "uses StringScanner for auto in generated lexers and preserves tokens" do
-    source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr.rb")
+    source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr")
     output_path = "#{source_path}.generated.rb"
     File.write(source_path, <<~RUBY)
-      require "flexr"
-
+      %encoding BINARY
+      %accel auto
+      %%
+      a+  emit :A
+      b/c  emit :B
+      %%
       class GeneratedAccelerationContractFixture < Flexr::Lexer
-        encoding Encoding::BINARY
-        accel :auto
-        rule(/a+/) { emit :A }
-        rule(/b/, followed_by: /c/) { emit :B }
       end
     RUBY
 

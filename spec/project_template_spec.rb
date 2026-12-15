@@ -31,7 +31,7 @@ RSpec.describe "flexr new" do
       expect(output).to include("my-calc", parser)
       expect(Dir.children("my-calc")).to contain_exactly(
         ".gitignore", "Gemfile", "README.md", "Rakefile", "calculator.rb",
-        "lexer.flexr.rb", "parser.y", "test_calculator.rb"
+        "lexer.flexr", "parser.y", "test_calculator.rb"
       )
       gemfile = File.read("my-calc/Gemfile")
       expect(gemfile).to include(%(gem "#{parser}"), %(gem "flexr", "~> #{Flexr::VERSION.split('.').first}.0"))

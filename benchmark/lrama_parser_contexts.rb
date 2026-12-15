@@ -2,6 +2,7 @@
 
 require "tmpdir"
 require_relative "../lib/flexr"
+require_relative "../lib/flexr/importer"
 
 module Flexr
   module Benchmarking
@@ -200,19 +201,24 @@ module Flexr
 
       def generate_lexers(patterns, terminal_sets)
         contextual = Class.new(Generator) { define_method(:lrama_terminal_rows) { terminal_sets } }
-        body = patterns.map { |kind, pattern| "  rule(#{pattern.inspect}, emit: #{kind.inspect})" }.join("\n")
+        body = patterns.map do |kind, pattern|
+          source = pattern.is_a?(::Regexp) ? Importer.rule_pattern(pattern.to_s) : pattern.dump
+          "#{source}  emit #{kind.inspect}"
+        end.join("\n")
         Dir.mktmpdir("flexr-lrama-context-bench-") do |directory|
           [[Generator, "Plain"], [contextual, "Context"]].map do |generator, suffix|
             name = "LramaContextBenchmark#{suffix}"
-            path = File.join(directory, "#{name}.flexr.rb")
+            path = File.join(directory, "#{name}.flexr")
             output = File.join(directory, "#{name}.rb")
-            File.write(path, <<~RUBY)
-              class #{name} < Flexr::Lexer
-                encoding Encoding::BINARY
-                rule(" ", skip: true)
+            File.write(path, <<~RULES)
+              %encoding BINARY
+              %%
+              " "  skip
               #{body}
+              %%
+              class #{name} < Flexr::Lexer
               end
-            RUBY
+            RULES
             generator.new(path, output: output, options: {backend: :direct}).generate
             load output
             Object.const_get(name)

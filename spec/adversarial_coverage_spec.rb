@@ -4,7 +4,7 @@ require "spec_helper"
 require "stringio"
 
 RSpec.describe "adversarial boundary coverage" do
-  let(:fixture) { File.expand_path("fixtures/generated.flexr.rb", __dir__) }
+  let(:fixture) { File.expand_path("fixtures/generated.flexr", __dir__) }
 
   def run_cli(*arguments)
     output = StringIO.new
@@ -14,7 +14,7 @@ RSpec.describe "adversarial boundary coverage" do
   end
 
   def write_spec(name, source)
-    path = File.join(Dir.tmpdir, "flexr-adversarial-#{name}-#{Process.pid}.flexr.rb")
+    path = File.join(Dir.tmpdir, "flexr-adversarial-#{name}-#{Process.pid}.flexr")
     File.binwrite(path, source)
     path
   end
@@ -91,7 +91,7 @@ RSpec.describe "adversarial boundary coverage" do
     expect(explanation).to include("rule 0:")
     expect(run_cli("explain", fixture, "--rule", "99").first).to eq(2)
 
-    missing_status, _output, missing_errors = run_cli("check", "/tmp/flexr-file-that-does-not-exist.rb", "--format", "json")
+    missing_status, _output, missing_errors = run_cli("check", "/tmp/flexr-file-that-does-not-exist.flexr", "--format", "json")
     expect(missing_status).to eq(1)
     expect(JSON.parse(missing_errors).first.fetch("code")).to eq("FLEXR-E000")
 
@@ -102,10 +102,11 @@ RSpec.describe "adversarial boundary coverage" do
 
   it "handles CLI separators, warning levels, output files, and generated options" do
     source = <<~RUBY
-      require "flexr"
+      %emits A
+      %%
+      a  emit :A
+      %%
       class CLIAdversarialLexer < Flexr::Lexer
-        emits :A
-        rule(/a/) { emit :A }
       end
     RUBY
     path = write_spec("cli", source)
@@ -129,16 +130,17 @@ RSpec.describe "adversarial boundary coverage" do
     FileUtils.rm_f(output_path) if output_path
   end
 
-  it "covers CLI argument failures, eval mode, and human diagnostics" do
+  it "covers CLI argument failures, rejection of --eval, and human diagnostics" do
     expect(run_cli("check").first).to eq(2)
     expect(run_cli("check", fixture, "extra").first).to eq(2)
-    expect(run_cli("check", "/tmp/flexr-file-that-does-not-exist.rb").last).to include("error:")
+    expect(run_cli("check", "/tmp/flexr-file-that-does-not-exist.flexr").last).to include("error:")
 
     source = <<~RUBY
-      require "flexr"
+      %%
+      a  skip
+      a  skip
+      %%
       class CLIAdversarialDiagnosticLexer < Flexr::Lexer
-        rule(/a/) { skip }
-        rule(/a/) { skip }
       end
     RUBY
     path = write_spec("cli-diagnostics", source)
@@ -147,26 +149,18 @@ RSpec.describe "adversarial boundary coverage" do
     expect(warning_output).to include("warning[FLEXR-W001]")
     expect(warning_errors).to be_empty
 
-    eval_source = <<~RUBY
-      require "flexr"
-      class CLIAdversarialEvalLexer < Flexr::Lexer
-        rule(/a/) { emit :A }
-      end
-    RUBY
-    eval_path = write_spec("cli-eval", eval_source)
-    expect(run_cli("check", eval_path, "--eval").first).to eq(0)
+    expect(run_cli("check", path, "--eval").first).to eq(2)
 
     parsed = Flexr::CLI.send(:read_spec, path)
     expect(Flexr::CLI.send(:compile, parsed, overrides: { allow_empty_match: false })).to be_a(Flexr::Automaton::CompiledSpec)
     expect(Flexr::CLI.generate(path, Flexr::Options.default)).to include("class CLIAdversarialDiagnosticLexer")
   ensure
     FileUtils.rm_f(path) if path
-    FileUtils.rm_f(eval_path) if eval_path
   end
 
   it "covers CLI import output and benchmark dispatch" do
     import_path = File.join(Dir.tmpdir, "flexr-adversarial-#{Process.pid}.l")
-    imported_path = "#{import_path}.rb"
+    imported_path = "#{import_path}.flexr"
     File.write(import_path, <<~LEX)
       %token WORD
       %%
@@ -177,10 +171,10 @@ RSpec.describe "adversarial boundary coverage" do
     expect(status).to eq(0)
     expect(output).to be_empty
     expect(errors).to be_empty
-    expect(File.read(imported_path)).to include("emits :WORD")
+    expect(File.read(imported_path)).to include("%emits WORD")
 
     benchmark_status, benchmark_output, = run_cli(
-      "bench", File.expand_path("../examples/json/lexer.flexr.rb", __dir__), "--iterations", "1", "--format", "json"
+      "bench", File.expand_path("../examples/json/lexer.flexr", __dir__), "--iterations", "1", "--format", "json"
     )
     expect(benchmark_status).to eq(0)
     expect(JSON.parse(benchmark_output)).to include("modes")
@@ -369,7 +363,7 @@ RSpec.describe "adversarial boundary coverage" do
     set = Flexr::DiagnosticSet.new << warning
     expect(set.each.to_a).to eq([warning])
     expect(set.render(color: :auto)).to include("warning[FLEXR-W001]")
-    expect(Flexr::ArtifactWriter.default_generated_path("lexer.source")).to eq("lexer.source.generated.rb")
+    expect(Flexr::ArtifactWriter.default_generated_path("lexer.lex")).to eq("lexer.lex.generated.rb")
     expect { Flexr::Configuration.backend!(Object.new) }.to raise_error(ArgumentError, /backend/)
     expect { Flexr::Diagnostics.raise!(Flexr::Diagnostics.error("FLEXR-E014", "unsupported")) }
       .to raise_error(Flexr::UnsupportedRegexpError)
@@ -404,38 +398,6 @@ RSpec.describe "adversarial boundary coverage" do
   ensure
     FileUtils.rm_f(output) if output
     Rake::Task[task_name].clear if defined?(Rake) && task_name && Rake::Task.task_defined?(task_name)
-  end
-
-  it "covers static evaluation of supported Ruby expressions" do
-    evaluate = lambda do |expression, constants: {}, scope: []|
-      node = Prism.parse(expression).value.statements.body.first
-      Flexr::Source::StaticEval.new(expression, constants: constants, scope: scope).call(node)
-    end
-
-    expect(evaluate.call("/a/")).to eq(/a/)
-    expect(evaluate.call(%q(/#{'a'}/))).to eq(/a/)
-    expect(evaluate.call("'text'")).to eq("text")
-    expect(evaluate.call(%q("#{'text'}"))).to eq("text")
-    expect(evaluate.call(":token")).to eq(:token)
-    expect(evaluate.call("42")).to eq(42)
-    expect(evaluate.call("1.5")).to eq(1.5)
-    expect(evaluate.call("true")).to be(true)
-    expect(evaluate.call("false")).to be(false)
-    expect(evaluate.call("nil")).to be_nil
-    expect(evaluate.call("[1, 2]")).to eq([1, 2])
-    expect(evaluate.call("1..3")).to eq(1..3)
-    expect(evaluate.call("1...3")).to eq(1...3)
-    expect(evaluate.call("'text'.freeze")).to eq("text")
-    expect(evaluate.call("Regexp.union(/a/, /b/)").source).to include("a", "b")
-    expect(evaluate.call("Encoding::UTF_8")).to eq(Encoding::UTF_8)
-    expect(evaluate.call("VALUE", constants: { "VALUE" => /c/ })).to eq(/c/)
-    expect(evaluate.call("Outer::VALUE", constants: { "Outer::VALUE" => /d/ })).to eq(/d/)
-    expect(evaluate.call("::Outer::VALUE", constants: { "Outer::VALUE" => /e/ })).to eq(/e/)
-    expect(evaluate.call("VALUE", constants: { "Scope::VALUE" => /f/ }, scope: [:Scope])).to eq(/f/)
-    expect(evaluate.call("[1, *[2]]")).to eq([1, 2])
-
-    expect { evaluate.call("unknown.call") }.to raise_error(Flexr::StaticResolutionError)
-    expect { evaluate.call("UNKNOWN") }.to raise_error(Flexr::StaticResolutionError)
   end
 
   it "covers DSL validation and state/configuration contracts" do
@@ -486,7 +448,7 @@ RSpec.describe "adversarial boundary coverage" do
 
     result = Flexr::Importer.import(flex_path)
     expect(result.complete?).to be(false)
-    expect(result.source).to include("begin_state :STRING", "text.bytesize", "less(1)", "more", "echo", "on_eof")
+    expect(result.source).to include("begin_state :STRING", "text.bytesize", "less(1)", "more", "echo", "<<EOF>>", "%s INCLUSIVE")
     expect(result.warnings).to include("unsupported flex option noyywrap")
 
     rex_path = File.join(Dir.tmpdir, "flexr-importer-coverage-#{Process.pid}.rex")

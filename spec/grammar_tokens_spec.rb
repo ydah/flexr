@@ -5,9 +5,9 @@ require "stringio"
 RSpec.describe "grammar token integration" do
   around do |example|
     Dir.mktmpdir do |directory|
-      @spec = File.join(directory, "lexer.flexr.rb")
+      @spec = File.join(directory, "lexer.flexr")
       @grammar = File.join(directory, "parse.y")
-      File.write(@spec, "class GrammarLexer < Flexr::Lexer\n  emits :INT, :PLUS, :EXTRA\n  rule(/a/, emit: :INT)\nend\n")
+      File.write(@spec, "%emits INT PLUS EXTRA\n%%\na  emit :INT\n%%\nclass GrammarLexer < Flexr::Lexer\nend\n")
       File.write(@grammar, <<~GRAMMAR)
         %{ const char *text = "%token HIDDEN"; %}
         /* %token COMMENT */
@@ -43,7 +43,7 @@ RSpec.describe "grammar token integration" do
 
   it "exports names as Lrama declarations and rejects names that cannot be exported" do
     expect(run_cli("tokens", @spec, "--format", "lrama")).to eq([0, "%token INT PLUS EXTRA\n", ""])
-    File.write(@spec, "class GrammarLexer < Flexr::Lexer\n emits :'not-a-name'\nend\n")
+    File.write(@spec, "%keywords INT \"not-a-name\"\n%%\n[a-z-]+  emit :INT\n%%\nclass GrammarLexer < Flexr::Lexer\nend\n")
     expect(run_cli("tokens", @spec, "--format", "lrama").first).to eq(2)
     expect(run_cli("stats", @spec, "--format", "lrama").first).to eq(2)
   end

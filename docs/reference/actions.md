@@ -64,34 +64,43 @@ receives `nil` from `delegate` after staging the child tokens.
 For a small HTML lexer, use an absence group to keep the closing tag out of
 the capture. Put each lexer in its own source file for generation.
 
-```ruby
-# js.flexr.rb
-require "flexr" unless defined?(Flexr::Lexer)
+Save this child lexer in `js.flexr`.
 
+```text
+%token_kind struct
+%%
+[a-z_][a-z_0-9]*  emit :JS_IDENT
+[ \t\r\n]+  [channel: :space] emit :SPACE
+%%
 class JsLexer < Flexr::Lexer
-  token_kind :struct
-  rule(/[a-z_][a-z_0-9]*/, emit: :JS_IDENT)
-  rule(/[ \t\r\n]+/, channel: :space, emit: :SPACE)
 end
 ```
 
-```ruby
-# html.flexr.rb
-require "flexr"
+Save the parent in `html.flexr`.
+
+```text
+%token_kind struct
+%%
+"<script>"(?<js>(?~"</script>"))"</script>"  delegate JsLexer, capture: :js
+[^<]+  emit :HTML_TEXT
+%%
 require_relative "js"
 
 class HtmlLexer < Flexr::Lexer
-  token_kind :struct
-  rule(%r{<script>(?<js>(?~</script>))</script>}) { delegate JsLexer, capture: :js }
-  rule(/[^<]+/, emit: :HTML_TEXT)
 end
 ```
 
-Generate `js.rb` as a regular compiled artifact and `html.rb` in either
-generated mode. For standalone HTML, the child shares its embedded runtime.
-The child must use features available in that runtime. Add
-`option :delegation` if the call to `delegate` happens in a helper outside
-the lexer source.
+Generate both lexers in regular mode. Loading `html.rb` also loads `js.rb`.
+
+```sh
+flexr js.flexr -o js.rb
+flexr html.flexr -o html.rb
+ruby -r ./html.rb -e 'p HtmlLexer.new("foo<script>bar</script>").tokens.map(&:type)'
+```
+
+The result is `[:HTML_TEXT, :JS_IDENT]`. A standalone parent still needs
+any files it explicitly requires, including the child's runtime dependencies.
+Use `%option delegation` when the call to `delegate` happens in an external helper.
 
 ## State methods
 

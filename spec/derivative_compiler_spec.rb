@@ -35,23 +35,17 @@ RSpec.describe "derivative DFA construction" do
     expect(graphs(compile(lexer, :derivative))).to eq(expected)
   end
 
-  corpus = Dir.glob("{examples,lib,site/ruby/presets,spec/fixtures}/**/*.flexr.rb", base: File.expand_path("..", __dir__))
+  corpus = Dir.glob("{examples,lib,site/ruby/presets,spec/fixtures}/**/*.flexr", base: File.expand_path("..", __dir__))
   corpus.each do |file|
     it "matches the subset DFA for #{file}" do
       path = File.expand_path("../#{file}", __dir__)
       source = File.binread(path).gsub(/\r\n?/, "\n").force_encoding(Encoding::UTF_8)
-      if file == "spec/fixtures/dynamic.flexr.rb"
-        namespace = Module.new
-        namespace.module_eval(source, path, 1)
-        compare(namespace::DynamicFixture::Lexer)
-      else
-        generator = Flexr::Generator.new(path)
-        compiled = %i[subset derivative].map do |construction|
-          parsed = Flexr::Source::PrismReader.new(source, path: path).read
-          generator.send(:compile_parsed, parsed, construction: construction)
-        end
-        expect(graphs(compiled.fetch(1))).to eq(graphs(compiled.fetch(0)))
+      generator = Flexr::Generator.new(path)
+      compiled = %i[subset derivative].map do |construction|
+        parsed = Flexr::Source.read(path, source)
+        generator.send(:compile_parsed, parsed, construction: construction)
       end
+      expect(graphs(compiled.fetch(1))).to eq(graphs(compiled.fetch(0)))
     end
   end
 

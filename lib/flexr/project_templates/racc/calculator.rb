@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "lexer.flexr"
+require_relative "build/lexer"
 require_relative "build/parser"
 
 module Calculator

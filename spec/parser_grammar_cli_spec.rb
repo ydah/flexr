@@ -16,11 +16,12 @@ RSpec.describe "CLI parser grammar and signature options" do
 
   let(:rules) do
     <<~LEXER
-      rule("p", emit: :PREFIX)
-      rule("o", emit: :OTHER)
-      rule("a", emit: :LEFT)
-      rule("a", emit: :RIGHT, priority: 1)
-      rule("z", emit: :LONG)
+      %%
+      "p"  emit :PREFIX
+      "o"  emit :OTHER
+      "a"  emit :LEFT
+      "a"  [priority: 1] emit :RIGHT
+      "z"  emit :LONG
     LEXER
   end
 
@@ -34,9 +35,9 @@ RSpec.describe "CLI parser grammar and signature options" do
   def with_sources
     Dir.mktmpdir("flexr-parser-grammar-cli-") do |directory|
       grammar_path = File.join(directory, "parser.y")
-      spec_path = File.join(directory, "lexer.flexr.rb")
+      spec_path = File.join(directory, "lexer.flexr")
       File.write(grammar_path, grammar)
-      File.write(spec_path, "require \"flexr\"\nclass CliLexer < Flexr::Lexer\n#{rules}\nend\n")
+      File.write(spec_path, "#{rules}%%\nclass CliLexer < Flexr::Lexer\nend\n")
       yield spec_path, grammar_path, directory
     end
   end
@@ -79,9 +80,7 @@ RSpec.describe "CLI parser grammar and signature options" do
   [
     [%w[stats --racc-grammar parser.y], /--racc-grammar is only valid for generation or check/],
     [%w[check --rbs lexer.rbs], /--rbs is only valid for generation/],
-    [%w[check --racc-grammar parser.y --eval], /--racc-grammar requires static check; remove --eval/],
-    [%w[generate --racc-grammar parser.y --lrama-grammar parser.y], /choose one parser grammar/],
-    [%w[generate --rbs lexer.rbs --eval], /--rbs requires static generation/]
+    [%w[generate --racc-grammar parser.y --lrama-grammar parser.y], /choose one parser grammar/]
   ].each do |(command, *options), message|
     it "rejects #{([command] + options).join(' ')}" do
       with_sources do |spec, _grammar, directory|

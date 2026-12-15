@@ -39,9 +39,9 @@ RSpec.describe "verification tooling" do
           FlexrVerification.send(:remove_const, :ROOT)
           FlexrVerification.const_set(:ROOT, directory)
           FlexrVerification.send(:remove_const, :VERIFICATION_SPECS)
-          spec = File.join(directory, "lexer.flexr.rb")
+          spec = File.join(directory, "lexer.flexr")
           FlexrVerification.const_set(:VERIFICATION_SPECS, [spec])
-          File.binwrite(spec, "class GoldenTaskFixture < Flexr::Lexer\n  rule(/a/) { emit :A }\nend\n")
+          File.binwrite(spec, "%%\na  emit :A\n%%\nclass GoldenTaskFixture < Flexr::Lexer\nend\n")
           Rake::Task["golden:update"].invoke
           expected_path = FlexrVerification.golden_path(spec)
           expected = File.binread(expected_path)
@@ -49,7 +49,7 @@ RSpec.describe "verification tooling" do
           File.binwrite(expected_path, expected.gsub("\n", "\r\n"))
           Rake::Task["golden:verify"].invoke
           saved = File.binread(expected_path)
-          File.binwrite(spec, File.binread(spec).sub("/a/", "/b/"))
+          File.binwrite(spec, File.binread(spec).sub("a  emit", "b  emit"))
           Rake::Task["golden:verify"].reenable
           begin
             Rake::Task["golden:verify"].invoke
@@ -101,7 +101,7 @@ RSpec.describe "verification tooling" do
     expect(status).to be_success, stderr
   end
 
-  it "keeps runtime verification independent of Prism" do
+  it "verifies runtime and generated lexers without external Ruby parsers" do
     script = <<~RUBY
       require "rake"
       load "Rakefile"
@@ -109,12 +109,15 @@ RSpec.describe "verification tooling" do
         alias_method :flexr_original_require, :require
 
         def require(name)
-          raise LoadError, "simulated missing prism" if name == "prism"
+          raise LoadError, "unexpected parser dependency" if %w[prism parser].include?(name.to_s.split("/").first)
 
           flexr_original_require(name)
         end
       end
-      FlexrVerification::VERIFICATION_SPECS.each { |spec| FlexrVerification.load_runtime(spec) }
+      FlexrVerification::VERIFICATION_SPECS.each do |spec|
+        FlexrVerification.load_runtime(spec)
+        Flexr::Generator.new(spec).generate
+      end
     RUBY
     _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
 

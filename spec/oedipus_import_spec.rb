@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "stringio"
 
 RSpec.describe "oedipus_lex import" do
@@ -16,22 +17,100 @@ RSpec.describe "oedipus_lex import" do
     end
   end
 
+  it "imports a lexer in a clean process without a Ruby parser library" do
+    script = <<~'RUBY'
+      require "flexr"
+      result = Flexr::Importer.import(ARGV.fetch(0), from: :oedipus_lex)
+      abort result.warnings.join("\n") unless result.complete?
+      puts $LOADED_FEATURES.grep(%r{/(?:ripper|prism|parser/current)\.rb\z})
+    RUBY
+    path = File.expand_path("fixtures/oedipus_subset.rex", __dir__)
+    out, err, status = Open3.capture3({ "RUBYOPT" => nil }, RbConfig.ruby, "--disable-gems", "-Ilib", "-e", script, path)
+    expect(status).to be_success, err
+    expect(out).to be_empty
+  end
+
+  it "distinguishes macro references from escaped hashes and quoted token values" do
+    input = <<~'REX'
+      class OriginalLexer
+      macro
+        ID /[a-z]+/i
+      rule
+        /\#\{ID\}/ { [:LITERAL, '\#{ID}'] }
+        /#{ ID }/o { [:IDENT, "\#{ID}"] } # literal hash
+        /42/ { [:"a,b", 2.5e-1] }
+        /!/ { [text, false] }
+      end
+    REX
+
+    status, source, errors = import_source(input)
+    expect(status).to eq(0), errors
+    scope = Module.new
+    scope.module_eval(Flexr::Source.ruby_source("lexer.flexr", source))
+    expect(scope::OriginalLexer.new("\#{ID}ABC42!").tokens).to eq([
+      [:LITERAL, '\#{ID}'], [:IDENT, "\#{ID}"], [:'a,b', 0.25], ["!", false]
+    ])
+  end
+
   it "keeps source order, alternation priority, macros, flags, and token values" do
     input = File.read(File.expand_path("fixtures/oedipus_subset.rex", __dir__))
 
     status, source, errors = import_source(input)
     expect(status).to eq(0), errors
-    expect(source).to include("backend :firstmatch")
+    expect(source).to include("%backend firstmatch")
     expected = [[:FIRST, "a"], ["b", "b"], [:KEYWORD, true], [:PATH, "x/y"], [:NUMBER, 123]]
     Dir.mktmpdir("flexr-oedipus-generated") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, source)
-      [source, Flexr::Generator.new(path).generate].each do |representation|
+      [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |representation|
         scope = Module.new
         scope.module_eval(representation)
         expect(scope::OriginalLexer.new("ab KW x/y 123").tokens).to eq(expected)
       end
     end
+  end
+
+  it "keeps quoted patterns and literal pairs intact in a rule file" do
+    input = <<~REX
+      class OriginalLexer
+      rule
+        /a "b"/ { ["a,b", "literal]"] }
+        /#x/ { [:HASH, -1] }
+        /<tag>/ { [:TAG, text.to_sym] }
+        /é/ { [:NONASCII, :é] }
+        /42/ do [:NUMBER, text.to_i()] end
+        /q/ { next }
+        /r/ { nil }
+      end
+    REX
+    status, source, errors = import_source(input)
+    expect(status).to eq(0), errors
+    scope = Module.new
+    scope.module_eval(Flexr::Source.ruby_source("lexer.flexr", source))
+    expect(scope::OriginalLexer.new('a "b"#x<tag>é42qr').tokens).to eq([
+      ["a,b", "literal]"], [:HASH, -1], %i[TAG <tag>], %i[NONASCII é], [:NUMBER, 42]
+    ])
+  end
+
+  it "rejects executable interpolation and extra statements in a returned pair" do
+    input = <<~'REX'
+      class OriginalLexer
+      rule
+        /a/ { [:A, "#{raise 'must not run'}"] }
+        /b/ { [:B, text]; boom }
+        /c/ { [:"state", :next] }
+        /d/ { |x| [:D, text] }
+        /e/ { [:E, text.to_i(16)] }
+        /f/ { [:F, "#@name"] }
+        /g/ { [:G, "#$name"] }
+        /h/ { [:H, "x"] } ; boom
+        /i/ { [:I, "x" + danger] }
+      end
+    REX
+    status, source, errors = import_source(input)
+    expect(status).to eq(1)
+    expect(source).to be_empty
+    expect(errors.scan("unsupported Ruby action").length).to eq(9)
   end
 
   it "rejects executable sections, guards, states, and unsafe actions with source locations" do

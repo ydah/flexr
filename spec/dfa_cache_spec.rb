@@ -129,14 +129,15 @@ RSpec.describe "compiled DFA cache" do
   end
 
   it "generates the same source from cached DFA tables and current rule metadata" do
-    source = File.join(File.dirname(@directory), "lexer.flexr.rb")
+    source = File.join(File.dirname(@directory), "lexer.flexr")
     File.write(source, <<~RUBY)
+      %x other
+      %%
+      \\A(?<name>a)/b  emit :FIRST, captures[:name]
+      [ab]  emit :LETTER
+      <other>c  emit :OTHER
+      %%
       class CacheFixture < Flexr::Lexer
-        rule(/\\A(?<name>a)/, followed_by: /b/) { emit :FIRST, captures[:name] }
-        rule(/[ab]/, emit: :LETTER)
-        state :other do
-          rule(/c/, emit: :OTHER)
-        end
       end
     RUBY
     Flexr.cache_dir = @directory

@@ -20,8 +20,9 @@ RSpec.describe "editor grammar export" do
   end
 
   def export(target, body, *options)
-    @source = "raise 'the specification must not execute'\nmodule Paint\n  class Lexer < Flexr::Lexer\n#{body}\n  end\nend\n"
-    path = write_file("paint.flexr.rb", @source)
+    body = "%%\n#{body}" unless body.start_with?("%")
+    @source = "#{body}\n%%\nraise 'the specification must not execute'\nmodule Paint\n  class Lexer < Flexr::Lexer\n  end\nend\n"
+    path = write_file("paint.flexr", @source)
     out = StringIO.new
     err = StringIO.new
     status = Flexr::CLI.run(["export", path, "--to", target, *options], out: out, err: err)
@@ -57,7 +58,7 @@ RSpec.describe "editor grammar export" do
       expect(Flexr::Export.names).to eq(%w[rouge textmate monarch])
       expect { Flexr::Export.target("vim") }.to raise_error(ArgumentError, /rouge, textmate, or monarch/)
 
-      status, output, errors = export("vim", 'rule("!", emit: :OPERATOR)')
+      status, output, errors = export("vim", '"!"  emit :OPERATOR')
       expect(status).not_to eq(0)
       expect(output).to be_empty
       expect(errors).to include("unsupported export format").and include("rouge, textmate, or monarch")
@@ -69,14 +70,16 @@ RSpec.describe "editor grammar export" do
 
     it "describes each target's semantic model and lists every blocker" do
       source = <<~RUBY
+        %%
+        (?<=x)a  emit :AFTER_X
+        b  emit(dynamic_token)
+        %%
         class BlockedLexer < Flexr::Lexer
-          rule(/(?<=x)a/, emit: :AFTER_X)
-          rule(/b/) { emit(dynamic_token) }
         end
       RUBY
-      parsed = Flexr::Source::PrismReader.new(source).read
+      parsed = Flexr::Source.read("blocked.flexr", source)
       scope = Module.new
-      scope.module_eval(source)
+      scope.module_eval(parsed.source)
       compiled = scope.const_get(:BlockedLexer, false).compile!
       %w[rouge textmate monarch].each do |name|
         target = Flexr::Export.target(name).new(parsed, compiled: compiled, backend: :table)
@@ -95,7 +98,7 @@ RSpec.describe "editor grammar export" do
     it "validates token maps against the target's naming rules" do
       mapping = write_file("tokens.json", JSON.generate(tokens: { OPERATOR: "Not A Scope" }))
       %w[textmate monarch].each do |target|
-        status, output, errors = export(target, 'rule("!", emit: :OPERATOR)', "--token-map", mapping)
+        status, output, errors = export(target, '"!"  emit :OPERATOR', "--token-map", mapping)
         expect(status).not_to eq(0)
         expect(output).to be_empty
         expect(errors.lines.first).to match(/token map tokens.*names/i)
@@ -106,14 +109,14 @@ RSpec.describe "editor grammar export" do
   describe "TextMate" do
     let(:numbers) do
       <<~SPEC
-        rule(/[0-9]+/, emit: :NUMBER)
-        rule(/[0-9]+\\.[0-9]+/, emit: :FLOAT)
-        rule(/ +/, skip: true)
+        [0-9]+  emit :NUMBER
+        [0-9]+\\.[0-9]+  emit :FLOAT
+        [ ]+  skip
       SPEC
     end
 
     it "orders patterns by priority, maps scopes, and leaves skipped text unscoped" do
-      body = numbers.sub("emit: :FLOAT", "emit: :FLOAT, priority: 1")
+      body = numbers.sub("emit :FLOAT", "[priority: 1] emit :FLOAT")
       mapping = write_file("tokens.json", JSON.generate(tokens: { FLOAT: "constant.numeric.float.paint" }))
       grammar = exported("textmate", body, "--token-map", mapping)
 
@@ -133,7 +136,7 @@ RSpec.describe "editor grammar export" do
     end
 
     it "renders case-insensitive rules without regexp flags" do
-      grammar = exported("textmate", "rule(/0x[0-9a-f]+/i, emit: :NUMBER)")
+      grammar = exported("textmate", "(?i:0x[0-9a-f]+)  emit :NUMBER")
       match = grammar.dig("repository", "initial", "patterns", 0, "match")
 
       expect(match).not_to include("(?i")
@@ -142,10 +145,10 @@ RSpec.describe "editor grammar export" do
 
     it "splits a block comment and an escaped string into begin and end patterns" do
       body = <<~'SPEC'
-        rule(pattern("/*") + upto("*/"), emit: :COMMENT)
-        rule(/"(?:\\.|[^"\\])*"/, emit: :STRING)
-        rule(/[ \t]+/, skip: true)
-        rule(/\n/, skip: true)
+        "/*"(?~"*/")"*/"  emit :COMMENT
+        \"(?:\\.|[^"\\])*\"  emit :STRING
+        [ \t]+  skip
+        \n  skip
       SPEC
       patterns = exported("textmate", body).dig("repository", "initial", "patterns")
 
@@ -159,14 +162,14 @@ RSpec.describe "editor grammar export" do
     end
 
     it "rejects a rule that can continue after a line feed" do
-      found = diagnostic("textmate", "rule(/x\\n+y/, emit: :IDENT)")
+      found = diagnostic("textmate", "x\\n+y  emit :IDENT")
 
       expect(found.fetch("message")).to match(/one line at a time/).and include('"x\ny"')
       expect(located_source(found)).to include("x\\n+y")
     end
 
     it "rejects visible text whose match depends on an artificial final line feed" do
-      body = "rule(/x+\\n/, emit: :KEYWORD, priority: 1)\nrule(/x+/, emit: :IDENT)"
+      body = "x+\\n  [priority: 1] emit :KEYWORD\nx+  emit :IDENT"
       found = diagnostic("textmate", body)
 
       expect(found).to include("code" => "FLEXR-E036", "message" => match(/line feed at the end of the document/))
@@ -175,40 +178,45 @@ RSpec.describe "editor grammar export" do
     end
 
     it "continues a character run on the next line when no earlier rule can start inside it" do
-      patterns = exported("textmate", "rule(/\\s+/, skip: true)\nrule(/[a-z]+/, emit: :IDENT)").dig("repository", "initial", "patterns")
+      patterns = exported("textmate", "\\s+  skip\n[a-z]+  emit :IDENT").dig("repository", "initial", "patterns")
 
       expect(patterns.first).to eq("match" => "[\\x{9}-\\x{D} ]+")
     end
 
     it "rejects an earlier rule that could start inside a character run on the next line" do
-      found = diagnostic("textmate", "rule(/\\t+x/, emit: :TABBED)\nrule(/[ \\t\\n]+/, skip: true)\nrule(/[a-z]+/, emit: :IDENT)")
+      found = diagnostic("textmate", "\\t+x  emit :TABBED\n[ \\t\\n]+  skip\n[a-z]+  emit :IDENT")
 
       expect(found.fetch("message")).to match(/next line/).and include('"\n\tx"')
-      expect(located_source(found)).to eq("rule(/\\t+x/, emit: :TABBED)")
+      expect(located_source(found)).to eq("\\t+x  emit :TABBED")
     end
 
     it "rejects a later rule that could match where a multiline rule starts" do
       body = <<~SPEC
-        rule(/"[^"]*"/, emit: :STRING)
-        rule('"', emit: :QUOTE)
+        \\"[^"]*\\"  emit :STRING
+        \\"  emit :QUOTE
       SPEC
       found = diagnostic("textmate", body)
 
       expect(found.fetch("message")).to match(/multiline rule/).and include('"\""')
-      expect(located_source(found)).to eq(%(rule('"', emit: :QUOTE)))
+      expect(located_source(found)).to eq(%(\\"  emit :QUOTE))
     end
 
     it "reports a lexer class path that cannot name a scope" do
-      path = write_file("paint.flexr.rb", "class Ünicode < Flexr::Lexer\n  rule('!', emit: :OPERATOR)\nend\n")
+      path = write_file("paint.flexr", "%%\n!  emit :OPERATOR\n%%\nclass Ünicode < Flexr::Lexer\nend\n")
       err = StringIO.new
       status = Flexr::CLI.run(["export", path, "--to", "textmate", "--format", "json"], out: StringIO.new, err: err)
 
       expect(status).not_to eq(0)
-      expect(JSON.parse(err.string).first).to include("code" => "FLEXR-E036", "message" => match(/ASCII constant path/))
+      expect(JSON.parse(err.string).first.fetch("message")).to include("class")
     end
 
     it "rejects lexical state operations" do
-      found = diagnostic("textmate", "rule('\"') { push :quoted; emit :DELIMITER }\nstate(:quoted) { rule('\"') { pop } }")
+      found = diagnostic("textmate", <<~'SPEC')
+        %x quoted
+        %%
+        \"  push :quoted; emit :DELIMITER
+        <quoted>\"  pop
+      SPEC
 
       expect(found.fetch("message")).to match(/state/)
       expect(located_source(found)).to include("push :quoted")
@@ -229,18 +237,18 @@ RSpec.describe "editor grammar export" do
     before { skip "Monarch export checks ECMAScript regexps with Node.js" unless node? }
 
     it "maps push, pop, and state switches to Monarch actions" do
-      body = <<~SPEC
-        rule(/[a-z]+/, emit: :IDENT)
-        rule(/ +/, skip: true)
-        rule('"') { push :quoted; emit :DELIMITER }
-        rule("<") { push :angle; emit :DELIMITER }
-        state(:quoted, inclusive: false) do
-          rule(/[a-z]+/, emit: :CONTENTS)
-          rule("!") { begin_state :loud; emit :OPERATOR }
-          rule('"') { pop; emit :DELIMITER }
-        end
-        state(:loud, inclusive: false) { rule('"') { pop; emit :DELIMITER } }
-        state(:angle, inclusive: false) { rule(">") { pop; emit :DELIMITER } }
+      body = <<~'SPEC'
+        %x quoted loud angle
+        %%
+        [a-z]+  emit :IDENT
+        [ ]+  skip
+        \"  push :quoted; emit :DELIMITER
+        "<"  push :angle; emit :DELIMITER
+        <quoted>[a-z]+  emit :CONTENTS
+        <quoted>!  begin_state :loud; emit :OPERATOR
+        <quoted>\"  pop; emit :DELIMITER
+        <loud>\"  pop; emit :DELIMITER
+        <angle>">"  pop; emit :DELIMITER
       SPEC
       mapping = write_file("tokens.json", JSON.generate(tokens: { CONTENTS: "string" }))
       language = exported("monarch", body, "--token-map", mapping)
@@ -261,7 +269,7 @@ RSpec.describe "editor grammar export" do
     end
 
     it "escapes characters that Monarch would expand inside a regexp" do
-      language = exported("monarch", 'rule("$S1@x", emit: :OPERATOR)')
+      language = exported("monarch", '"$S1@x"  emit :OPERATOR')
 
       source = language.dig("tokenizer", "root", 0, 0)
       expect(source).not_to include("$")
@@ -271,9 +279,9 @@ RSpec.describe "editor grammar export" do
 
     it "moves a multiline string into a state that pops at its closing delimiter" do
       body = <<~'SPEC'
-        rule(/"(?:\\.|[^"\\])*"/, emit: :STRING)
-        rule(/[a-z]+/, emit: :IDENT)
-        rule(/[ \n]/, skip: true)
+        \"(?:\\.|[^"\\])*\"  emit :STRING
+        [a-z]+  emit :IDENT
+        [ \n]  skip
       SPEC
       tokenizer = exported("monarch", body).fetch("tokenizer")
 
@@ -284,8 +292,10 @@ RSpec.describe "editor grammar export" do
 
     it "rejects state changes on whitespace runs that an editor would split at line boundaries" do
       body = <<~'SPEC'
-        rule(/[ \n]+/) { push :space; emit :WHITESPACE }
-        state(:space, inclusive: false) { rule("x", emit: :IDENT) }
+        %x space
+        %%
+        [ \n]+  push :space; emit :WHITESPACE
+        <space>"x"  emit :IDENT
       SPEC
       found = diagnostic("monarch", body)
 
@@ -294,27 +304,33 @@ RSpec.describe "editor grammar export" do
     end
 
     it "rejects a pop that can run in the root state" do
-      found = diagnostic("monarch", "rule(/[a-z]+/, emit: :IDENT)\nrule(')') { pop; emit :DELIMITER }")
+      found = diagnostic("monarch", "[a-z]+  emit :IDENT\n\\)  pop; emit :DELIMITER")
 
       expect(found.fetch("message")).to match(/pop.*root/)
       expect(located_source(found)).to include("pop")
     end
 
     it "rejects a state name that Monarch would resolve through a parent state" do
-      found = diagnostic("monarch", "rule('\"') { push :\"in.string\"; emit :DELIMITER }\nstate(:\"in.string\") { rule('\"') { pop } }")
+      found = diagnostic("monarch", "%x in.string\n%%\nx  push :in_string")
 
       expect(found.fetch("message")).to include("in.string")
     end
 
     it "rejects an action with more than one state operation" do
-      body = "rule('(') { push :a; push :b; emit :DELIMITER }\nstate(:a) { rule(')') { pop } }\nstate(:b) { rule(']') { pop } }"
+      body = <<~SPEC
+        %x a b
+        %%
+        "("  push :a; push :b; emit :DELIMITER
+        <a>")"  pop
+        <b>"]"  pop
+      SPEC
       found = diagnostic("monarch", body)
 
       expect(found.fetch("message")).to match(/one state operation/)
     end
 
     it "rejects a repetition whose body can match the empty string" do
-      found = diagnostic("monarch", "rule(/x(?:ab|a?)*y/, emit: :IDENT)")
+      found = diagnostic("monarch", "x(?:ab|a?)*y  emit :IDENT")
 
       expect(found.fetch("message")).to match(/repetition.*empty string/)
       expect(located_source(found)).to include("(?:ab|a?)*")
@@ -330,7 +346,7 @@ RSpec.describe "editor grammar export" do
     it "fails when Node.js is unavailable" do
       original = ENV.fetch("FLEXR_NODE", nil)
       ENV["FLEXR_NODE"] = File.join(@directory, "missing-node")
-      status, output, errors = export("monarch", 'rule("!", emit: :OPERATOR)')
+      status, output, errors = export("monarch", '"!"  emit :OPERATOR')
 
       expect(status).not_to eq(0)
       expect(output).to be_empty

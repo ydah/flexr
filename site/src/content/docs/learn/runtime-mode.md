@@ -3,7 +3,7 @@ title: Runtime mode
 description: Use a lexer specification directly with the flexr runtime.
 ---
 
-Runtime mode loads the Ruby specification and interprets its compiled automaton. It is the shortest feedback loop for tests and application development.
+For a rule file, run `flexr trace lexer.flexr --input "12 + 3"` to inspect matches without generating a file. In a Ruby application, you can define a lexer class directly and run it in memory.
 
 ```ruby
 require 'flexr'
@@ -27,6 +27,6 @@ Use runtime mode when the specification is the source of truth and startup compi
 
 ### Validate early
 
-Run `flexr check SPEC` in CI. It can report unsupported regexp constructs, unreachable rules, empty matches, undeclared emitted tokens, and automaton-size warnings before runtime.
+Run `flexr check lexer.flexr` in CI for your rule files. It can report unsupported regexp constructs, unreachable rules, empty matches, undeclared emitted tokens, and automaton-size warnings before runtime.
 
 For the complete API contract, see the repository's [runtime reference](https://github.com/ydah/flexr/blob/main/docs/reference/runtime.md).

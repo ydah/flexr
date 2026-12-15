@@ -1,0 +1,9 @@
+%emits INTEGER PLUS MINUS
+%%
+[ \t\r\n]+        skip
+[0-9]+            emit :INTEGER, text.to_i
+"+"               emit :PLUS
+"-"               emit :MINUS
+%%
+class CalculatorLexer < Flexr::Lexer
+end

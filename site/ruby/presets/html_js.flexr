@@ -1,0 +1,11 @@
+%token_kind struct
+%%
+"<script>"(?<js>(?~<\/script>))"</script>"  delegate PlaygroundJavaScriptLexer, capture: :js
+<\/?[a-zA-Z][^>]*>                         emit :HTML_TAG
+[^<\s]+                                    emit :HTML_TEXT
+\s+                                        [channel: :whitespace] emit :whitespace
+%%
+require "playground/html_javascript"
+
+class Lexer < Flexr::Lexer
+end

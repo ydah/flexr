@@ -1,52 +1,48 @@
 # Generate a lexer
 
-Generate a Ruby artifact from a `.flexr.rb` specification:
+Generate a Ruby artifact from a `.flexr` specification:
 
 ```sh
-flexr path/to/lexer.flexr.rb -o path/to/lexer.rb
+flexr path/to/lexer.flexr -o path/to/lexer.rb
 ```
 
-Generation is static by default. Prism reads the source, resolves supported
-constant and expression forms, compiles the same DFA model used by runtime
-mode, and replaces DSL calls with a compiled installation payload. Ordinary
-Ruby constants, comments, requires, and non-DSL code remain in the file.
+A [rule file](../reference/cli.md#lex-style-rule-files) contains definitions,
+rules and a Ruby class. Separate those sections with `%%`. Save this example
+as `lexer.flexr` and run `flexr generate lexer.flexr -o lexer.rb`.
 
-## Static expressions
-
-The default path accepts regexp and string literals, arrays and hashes of
-supported values, constants, ranges, interpolation whose values are static,
-`.freeze`, and `Regexp.union`. Constants follow Ruby source order. A call whose value depends on runtime state raises
-`FLEXR-E017`. See the [static-expression reference](../reference/generated-artifacts.md)
-for the exact boundary.
-
-## Dynamic specifications
-
-```sh
-flexr path/to/lexer.flexr.rb --eval -o path/to/lexer.rb
+```text
+DIGIT [0-9]
+%emits INTEGER
+%%
+[ \t\r\n]+  skip
+{DIGIT}+    emit :INTEGER, text.to_i
+%%
+class Lexer < Flexr::Lexer
+end
 ```
 
-`--eval` executes the specification and is therefore limited to trusted build
-inputs. It is useful when a pattern is assembled by a method or external
-configuration, but it removes the static-analysis guarantee and can make the
-artifact depend on the build environment.
+The generator expands named patterns, compiles the DFA and embeds it in the
+class. It preserves Ruby actions and methods for execution when the generated
+lexer runs. If a pattern depends on data available only at runtime, define a
+[Ruby lexer class](run-a-lexer-at-runtime.md) in your application.
 
 ## RBS signatures
 
 ```sh
-flexr generate path/to/lexer.flexr.rb -o path/to/lexer.rb --rbs sig/lexer.rbs
+flexr generate path/to/lexer.flexr -o path/to/lexer.rb --rbs sig/lexer.rbs
 ```
 
 `--rbs` writes a signature for the lexer class. `token_type` is a union of the
-Symbol kinds the lexer can emit. Flexr reads them from `emit:`, `emits:`,
-`emit :KIND` in rule actions, `emits` declarations, keyword tables, and
+Symbol kinds the lexer can emit. Flexr reads them from `emit :KIND` actions, `[emits: ...]`
+attributes, `%emits` declarations, keyword tables and
 indentation tokens. The signature types `next_token`, `tokens`,
 `each_token`, and `racc_next_token` with that union, so Steep reports a
 misspelled kind in an `expect:` array. Token values are `untyped`.
 
 If a rule action can emit a kind Flexr cannot read, and the lexer has no
-`emits` declaration, `token_type` is `Symbol`. Declare the kinds with `emits`
+`%emits` declaration, `token_type` is `Symbol`. Declare the kinds with `%emits`
 to narrow it. Flexr uses the declaration as the list of kinds such actions can
-emit. `--rbs` requires static generation.
+emit.
 
 To check code that calls a generated lexer, generate the calculator example
 with a signature. Run these commands in a new directory, with `FLEXR` set to a
@@ -54,8 +50,8 @@ Flexr checkout:
 
 ```sh
 mkdir -p lib sig
-cp "$FLEXR/examples/calculator/lexer.flexr.rb" lib/calculator.flexr.rb
-flexr generate lib/calculator.flexr.rb -o lib/calculator_lexer.rb --rbs sig/calculator_lexer.rbs
+cp "$FLEXR/examples/calculator/lexer.flexr" lib/calculator.flexr
+flexr generate lib/calculator.flexr -o lib/calculator_lexer.rb --rbs sig/calculator_lexer.rbs
 grep token_type sig/calculator_lexer.rbs
 ```
 
@@ -114,7 +110,7 @@ signature whenever the lexer's token kinds change.
 
 ## Reproducible builds
 
-Commit generated files when downstream consumers should not need Prism, or
+Commit generated files to spare consumers a generation step, or
 generate them in the build when the source is the only artifact you distribute.
 The opening comment names the Flexr version and the source file to edit.
 The payload digest, Unicode version, backend, and other generation settings

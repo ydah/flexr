@@ -14,17 +14,11 @@ RSpec.describe "pattern algebra" do
   end
 
   it "warns about actual regexp captures without treating algebra as capture syntax" do
-    source = <<~RUBY
-      class AlgebraCaptureLexer < Flexr::Lexer
-        CAPTURED = pattern(/(a)/)
-        rule(CAPTURED | "b", emit: :CAPTURED)
-        rule(pattern("x") | "y", emit: :LITERAL)
-      end
-    RUBY
-    parsed = Flexr::Source::PrismReader.new(source).read
-    warnings = Flexr::CLI.compile(parsed).diagnostics.select { |diagnostic| diagnostic.code == "FLEXR-W013" }
+    dsl.rule(dsl.pattern(/(a)/) | "b", emit: :CAPTURED)
+    dsl.rule(dsl.pattern("x") | "y", emit: :LITERAL)
+    warnings = dsl.compile!.diagnostics.select { |diagnostic| diagnostic.code == "FLEXR-W013" }
 
-    expect(warnings.map(&:message)).to contain_exactly(a_string_including("CAPTURED"))
+    expect(warnings.map(&:message)).to contain_exactly(a_string_including("/(a)/"))
   end
 
   let(:dsl) { Class.new(Flexr::Lexer) }
@@ -134,53 +128,62 @@ RSpec.describe "pattern algebra" do
     expect(dsl.new("ab").tokens).to eq([[:AB, "ab"]])
   end
 
-  it "resolves constants statically and shows their source names in explain and DOT" do
+  it "expands named patterns without executing the Ruby footer" do
     Dir.mktmpdir("flexr-pattern-cli") do |dir|
-      path = File.join(dir, "lexer.flexr.rb")
-      File.write(path, <<~RUBY)
+      path = File.join(dir, "lexer.flexr")
+      File.write(path, <<~RULES)
+        IDENT [a-z]+
+        %%
+        {IDENT}  emit :IDENT
+        %%
         raise "generation executed the specification"
         class NamedPatternLexer < Flexr::Lexer
-          IDENT = pattern(/[a-z]+/)
-          KEYWORD = pattern(%w[if end])
-          rule(IDENT - KEYWORD, emit: :IDENT)
         end
-      RUBY
+      RULES
 
       expect { Flexr::Generator.new(path).generate }.not_to raise_error
-      %w[explain dot].each do |command|
+      { "explain" => "[a-z]+", "dot" => "accept=0" }.each do |command, expected|
         output = StringIO.new
         errors = StringIO.new
         status = Flexr::CLI.run([command, path], out: output, err: errors)
         expect(status).to eq(0), errors.string
-        expect(output.string).to include("IDENT - KEYWORD")
+        expect(output.string).to include(expected)
       end
     end
   end
 
-  it "locates an empty named expression and reports samples for its operands" do
+  it "reports samples for both operands of an empty intersection" do
+    dsl.rule(dsl.pattern("a") & dsl.pattern("b"), emit: :DEAD)
+
+    expect { dsl.compile! }.to raise_error(Flexr::CompileError) do |error|
+      expect(error.diagnostic.code).to eq("FLEXR-E029")
+      expect(error.diagnostic.message).to include('"a" & "b"')
+      expect(error.diagnostic.note).to include('left operand accepts "a"', 'right operand accepts "b"')
+    end
+  end
+
+  it "locates a nullable named expression across line endings" do
     Dir.mktmpdir("flexr-pattern-diagnostic") do |dir|
-      path = File.join(dir, "lexer.flexr.rb")
-      statement = "rule(LEFT & RIGHT, emit: :DEAD)"
-      source = <<~RUBY
+      path = File.join(dir, "lexer.flexr")
+      statement = "{EMPTY}  emit :EMPTY"
+      source = <<~RULES
         # é
+        EMPTY a*
+        %%
+        #{statement}
+        %%
         class NamedPatternLexer < Flexr::Lexer
-          LEFT = pattern("a")
-          RIGHT = pattern("b")
-          #{statement}
         end
-      RUBY
+      RULES
       [source, source.gsub("\n", "\r\n")].each do |fixture|
         File.binwrite(path, fixture)
-        output = StringIO.new
         errors = StringIO.new
-        status = Flexr::CLI.run(["check", path, "--format", "json"], out: output, err: errors)
+        status = Flexr::CLI.run(["check", path, "--format", "json"], out: StringIO.new, err: errors)
 
         expect(status).to eq(1)
         start = fixture.b.index(statement)
         diagnostic = JSON.parse(errors.string).fetch(0)
-        expect(diagnostic).to include("code" => "FLEXR-E029", "location" => [start, start + statement.bytesize])
-        expect(diagnostic.fetch("message")).to include("LEFT & RIGHT")
-        expect(diagnostic.fetch("note")).to include('left operand accepts "a"', 'right operand accepts "b"')
+        expect(diagnostic).to include("code" => "FLEXR-E005", "location" => [start, start + statement.bytesize])
       end
     end
   end

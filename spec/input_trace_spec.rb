@@ -228,13 +228,15 @@ RSpec.describe "input tracing" do
 
   it "traces runtime and generated actions identically through the CLI" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "trace.flexr.rb")
+      path = File.join(directory, "trace.flexr")
       input = File.join(directory, "input.txt")
       File.write(path, <<~RUBY)
+        %%
+        if  emit :IF
+        [a-z]+  emit :IDENT
+        [ ]+  skip
+        %%
         class InputTraceFixture < Flexr::Lexer
-          rule(/if/, emit: :IF)
-          rule(/[a-z]+/, emit: :IDENT)
-          rule(/ +/, skip: true)
         end
       RUBY
       File.write(input, "if hi")
@@ -268,8 +270,8 @@ RSpec.describe "input tracing" do
 
   it "applies DFA limits before compilation in both tracing modes" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "limited.flexr.rb")
-      File.write(path, "class LimitedTraceFixture < Flexr::Lexer\n  rule(/abc/, emit: :ABC)\nend\n")
+      path = File.join(directory, "limited.flexr")
+      File.write(path, "%%\nabc  emit :ABC\n%%\nclass LimitedTraceFixture < Flexr::Lexer\nend\n")
       [[], ["--generated"]].each do |mode|
         output = StringIO.new
         errors = StringIO.new
@@ -282,8 +284,8 @@ RSpec.describe "input tracing" do
 
   it "applies warning compilation options in both tracing modes" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "warnings.flexr.rb")
-      File.write(path, "class WarningTraceFixture < Flexr::Lexer\n  emits :OTHER\n  rule(/a/, emit: :A)\nend\n")
+      path = File.join(directory, "warnings.flexr")
+      File.write(path, "%emits OTHER\n%%\na  emit :A\n%%\nclass WarningTraceFixture < Flexr::Lexer\nend\n")
       [[], ["--generated"]].each do |mode|
         output = StringIO.new
         errors = StringIO.new
@@ -296,8 +298,8 @@ RSpec.describe "input tracing" do
 
   it "resolves absolute lexer class names in both tracing modes" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "absolute.flexr.rb")
-      File.write(path, "class ::AbsoluteTraceFixture < Flexr::Lexer\n  rule(/a/, emit: :A)\nend\n")
+      path = File.join(directory, "absolute.flexr")
+      File.write(path, "%%\na  emit :A\n%%\nclass ::AbsoluteTraceFixture < Flexr::Lexer\nend\n")
       [[], ["--generated"]].each do |mode|
         Object.send(:remove_const, :AbsoluteTraceFixture) if Object.const_defined?(:AbsoluteTraceFixture, false)
         output = StringIO.new

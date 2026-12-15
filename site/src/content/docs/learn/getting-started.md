@@ -1,9 +1,9 @@
 ---
 title: Getting started
-description: Build and run your first flexr lexer, then compare runtime and generated output.
+description: Write a rule file, inspect how flexr matches input, and generate a Ruby lexer.
 ---
 
-flexr is a Ruby-native lexer generator. You write rules in a Ruby class, run the specification directly during development, and generate Ruby when deployment benefits from a deterministic artifact.
+flexr turns text into tokens. This example reads `if total == 42` and returns a keyword, an identifier, an operator, and an integer.
 
 [Read the getting-started guide in Japanese](../getting-started-ja/)
 
@@ -13,46 +13,43 @@ flexr is a Ruby-native lexer generator. You write rules in a Ruby class, run the
 gem install flexr
 ```
 
-## Write a specification
+## Write the rules
 
-Create `lexer.flexr.rb`:
+Save this file as `lexer.flexr`. The first `%%` starts the rules. The second starts the Ruby section where you define the lexer class.
 
-```ruby
+```text
+%emits INTEGER PLUS EQ ASSIGN IF IDENT
+%%
+[ \t\n]+          skip
+[0-9]+            emit :INTEGER, text.to_i
+"=="              emit :EQ
+"="               emit :ASSIGN
+"if"              emit :IF
+[a-z_][a-z0-9_]*  emit :IDENT
+"+"               emit :PLUS
+%%
 class Lexer < Flexr::Lexer
-  emits :INTEGER, :PLUS, :EQ, :ASSIGN, :IF, :IDENT
-
-  rule(/[ \t\n]+/, skip: true)
-  rule(/[0-9]+/) { emit :INTEGER, text.to_i }
-  rule(/==/) { emit :EQ }
-  rule(/=/) { emit :ASSIGN }
-  rule(/if/) { emit :IF }
-  rule(/[a-z_][a-z0-9_]*/) { emit :IDENT }
 end
 ```
 
-`==` wins over `=` because it consumes more input. `if` wins over the identifier rule for the same reason that a rule defined first wins when match lengths are equal.
+The default strategy takes the longest match. For `==`, the two-character rule wins over `=`. For `if`, the keyword and identifier rules both match two characters at equal priority. The keyword wins because it comes first.
 
-## Run it
-
-```ruby
-require 'flexr'
-require_relative 'lexer.flexr'
-
-lexer = Lexer.new('if total == 42')
-p lexer.each_token.to_a
-```
-
-Validate the specification before handing tokens to a parser:
+## Inspect the matches
 
 ```sh
-bundle exec flexr check lexer.flexr.rb
+flexr check lexer.flexr
+flexr trace lexer.flexr --input 'if total == 42'
 ```
 
-## Generate Ruby
+## Generate and run the Ruby lexer
 
 ```sh
-bundle exec flexr generate lexer.flexr.rb -o lexer.rb
-ruby -I. -e "require './lexer'; p Lexer.new('if total == 42').each_token.to_a"
+flexr generate lexer.flexr -o lexer.rb
+ruby -r ./lexer.rb -e "p Lexer.new('if total == 42').tokens"
+```
+
+```text
+[[:IF, "if"], [:IDENT, "total"], [:EQ, "=="], [:INTEGER, 42]]
 ```
 
 The [runtime guide](/flexr/learn/runtime-mode/) and [generation guide](/flexr/learn/generation/) cover the deployment trade-off. The repository contains a complete [calculator tutorial](https://github.com/ydah/flexr/blob/main/docs/tutorial/build-a-calculator-lexer.md).

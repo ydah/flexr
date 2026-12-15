@@ -76,6 +76,7 @@ MUST rules are required. For a SHOULD rule, explain any exception in the pull re
 
 | ADR | Summary |
 | --- | --- |
+| [Generate scanners from rule files](20261216_generate_from_rule_files.md) | The generator reads rule files directly. The Ruby DSL remains available at runtime. |
 | [Run portable Playground examples as prebuilt JavaScript modules](20261205_run_portable_playground_examples_in_javascript.md) | A published Playground pairs generated modules with matching tagged example sources. |
 | [Generate a self-contained ECMAScript lexer from portable specs](20261205_generate_ecmascript_lexer_modules.md) | Keep the byte tables and token value semantics in one importable module. |
 | [Require equivalent token streams for portable specifications](20261205_define_portable_specification_subset.md) | Require portable rule effects and exact token values across targets. |

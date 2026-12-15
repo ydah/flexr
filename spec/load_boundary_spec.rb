@@ -31,10 +31,11 @@ RSpec.describe "load boundaries" do
 
   it "scans with a compiled lexer before loading the interpreter, compiler, or regexp code" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      "if"  emit :IF
+      [a-z]+  emit :WORD
+      %%
       class LoadBoundaryLexer < Flexr::Lexer
-        rule("if", emit: :IF)
-        rule(/[a-z]+/, emit: :WORD)
       end
     RUBY
 
@@ -132,10 +133,11 @@ RSpec.describe "load boundaries" do
 
   it "uses the original runtime methods to decide whether to batch tokens" do
     source = <<~RUBY
-      require "flexr"
+      %backend direct
+      %%
+      "x"  emit :X
+      %%
       class HookLexer < Flexr::Lexer
-        backend :direct
-        rule("x", emit: :X)
       end
     RUBY
 
@@ -163,11 +165,12 @@ RSpec.describe "load boundaries" do
 
   it "loads StringScanner only when a declarative lexer uses acceleration" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      a+  emit :A
+      b/c  emit :B
+      c  skip
+      %%
       class LoadBoundaryLexer < Flexr::Lexer
-        rule(/a+/, emit: :A)
-        rule(/b/, followed_by: /c/, emit: :B)
-        rule(/c/, skip: true)
       end
     RUBY
 
@@ -192,10 +195,11 @@ RSpec.describe "load boundaries" do
 
   it "preserves the full load before Ruby code in a generated lexer body" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      "a"  emit :A
+      %%
       class LoadBoundaryLexer < Flexr::Lexer
         SCANNER_AVAILABLE = defined?(::StringScanner)
-        rule("a", emit: :A)
       end
     RUBY
 
@@ -210,11 +214,12 @@ RSpec.describe "load boundaries" do
     skip "requires reliable parallel dispatch on CRuby 4.0.6 or newer" if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.0.6")
 
     source = <<~RUBY
-      require "flexr"
+      %token_kind struct
+      %%
+      "if"  emit :IF
+      [a-z]+  emit :WORD
+      %%
       class LoadBoundaryLexer < Flexr::Lexer
-        token_kind :struct
-        rule("if", emit: :IF)
-        rule(/[a-z]+/, emit: :WORD)
       end
     RUBY
 
@@ -231,9 +236,11 @@ RSpec.describe "load boundaries" do
 
   it "loads error continuation when a compiled lexer encounters unmatched input" do
     source = <<~RUBY
+      %%
+      ab[cd]  emit :WORD
+      %%
       require "flexr/runtime"
       class LoadBoundaryLexer < Flexr::Lexer
-        rule(/ab[cd]/, emit: :WORD)
       end
     RUBY
 
@@ -253,10 +260,11 @@ RSpec.describe "load boundaries" do
 
   it "loads the Unicode property data at first match for a compiled firstmatch lexer" do
     source = <<~'RUBY'
-      require "flexr"
+      %backend firstmatch
+      %%
+      \p{Greek}+  emit :WORD
+      %%
       class LoadBoundaryLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(/\p{Greek}+/, emit: :WORD)
       end
     RUBY
 
@@ -271,10 +279,12 @@ RSpec.describe "load boundaries" do
 
   it "restores nested lookbehind data and replays captures from a compiled lexer" do
     source = <<~RUBY
+      %%
+      é  skip
+      (?<=(?<prefix>é))(?<body>a)|(?<fallback>a)  emit :LETTER, captures
+      %%
       require "flexr/runtime"
       class LoadBoundaryLexer < Flexr::Lexer
-        rule(/é/, skip: true)
-        rule(/(?<=(?<prefix>é))(?<body>a)|(?<fallback>a)/) { emit :LETTER, captures }
       end
     RUBY
 
@@ -306,7 +316,7 @@ RSpec.describe "load boundaries" do
 
   def run_generated(source, script)
     Dir.mktmpdir do |directory|
-      specification = File.join(directory, "lexer.flexr.rb")
+      specification = File.join(directory, "lexer.flexr")
       artifact = File.join(directory, "lexer.generated.rb")
       File.write(specification, source)
       Flexr::Generator.new(specification, output: artifact).generate

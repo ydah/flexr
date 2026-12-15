@@ -5,62 +5,58 @@ module Flexr
     module IsolatedRuntime
       module_function
 
-      def render(source, runtime, class_name)
-        program = Prism.parse(source).value
-        names = class_name.split("::")
-        outer = program.statements.body.find { |node| declaration?(node, names.first) }
-        node = outer
-        setup = []
-        enclosing = names[0...-1]
-        enclosing.each_with_index do |name, depth|
-          raise CompileError, "--isolate-runtime requires simple nested module or class declarations around the lexer" unless
-            declaration?(node, name) && (!node.is_a?(Prism::ClassNode) || !node.superclass) && node.body&.body&.one?
+      def render(source, runtime, parsed)
+        declarations = parsed.declarations
+        raise CompileError, "--isolate-runtime requires a lexer inside nested module or class declarations" if
+          declarations.size < 2 || !parsed.rule_file.simple_nesting? || declarations.any? { |_, name| name.include?("::") }
 
-          # Reopen each enclosing namespace so the embedded runtime can be defined at top level,
-          # outside the lexical scope of constants defined by the host.
-          kind = node.is_a?(Prism::ClassNode) ? "class" : "module"
-          setup << "#{kind} ::#{enclosing.first(depth + 1).join('::')}\nend"
-          node = node.body.body.first
+        names = declarations.map(&:last)
+        sibling = "#{names.pop}Runtime"
+        path = "::#{names.join('::')}"
+        setup = names.each_index.map do |depth|
+          "#{declarations[depth].first} ::#{names.take(depth + 1).join('::')}\nend"
         end
-        raise CompileError, "--isolate-runtime requires a lexer inside nested module or class declarations" unless
-          enclosing.any? && declaration?(node, names.last) && node.is_a?(Prism::ClassNode)
-
-        sibling = "#{names.last}Runtime"
-        namespace = "::#{enclosing.join('::')}"
-        path = "#{namespace}::#{sibling}"
-        setup << "raise ::LoadError, \"#{path} is already defined\" if #{namespace}.const_defined?(:#{sibling}, false)"
-        setup << rebind(runtime, Prism.parse(runtime).value, path, runtime_names: true)
-        prefix = "#{setup.join("\n")}\n"
-        result = rebind(source, program, path, lexer_span: node.start_offset...node.end_offset)
-        result.b.insert(outer.start_offset, prefix.b).force_encoding(source.encoding)
+        setup << "raise ::LoadError, \"#{path}::#{sibling} is already defined\" if #{path}.const_defined?(:#{sibling}, false)"
+        path = "#{path}::#{sibling}"
+        setup << rebind(runtime, path)
+        Passthrough.insert_after_preamble(rebind(source, path, declarations), "#{setup.join("\n")}\n")
       end
 
-      def declaration?(node, name)
-        (node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)) &&
-          node.constant_path.is_a?(Prism::ConstantReadNode) && node.constant_path.name.to_s == name
-      end
-
-      def rebind(source, root, path, runtime_names: false, lexer_span: nil)
-        nodes = [root]
+      # Bind only references to the root Flexr constant, never symbols, strings
+      # in user code, or qualified names such as Vendor::Flexr.
+      def rebind(source, path, declarations = nil)
+        parsed = Source.parse_ruby(source, feature: "--isolate-runtime")
+        limit = lexer_end(parsed.declarations, declarations) if declarations
         edits = []
-        until nodes.empty?
-          node = nodes.pop
-          constant = node.is_a?(Prism::ConstantReadNode) || (node.is_a?(Prism::ConstantPathNode) && !node.parent)
-          if constant && node.name == :Flexr
-            raise CompileError, "--isolate-runtime cannot bind a Flexr reference outside the lexer class" if
-              lexer_span && !lexer_span.cover?(node.start_offset)
+        previous = nil
+        parsed.tokens.each do |token|
+          location = token.location
+          start = location.start_offset
+          if token.symbol == "tCONSTANT" && location.slice == "Flexr" &&
+             !%w[tSYMBEG tCOLON2 '.' tANDDOT].include?(previous&.symbol)
+            raise CompileError, "--isolate-runtime cannot bind a Flexr reference outside the lexer class" if limit && start >= limit
 
-            edits << [node.start_offset, node.end_offset, path]
-          elsif runtime_names && node.is_a?(Prism::StringNode) && node.opening_loc && node.unescaped.start_with?("Flexr::")
-            # Runtime eligibility checks also compare Module#name, which omits the leading ::.
-            name = path.delete_prefix("::") + node.unescaped.delete_prefix("Flexr")
-            edits << [node.start_offset, node.end_offset, name.dump]
+            start = previous.location.start_offset if previous&.symbol == "tCOLON3"
+            edits << [start, location.end_offset, path]
+          elsif !declarations && token.symbol == "tSTRING_CONTENT" && location.slice.start_with?("Flexr::")
+            # Module#name has no leading :: in the runtime's name checks.
+            edits << [start, start + 5, path.delete_prefix("::")]
           end
-          nodes.concat(node.compact_child_nodes)
+          previous = token
         end
         result = source.b
-        edits.sort.reverse_each { |first, last, replacement| result[first...last] = replacement.b }
+        edits.sort.reverse_each { |first, last, value| result[first...last] = value.b }
         result.force_encoding(source.encoding)
+      end
+
+      def lexer_end(scopes, declarations)
+        enclosing = scopes.first(declarations.size)
+        unless enclosing.map(&:kind) == declarations.map { |kind, _| kind.to_sym } &&
+               enclosing.each_cons(2).all? { |outer, inner| inner.location.end_offset < outer.location.end_offset }
+          raise CompileError, "--isolate-runtime requires nested module or class declarations"
+        end
+
+        enclosing.last.location.end_offset
       end
     end
   end

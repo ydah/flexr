@@ -50,7 +50,7 @@ module Flexr
       def self.run_workloads(arguments:, verify_ratio:, matrix: self)
         failed = []
         workloads = WORKLOADS.to_h do |workload|
-          spec = File.join(ROOT, "examples", workload, "lexer.flexr.rb")
+          spec = File.join(ROOT, "examples", workload, "lexer.flexr")
           modes = INPUT_MODES.to_h do |mode|
             command = [*arguments, "--spec", spec, "--input-mode", mode, "--verify-parity"]
             report = matrix.new(arguments: command).run(verify_ratio: verify_ratio)

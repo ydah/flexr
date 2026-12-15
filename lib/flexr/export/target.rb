@@ -127,24 +127,9 @@ module Flexr
       end
 
       def reject_runtime_overrides!
-        lexer = ::Prism.parse(@parsed.source).value.breadth_first_search do |node|
-          node.is_a?(::Prism::ClassNode) && node.superclass && node.location.start_offset <= @parsed.first_dsl_offset &&
-            @parsed.first_dsl_offset < node.location.end_offset &&
-            node.superclass.location.slice.delete(" ").delete_prefix("::") == "Flexr::Lexer"
+        @parsed.rule_file.overrides.each do |name, span|
+          unsupported!("#{label} export cannot represent the overridden #{name} method", span)
         end
-        override = lexer&.body&.breadth_first_search do |node|
-          next false unless node.is_a?(::Prism::DefNode)
-
-          if node.receiver
-            Lexer.respond_to?(node.name, true)
-          else
-            Lexer.method_defined?(node.name) || Lexer.private_method_defined?(node.name)
-          end
-        end
-        return unless override
-
-        location = override.name_loc
-        unsupported!("#{label} export cannot represent the overridden #{override.name} method", [location.start_offset, location.end_offset])
       end
 
       def ordered_rules

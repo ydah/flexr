@@ -100,14 +100,16 @@ RSpec.describe "whole-token acceleration" do
 
   it "preserves generated scanner results with every table representation" do
     Dir.mktmpdir do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(spec, <<~RUBY)
+        %accel strscan
+        %%
+        a|ab  emit :WORD
+        x[0-9]+;  emit :NUMBER
+        (?m:.)  emit :OTHER
+        %%
         class WholeTokenFixture < Flexr::Lexer
-          accel :strscan
-          rule(/a|ab/) { emit :WORD }
-          rule(/x[0-9]+;/) { emit :NUMBER }
-          rule(/./m) { emit :OTHER }
         end
       RUBY
       expected = lexer_class(:none).new("abx123;ax;").tokens

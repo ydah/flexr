@@ -105,13 +105,19 @@ module FlexrVerification
     rescue Flexr::CompileError
       nil
     else
-      runtime.merge(generated: generated(body, name))
+      runtime.merge(generated: generated(rules, name))
     end
 
-    def generated(body, name)
+    def generated(rules, name)
       Dir.mktmpdir("flexr-random-rules-") do |directory|
-        path = File.join(directory, "random.flexr.rb")
-        File.write(path, "require \"flexr\"\nclass #{name} < Flexr::Lexer\n#{body}\nend\n")
+        path = File.join(directory, "random.flexr")
+        rows = rules.each_with_index.map do |rule, index|
+          pattern = rule.fetch("source").dup
+          pattern << "/#{rule.fetch('followed_by')}" if rule.fetch("followed_by")
+          action = rule.fetch("reject") ? "text.length.odd? ? reject! : emit(:T#{index})" : "emit :T#{index}"
+          "#{pattern}  [priority: #{rule.fetch('priority')}] #{action}"
+        end
+        File.write(path, ["%%", *rows, "%%", "class #{name} < Flexr::Lexer", "end"].join("\n"))
         Object.send(:remove_const, name) if Object.const_defined?(name, false)
         eval(Flexr::Generator.new(path, options: { max_dfa_states: MAX_DFA_STATES }).generate, TOPLEVEL_BINDING, path) # rubocop:disable Security/Eval
       end

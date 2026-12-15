@@ -7,17 +7,18 @@ require "stringio"
 RSpec.describe "equal-length overlap diagnostics" do
   let(:source) do
     <<~RUBY
-      require "flexr"
+      %%
+      [ac]  emit :FIRST
+      [bc]  emit :SECOND
+      %%
       class OverlapLexer < Flexr::Lexer
-        rule(%w[a c], emit: :FIRST)
-        rule(%w[b c], emit: :SECOND)
       end
     RUBY
   end
 
   around do |example|
     Dir.mktmpdir("flexr-overlap-") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       File.binwrite(@path, source)
       example.run
     end
@@ -42,11 +43,11 @@ RSpec.describe "equal-length overlap diagnostics" do
       expect(diagnostics.length).to eq(1)
       expect(diagnostics.first).to include(
         "severity" => "info",
-        "message" => 'rule ["b", "c"] overlaps rule ["a", "c"] at the same length',
-        "note" => 'example: "c" selects rule ["a", "c"] (1 byte, earlier rule wins)'
+        "message" => 'rule /[bc]/ overlaps rule /[ac]/ at the same length',
+        "note" => 'example: "c" selects rule /[ac]/ (1 byte, earlier rule wins)'
       )
       start, finish = diagnostics.first.fetch("location")
-      expect(source.byteslice(start...finish)).to eq('rule(%w[b c], emit: :SECOND)')
+      expect(source.byteslice(start...finish)).to eq('[bc]  emit :SECOND')
     end
   end
 
@@ -65,7 +66,7 @@ RSpec.describe "equal-length overlap diagnostics" do
   end
 
   it "still fails warn-as-error for an unreachable-rule warning" do
-    File.binwrite(@path, source.sub("%w[b c]", "%w[a c]"))
+    File.binwrite(@path, source.sub("[bc]", "[ac]"))
     status, output = check("--warn", "all", "--warn-as-error", "--format", "json")
     expect(status).to eq(1)
     expect(JSON.parse(output).map { |item| item.fetch("code") }).to include("FLEXR-W001", "FLEXR-I001")
@@ -75,68 +76,69 @@ RSpec.describe "equal-length overlap diagnostics" do
     status, output = check("--warn", "all", "--color", "never")
     expect(status).to eq(0)
     expect(output).to include(
-      'info[FLEXR-I001]: rule ["b", "c"] overlaps rule ["a", "c"] at the same length',
-      "--> #{@path}:4:3", "4 |   rule(%w[b c], emit: :SECOND)",
-      'note: example: "c" selects rule ["a", "c"] (1 byte, earlier rule wins)'
+      'info[FLEXR-I001]: rule /[bc]/ overlaps rule /[ac]/ at the same length',
+      "--> #{@path}:3:1", "3 | [bc]  emit :SECOND",
+      'note: example: "c" selects rule /[ac]/ (1 byte, earlier rule wins)'
     )
   end
 
   it "reports one shortest example per later rule even when many inputs overlap" do
-    File.binwrite(@path, source.sub("%w[a c]", "/[a-z]+/").sub("%w[b c]", "/[a-z]{6,8}/"))
+    File.binwrite(@path, source.sub("[ac]", "[a-z]+").sub("[bc]", "[a-z]{6,8}"))
     expect(infos.map { |item| item.fetch("note") }).to eq([
       'example: "aaaaaa" selects rule /[a-z]+/ (6 bytes, earlier rule wins)'
     ])
   end
 
   it "does not count two alternatives of the same rule as an overlap" do
-    File.binwrite(@path, source.sub("%w[a c]", "%w[a a]").sub("%w[b c]", '"b"'))
+    File.binwrite(@path, source.sub("[ac]", "a|a").sub("[bc]", '"b"'))
     expect(infos).to be_empty
   end
 
   it "does not count prefix matches of different lengths as an overlap" do
-    File.binwrite(@path, source.sub("%w[a c]", '"a"').sub("%w[b c]", '"ab"'))
+    File.binwrite(@path, source.sub("[ac]", '"a"').sub("[bc]", '"ab"'))
     expect(infos).to be_empty
   end
 
   it "keeps Unicode examples readable and measures their byte length" do
-    File.binwrite(@path, source.sub("%w[a c]", "/[aé]/").sub("%w[b c]", "/[bé]/"))
+    File.binwrite(@path, source.sub("[ac]", "[aé]").sub("[bc]", "[bé]"))
     expect(infos.first.fetch("note")).to eq('example: "é" selects rule /[aé]/ (2 bytes, earlier rule wins)')
   end
 
   it "escapes binary examples in JSON" do
-    File.binwrite(@path, source.sub("  rule", "  encoding Encoding::BINARY\n  rule")
-      .sub("%w[a c]", '/\xFF/n').sub("%w[b c]", '/\xFF/n'))
+    File.binwrite(@path, source.sub("%%", "%encoding ASCII-8BIT\n%%")
+      .sub("[ac]", '\xFF').sub("[bc]", '\xFF'))
     expect(infos.first.fetch("note")).to include('example: "\xFF"', "1 byte, earlier rule wins")
   end
 
   it "omits invalid UTF-8 examples" do
-    File.binwrite(@path, source.sub("%w[a c]", '/\xFF/n').sub("%w[b c]", '/\xFF/n'))
+    File.binwrite(@path, source.sub("[ac]", '\xFF').sub("[bc]", '\xFF'))
     expect(infos).to be_empty
   end
 
   it "omits examples that need an empty input" do
-    File.binwrite(@path, source.sub("  rule", "  option :allow_empty_match\n  rule")
-      .sub("%w[a c]", "//").sub("%w[b c]", "//"))
+    File.binwrite(@path, source.sub("%%", "%option allow_empty_match\n%%")
+      .sub("[ac]", '""').sub("[bc]", '""'))
     expect(infos).to be_empty
   end
 
   it "names the lexical state and does not compare separate states" do
     File.binwrite(@path, <<~RUBY)
+      %x word
+      %%
+      c  emit :INITIAL
+      <word>[ac]  emit :FIRST
+      <word>[bc]  emit :SECOND
+      %%
       class OverlapLexer < Flexr::Lexer
-        rule(/c/, emit: :INITIAL)
-        state :word do
-          rule(%w[a c], emit: :FIRST)
-          rule(%w[b c], emit: :SECOND)
-        end
       end
     RUBY
     expect(infos.map { |item| item.fetch("note") }).to eq([
-      'example: "c" selects rule ["a", "c"] in state :word (1 byte, earlier rule wins)'
+      'example: "c" selects rule /[ac]/ in state :word (1 byte, earlier rule wins)'
     ])
   end
 
   it "does not report a tie when trailing context gives the rules different total lengths" do
-    File.binwrite(@path, source.sub("emit: :FIRST", 'followed_by: "d", emit: :FIRST'))
+    File.binwrite(@path, source.sub("[ac]", "[ac]/d"))
     expect(infos).to be_empty
   end
 
@@ -162,11 +164,5 @@ RSpec.describe "equal-length overlap diagnostics" do
       ])
     end
     expect(Flexr::Generator.new(@path).tap(&:generate).diagnostics.map(&:code)).not_to include("FLEXR-I001")
-  end
-
-  it "reports the same overlap with explicit evaluation" do
-    expect(infos("--eval")).to eq(infos)
-  ensure
-    Object.send(:remove_const, :OverlapLexer) if Object.const_defined?(:OverlapLexer, false)
   end
 end

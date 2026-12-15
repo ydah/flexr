@@ -3,7 +3,7 @@
 ## What this example demonstrates
 
 `RaccLexer` exposes the two-element `racc_next_token` protocol expected by Racc.
-The parser dependency is intentionally optional in this repository.
+Racc is needed to build the parser.
 
 The calculator in `parser.y` also uses Racc parser states. The lexer reads
 `-3` as one `INTEGER` where the parser expects an operand, and reads `-` as
@@ -13,9 +13,9 @@ integers, `4` and `-1`.
 ## Run and inspect
 
 ```sh
-ruby -Ilib -e 'load "examples/with_racc/lexer.flexr.rb"; lexer = WithRacc::RaccLexer.new("12 + 3"); p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token'
-flexr tokens examples/with_racc/lexer.flexr.rb
-flexr check examples/with_racc/lexer.flexr.rb --format json
+ruby -Ilib -rflexr -e 'path = "examples/with_racc/lexer.flexr"; Object.class_eval(Flexr::Source.ruby_source(path), path); lexer = WithRacc::RaccLexer.new("12 + 3"); p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token; p lexer.racc_next_token'
+flexr tokens examples/with_racc/lexer.flexr
+flexr check examples/with_racc/lexer.flexr --format json
 ```
 
 Compare the names printed by `flexr tokens` with the grammar's `%token` list.
@@ -27,7 +27,7 @@ calculator:
 
 ```sh
 mkdir -p tmp/with_racc
-flexr generate examples/with_racc/lexer.flexr.rb --racc-grammar examples/with_racc/parser.y \
+flexr generate examples/with_racc/lexer.flexr --racc-grammar examples/with_racc/parser.y \
   -o tmp/with_racc/lexer.rb --rbs tmp/with_racc/lexer.rbs
 racc -o tmp/with_racc/parser.rb examples/with_racc/parser.y
 ruby -Ilib examples/with_racc/calculator.rb tmp/with_racc '12 - -3 + 4-1'

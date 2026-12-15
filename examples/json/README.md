@@ -9,7 +9,7 @@
 ## Run in runtime mode
 
 ```sh
-ruby -Ilib -e 'require "json"; load "examples/json/lexer.flexr.rb"; puts JSON.generate(JsonExample::Lexer.new(%q({"answer":42})).tokens)'
+ruby -Ilib -rflexr -e 'require "json"; path = "examples/json/lexer.flexr"; Object.class_eval(Flexr::Source.ruby_source(path), path); puts JSON.generate(JsonExample::Lexer.new(%q({"answer":42})).tokens)'
 ```
 
 Expected output:
@@ -21,8 +21,8 @@ Expected output:
 ## Validate and generate
 
 ```sh
-flexr check examples/json/lexer.flexr.rb --format json
-flexr examples/json/lexer.flexr.rb -o /tmp/json_lexer.rb
+flexr check examples/json/lexer.flexr --format json
+flexr examples/json/lexer.flexr -o /tmp/json_lexer.rb
 ruby -Ilib -e 'require "json"; load ARGV.fetch(0); puts JSON.generate(JsonExample::Lexer.new(%q({"answer":42})).tokens)' /tmp/json_lexer.rb
 ```
 

@@ -10,7 +10,7 @@ rules deliberately small while showing two important matching contracts:
 Run it directly:
 
 ```sh
-ruby -Ilib -e 'require "json"; load "examples/calculator/lexer.flexr.rb"; puts JSON.generate(CalculatorExample::Lexer.new("if ifx == = 12 + 3").tokens)'
+ruby -Ilib -rflexr -e 'require "json"; path = "examples/calculator/lexer.flexr"; Object.class_eval(Flexr::Source.ruby_source(path), path); puts JSON.generate(CalculatorExample::Lexer.new("if ifx == = 12 + 3").tokens)'
 ```
 
 Expected output:
@@ -22,6 +22,6 @@ Expected output:
 Validate and generate it with:
 
 ```sh
-flexr check examples/calculator/lexer.flexr.rb --format json
-flexr examples/calculator/lexer.flexr.rb -o /tmp/calculator_lexer.rb
+flexr check examples/calculator/lexer.flexr --format json
+flexr examples/calculator/lexer.flexr -o /tmp/calculator_lexer.rb
 ```

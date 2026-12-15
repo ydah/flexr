@@ -135,7 +135,7 @@ module Flexr
       end
 
       def class_name
-        @class_name ||= Source::PrismReader.new(Source.ruby_source(@spec), path: @spec).read.class_name
+        @class_name ||= Source.read(@spec).class_name
       end
 
       def mismatch(ruby, js)

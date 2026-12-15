@@ -5,7 +5,7 @@ require "stringio"
 RSpec.describe "runtime action diagnostic locations" do
   around do |example|
     Dir.mktmpdir("flexr-action-locations") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       @input_path = File.join(directory, "input.txt")
       @input = "é\r\néab"
       File.binwrite(@input_path, @input)
@@ -17,10 +17,12 @@ RSpec.describe "runtime action diagnostic locations" do
 
   def write_spec(action, eof: false)
     File.binwrite(@path, <<~RUBY)
+      %%
+      é|\\r|\\n  skip
+      [ab]  #{eof ? 'skip' : action}
+      #{"<<EOF>>  #{action}" if eof}
+      %%
       class ActionDiagnosticFixture < Flexr::Lexer
-        rule(/é|\\r|\\n/, skip: true)
-        rule(/[ab]/) { #{eof ? 'skip' : action} }
-        #{"on_eof { #{action} }" if eof}
       end
     RUBY
   end
@@ -33,7 +35,7 @@ RSpec.describe "runtime action diagnostic locations" do
   }.each do |action, code|
     it "locates #{action} at the current input position after streaming discards" do
       write_spec(action)
-      load @path
+      Object.class_eval(Flexr::Source.ruby_source(@path), @path)
       lexer = ActionDiagnosticFixture.new(StringIO.new(@input), filename: @input_path,
                                            chunk_size: 1, retain_input: false)
 
@@ -49,7 +51,7 @@ RSpec.describe "runtime action diagnostic locations" do
 
   it "locates a failing EOF action at the end of the input" do
     write_spec("push :missing", eof: true)
-    load @path
+    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
 
     expect { ActionDiagnosticFixture.new(@input, filename: @input_path).tokens }
       .to raise_error(Flexr::CompileError) do |error|
@@ -60,7 +62,7 @@ RSpec.describe "runtime action diagnostic locations" do
 
   it "locates direct calls before and after scanning at the current cursor" do
     write_spec("skip")
-    load @path
+    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
     lexer = ActionDiagnosticFixture.new(@input, filename: @input_path)
 
     expect { lexer.begin_state(:missing) }.to raise_error(Flexr::CompileError) do |error|
@@ -72,45 +74,38 @@ RSpec.describe "runtime action diagnostic locations" do
     end
   end
 
-  def check(*args)
-    output = StringIO.new
-    errors = StringIO.new
-    status = Flexr::CLI.run(["check", @path, "--color", "never", *args], out: output, err: errors)
-    expect(status).to eq(1)
-    expect(output.string).to be_empty
-    errors.string
+  def render_runtime_error(action, filename)
+    write_spec(action)
+    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
+    ActionDiagnosticFixture.new(@input, filename: filename).tokens
+  rescue Flexr::CompileError => e
+    Flexr::CLI.render_error(e, options: Flexr::Options.new(color: :never), path: @path)
   end
 
   { "push :missing" => "FLEXR-E003", "reject" => "FLEXR-E013" }.each do |action, code|
-    it "renders #{code} against the input file when raised during eval" do
-      write_spec(action)
-      File.open(@path, "ab") do |file|
-        file.puts "ActionDiagnosticFixture.new(#{@input.dump}, filename: #{@input_path.inspect}).tokens"
-      end
+    it "renders #{code} against the input file when raised in an action" do
+      rendered = render_runtime_error(action, @input_path)
 
-      rendered = check("--eval")
-
-      expect(rendered).to include("error[#{code}]", "  --> #{@input_path}:2:3\n", "2 | éab\n", "  |   ^\n")
+      expect(rendered).to include("error[#{code}]", "  --> #{@input_path}:2:3\n", "2 | éab\n", "  |   ^")
       expect(rendered).not_to include(@path)
     end
   end
 
   it "does not use the specification as input context when the input has no filename" do
-    write_spec("push :missing")
-    File.open(@path, "ab") { |file| file.puts "ActionDiagnosticFixture.new(#{@input.dump}).tokens" }
-
-    rendered = check("--eval")
+    rendered = render_runtime_error("push :missing", nil)
 
     expect(rendered).to include("error[FLEXR-E003]")
     expect(rendered).not_to include("-->", @path)
   end
 
   it "keeps static reject errors tied to the specification" do
-    write_spec("reject")
-
-    rendered = check
-
-    expect(rendered).to include("error[FLEXR-E013]", "  --> #{@path}:3:3\n", "3 |   rule(/[ab]/) { reject }\n")
-    expect(rendered).not_to include(@input_path)
+    write_spec("reject!")
+    output = StringIO.new
+    errors = StringIO.new
+    status = Flexr::CLI.run(["generate", @path, "--backend", "firstmatch", "--color", "never"], out: output, err: errors)
+    expect(status).to eq(1)
+    expect(output.string).to be_empty
+    expect(errors.string).to include("error[FLEXR-E013]", "  --> #{@path}:3:1\n", "3 | [ab]  reject!\n")
+    expect(errors.string).not_to include(@input_path)
   end
 end

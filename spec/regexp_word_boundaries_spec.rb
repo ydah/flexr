@@ -64,7 +64,7 @@ RSpec.describe "regexp word boundaries" do
 
   it "keeps only user captures in generated and standalone lexers" do
     Dir.mktmpdir("flexr-word-boundaries-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       program = <<~'RUBY'
         require "stringio"
@@ -75,10 +75,11 @@ RSpec.describe "regexp word boundaries" do
       RUBY
       %i[table firstmatch].product([false, true]).each do |backend, standalone|
         File.write(spec, <<~RUBY)
-          require "flexr"
+          %backend #{backend}
+          %%
+          (?<FlexrWordBoundary0>.(?<=.\\b))|(?<plain>.)  emit :CHAR, captures
+          %%
           class WordBoundaryFixture < Flexr::Lexer
-            backend :#{backend}
-            rule(/(?<FlexrWordBoundary0>.(?<=.\\b))|(?<plain>.)/) { emit :CHAR, captures }
           end
         RUBY
         Flexr::Generator.new(spec, output: output, options: { standalone: standalone }).generate

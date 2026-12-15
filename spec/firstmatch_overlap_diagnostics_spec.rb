@@ -136,15 +136,16 @@ RSpec.describe "firstmatch overlap diagnostics" do
 
   it "preserves the verified example in CLI JSON and generated artifacts" do
     source = <<~RUBY
-      require "flexr"
+      %backend firstmatch
+      %%
+      [ac]  emit :FIRST
+      [bc]  emit :SECOND
+      %%
       class FirstmatchOverlapLexer < Flexr::Lexer
-        backend :firstmatch
-        rule(%w[a c], emit: :FIRST)
-        rule(%w[b c], emit: :SECOND)
       end
     RUBY
     Dir.mktmpdir("flexr-firstmatch-overlap-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.binwrite(path, source)
       cli_info = nil
@@ -157,7 +158,7 @@ RSpec.describe "firstmatch overlap diagnostics" do
         if level == "all"
           expect(records.length).to eq(1)
           cli_info = records.first
-          expect(cli_info.fetch("note")).to eq('example: "c" selects rule ["a", "c"] (first match wins, matched 1 byte)')
+          expect(cli_info.fetch("note")).to eq('example: "c" selects rule /[ac]/ (first match wins, matched 1 byte)')
           expect(cli_info.fetch("severity")).to eq("info")
         else
           expect(records).to be_empty

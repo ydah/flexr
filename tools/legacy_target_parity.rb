@@ -15,9 +15,9 @@ def prepare(directory, target)
     "graphql" => "GraphqlExample::Lexer", "sql" => "SqlExample::Lexer",
     "ruby_subset" => "RubySubset::Lexer"
   }.each do |workload, name|
-    specification = File.expand_path("../examples/#{workload}/lexer.flexr.rb", __dir__)
+    specification = File.expand_path("../examples/#{workload}/lexer.flexr", __dir__)
     input = Flexr::Benchmarking::DEFAULT_INPUTS.find { |pattern, _| pattern.match?(specification) }.last
-    load specification
+    Object.class_eval(Flexr::Source.ruby_source(specification), specification)
     output = File.join(directory, workload)
     FileUtils.mkdir_p(output)
     File.binwrite(File.join(output, "input"), input)

@@ -158,13 +158,14 @@ RSpec.describe "regexp lookbehind" do
 
   it "keeps variable-width lookbehind in generated and standalone lexers" do
     Dir.mktmpdir("flexr-lookbehind-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(spec, <<~RUBY)
-        require "flexr"
+        %%
+        (?<=a[ ]+)b  emit :AFTER_A
+        (?m:.)  skip
+        %%
         class LookbehindFixture < Flexr::Lexer
-          rule(pattern(regexp: '(?<=a +)b'), emit: :AFTER_A)
-          rule(/./m, skip: true)
         end
       RUBY
       program = <<~RUBY

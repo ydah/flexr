@@ -117,14 +117,16 @@ RSpec.describe "stable firstmatch backend" do
 
   it "keeps generated firstmatch behavior without an experimental option" do
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       output = File.join(directory, "lexer.rb")
       File.write(path, <<~RUBY)
+        %backend firstmatch
+        %%
+        a|ab  emit :A
+        b  emit :B
+        c+|defg|de  emit :WORD
+        %%
         class StableFirstmatchFixture < Flexr::Lexer
-          backend :firstmatch
-          rule(/a|ab/) { emit :A }
-          rule(/b/) { emit :B }
-          rule([/c+/, /defg|de/], emit: :WORD)
         end
       RUBY
       Flexr::Generator.new(path, output: output).generate

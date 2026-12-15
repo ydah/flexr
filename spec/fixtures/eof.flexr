@@ -1,0 +1,8 @@
+%%
+[a-z]+  emit :WORD
+<<EOF>> emit :EOF_TOKEN, :done
+%%
+module EofFixture
+  class Lexer < Flexr::Lexer
+  end
+end

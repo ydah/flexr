@@ -7,7 +7,7 @@ RSpec.describe "flexr skeleton" do
   def run_skeleton(source, *flags, directory: nil)
     return Dir.mktmpdir("flexr-skeleton-") { |dir| run_skeleton(source, *flags, directory: dir) } unless directory
 
-    path = File.join(directory, "lexer.flexr.rb")
+    path = File.join(directory, "lexer.flexr")
     File.binwrite(path, source)
     stdout = StringIO.new
     stderr = StringIO.new
@@ -17,12 +17,13 @@ RSpec.describe "flexr skeleton" do
 
   it "reports shortest reaching inputs for each state and observes end anchors" do
     source = <<~RUBY
+      %x quoted
+      %%
+      ab|c  emit :INITIAL
+      <quoted>^q$  emit :ANCHORED
+      <quoted>"qw"  emit :LONG
+      %%
       class SkeletonLexer < Flexr::Lexer
-        rule(/ab|c/, emit: :INITIAL)
-        state :quoted do
-          rule(/^q$/, emit: :ANCHORED)
-          rule("qw", emit: :LONG)
-        end
       end
     RUBY
 
@@ -72,9 +73,11 @@ RSpec.describe "flexr skeleton" do
 
   it "completes UTF-8 witnesses and reports edges with no valid input" do
     source = <<~'RUBY'
+      %%
+      é  emit :LETTER
+      \xFF  emit :BYTE
+      %%
       class SkeletonLexer < Flexr::Lexer
-        rule(/é/, emit: :LETTER)
-        rule(/\xFF/n, emit: :BYTE)
       end
     RUBY
 
@@ -90,8 +93,10 @@ RSpec.describe "flexr skeleton" do
 
   it "does not count illegal UTF-8 continuations as covered transitions" do
     source = <<~'RUBY'
+      %%
+      \xE0\x9F\x80|\xE0\xA0\x80  emit :THREE_BYTES
+      %%
       class SkeletonLexer < Flexr::Lexer
-        rule(/\xE0\x9F\x80|\xE0\xA0\x80/n, emit: :THREE_BYTES)
       end
     RUBY
 
@@ -109,13 +114,11 @@ RSpec.describe "flexr skeleton" do
       marker = File.join(directory, "executed")
       File.binwrite(File.join(directory, "helper.rb"), 'VERIFIED_VALUE = :FROM_HELPER')
       source = <<~RUBY
+        %%
+        "ab"  File.binwrite(#{marker.inspect}, __FILE__); puts "action output"; emit(VERIFIED_VALUE, text)
+        %%
         require_relative "helper"
         class SkeletonLexer < Flexr::Lexer
-          rule("ab") do
-            File.binwrite(#{marker.inspect}, __FILE__)
-            puts "action output"
-            emit(VERIFIED_VALUE, text)
-          end
         end
       RUBY
 
@@ -129,15 +132,17 @@ RSpec.describe "flexr skeleton" do
       expect(verification).to include(
         "modes" => %w[runtime generated standalone], "compared" => 3, "matched" => 3, "mismatches" => []
       )
-      expect(File.binread(marker)).to eq(File.join(directory, "lexer.flexr.rb"))
+      expect(File.binread(marker)).to eq(File.join(directory, "lexer.flexr"))
     end
   end
 
   it "encodes binary input and returns a failed status when execution modes differ" do
     source = <<~'RUBY'
+      %encoding BINARY
+      %%
+      \xFF  emit :BYTE, self.class.__flexr_generated? ? 2 : 1
+      %%
       class SkeletonLexer < Flexr::Lexer
-        encoding Encoding::BINARY
-        rule(/\xFF/n) { emit :BYTE, self.class.__flexr_generated? ? 2 : 1 }
       end
     RUBY
 

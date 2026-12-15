@@ -1,21 +1,19 @@
 # Runtime versus generated
 
-Both modes begin with the same DSL concepts and compile to the same IR-shaped
-rule and state model, but they serve different operational needs.
+Use a Ruby class for a lexer that builds patterns dynamically. Use a
+[rule file](../reference/cli.md#lex-style-rule-files) to compile the DFA
+before deploying your application.
 
 | Concern | Runtime | Generated |
 |---|---|---|
-| Specification | Evaluated by Ruby | Read statically with Prism by default |
+| Specification | Ruby class using the Flexr DSL | `.flexr`, `.l` or `.lex` rule file |
 | DFA construction | First class use | Build time |
-| Dynamic pattern methods | Available | Requires trusted `--eval` |
+| Pattern definitions | Ruby expressions and methods | Named patterns, regular expressions and quoted text |
 | Startup cost | Includes compilation | Loads compiled payload |
-| Action code | Ruby block | Ruby source preserved in artifact |
-| Prism at runtime | Not needed | Not needed after generation |
+| Action code | Ruby block | Ruby source preserved in the artifact |
 
-Keeping actions as Ruby is deliberate: semantic work belongs in the user's
-action, while flexr owns rule selection and token boundaries. It also means
-that generated files are executable code and must be treated as trusted build
-artifacts.
+The Ruby generator preserves actions and the lexer class body. Treat generated
+files as executable code and load only artifacts from trusted sources.
 
 Both modes scan with loops from the same source. The generator writes the
 scan loops into the artifact. Runtime mode defines general scanner methods from

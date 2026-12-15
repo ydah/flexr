@@ -7,14 +7,11 @@ module Flexr
     module_function
 
     def default_generated_path(source_path)
-      return source_path.sub(/\.flexr\.rb\z/, ".rb") if source_path.end_with?(".flexr.rb")
-      return source_path.sub(/\.rb\z/, ".generated.rb") if source_path.end_with?(".rb")
-
       "#{source_path}.generated.rb"
     end
 
     def default_javascript_path(source_path)
-      "#{source_path.sub(/(?:\.flexr)?\.rb\z/, '')}.mjs"
+      "#{source_path}.mjs"
     end
 
     def write!(path, content, source_path: nil)

@@ -131,22 +131,28 @@ RSpec.describe "action-free recognizers" do
 
   it "matches the same offsets in runtime, static generated and standalone lexers" do
     Dir.mktmpdir("flexr-recognizer") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       generated = File.join(dir, "lexer.generated.rb")
       standalone = File.join(dir, "lexer.standalone.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %%
+        "a"/"bc"  emit :CONTEXT
+        "ab"  emit :PAIR
+        "é"  raise "recognizer executed a dynamic action"
+        %%
         class RecognizerFixture < Flexr::Lexer
-          rule("a", followed_by: "bc", emit: :CONTEXT)
-          rule("ab", emit: :PAIR)
-          rule("é") { raise "recognizer executed a dynamic action" }
         end
       RUBY
       Flexr::Generator.new(source, output: generated).generate
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       script = <<~RUBY
         require "json"
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         recognizer = RecognizerFixture.recognizer
         abort "recognizer must be shareable" unless Ractor.shareable?(recognizer)
         worker = Ractor.new(recognizer) { |shared| shared.match("é", 0) }

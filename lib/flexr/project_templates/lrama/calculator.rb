@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
-require_relative "lexer.flexr"
+require_relative "build/lexer"
 
 module Calculator
   PARSER = File.expand_path("build/calculator_parser", __dir__)

@@ -1,9 +1,22 @@
 # frozen_string_literal: true
 
 require "strscan"
+require_relative "action_effects"
 
 module Flexr
   module Source
+    RuleDefinition = Struct.new(
+      :index, :patterns, :trailing, :action_source, :action, :states, :bol_only, :end_anchor,
+      :pattern_conditions, :bind_action, :reads_locals, :channel, :priority, :emits,
+      :span, :action_steps, :after_token, :not_after_token, :rejects, keyword_init: true
+    )
+    SpecSource = Struct.new(
+      :source, :path, :class_name, :declarations, :rules, :config, :rule_file, :first_dsl_offset,
+      :states, :flexr_require_spans, :dsl_edits, :uses_input_stack, :uses_delegation,
+      :uses_dynamic_delimiters, :uses_reject, :reject_states, :capability_locations, :declarative_require_span,
+      :data_bytesize, :superclass_span, :eof_action_sources, keyword_init: true
+    )
+
     class RuleFile
       Span = Data.define(:start, :finish, :origin, :origin_end)
       private_constant :Span
@@ -13,7 +26,10 @@ module Flexr
       QUOTED = /"(?:\\.|[^"\\])*"/
       ESCAPES = { "n" => "\n", "r" => "\r", "t" => "\t" }.freeze
 
-      attr_reader :source
+      HEADER = "# frozen_string_literal: true\nrequire \"flexr\"\n"
+      SUPERCLASS = /^([ \t]*)class[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*<[ \t]*((?:::)?Flexr::Lexer)\b/
+
+      attr_reader :source, :directive_locations
 
       def initialize(source, path:)
         @source = source
@@ -26,11 +42,19 @@ module Flexr
         @ruby = +""
         @patterns = {}
         @constants = []
-        @states = { nil => [] }
+        @states = { initial: { inclusive: true } }
+        @rows = []
+        @config = { backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [], options: {}, eof_rules: {} }
+        @rules = []
+        @directives = []
+        @directive_locations = {}
+        @edits = []
+        @eof = {}
+        @eof_lines = {}
+        @capabilities = {}
       end
 
-      def to_ruby
-        require "prism"
+      def read
         section do |line|
           first = @line
           while continued?(line)
@@ -41,9 +65,24 @@ module Flexr
         end
         section { |line| rule(line) }
         inject_rules(@lines.join)
-      rescue LoadError => e
-        raise unless e.path == "prism"
-        raise CompileError, "Prism is required for rule files. Install it with gem install prism"
+      end
+
+      def to_ruby
+        read.source
+      end
+
+      def simple_nesting?
+        @simple_nesting
+      end
+
+      def overrides
+        @ruby.b.enum_for(:scan, /\bdef\s+(self\.)?([a-zA-Z_]\w*[!?=]?)/).filter_map do
+          match = ::Regexp.last_match
+          name = match[2].to_sym
+          next unless match[1] ? Lexer.respond_to?(name, true) : Lexer.method_defined?(name) || Lexer.private_method_defined?(name)
+
+          [name, match.offset(2)]
+        end
       end
 
       # Copied Ruby keeps byte offsets; a generated rule points to its entire source line.
@@ -104,13 +143,15 @@ module Flexr
       def define(line, first)
         name, body = line.split(/[ \t]+/, 2)
         fail_at("missing definition after #{name}") unless body
-        if name == "%x"
+        if %w[%x %s].include?(name)
           body.split.each do |state|
-            fail_at("invalid or duplicate state #{state}") unless /\A#{STATE}\z/.match?(state) && !@states.key?(state) && state != "initial"
-            @state_lines[state] = first
-            @states[state] = []
+            fail_at("invalid or duplicate state #{state}") unless /\A#{STATE}\z/.match?(state) && !@states.key?(state.to_sym)
+            @state_lines[state.to_sym] = first
+            @states[state.to_sym] = { inclusive: name == "%s" }
           end
         else
+          return directive(name, body, first) if name.start_with?("%")
+
           fail_at("invalid or duplicate definition #{name}") unless /\A#{NAME}\z/.match?(name) && !@patterns.key?(name)
           scanner = StringScanner.new(body)
           parts = pattern_parts(scanner)
@@ -123,38 +164,144 @@ module Flexr
         end
       end
 
-      def rule(line)
-        scanner = StringScanner.new(line)
-        state = scanner[1] if scanner.scan(/<(#{STATE})>/)
-        fail_at("unknown state #{state}") unless @states.key?(state)
-        if scanner.scan("<<EOF>>")
-          @states.fetch(state) << [@line, "on_eof { #{action(scanner)}\n}"]
+      def directive(name, body, line)
+        words = body.split
+        value = words.first
+        case name
+        when "%emits"
+          fail_at("invalid token name") unless words.all? { |word| /\A#{STATE}\z/.match?(word) }
+          tokens = words.map(&:to_sym)
+          @config[:declared_tokens].concat(tokens)
+          row = "emits #{tokens.map(&:inspect).join(', ')}"
+        when "%option"
+          if body.start_with?("max_backreference_expansion:")
+            limit = Integer(body.split(":", 2).last, exception: false)
+            @config[:options][:max_backreference_expansion] = DSL::BackreferenceExpansion.validate!(limit)
+            @directives << [line, "option max_backreference_expansion: #{limit}"]
+            return
+          end
+          options = words.map { |word| Configuration.option!(word.to_sym) }
+          options.each { |option| @config[:options][option] = true }
+          row = "option #{options.map(&:inspect).join(', ')}"
+        when "%shortest"
+          states = words.map(&:to_sym)
+          fail_at("unknown shortest state") unless (states - @states.keys).empty?
+          @config[:options][:shortest_states] = Array(@config[:options][:shortest_states]) | states
           return
+        when "%keywords"
+          fail_at("expected a base token for %keywords") unless /\A#{STATE}\z/.match?(value)
+          scanner = StringScanner.new(body.delete_prefix(value))
+          entries = []
+          while scanner.skip(/\s+/) && scanner.scan(QUOTED)
+            word = unquote(scanner.matched)
+            type = scanner.scan(/\s*=>\s*:(#{STATE})/) ? scanner[1].to_sym : word.upcase.to_sym
+            entries << [word, type]
+          end
+          fail_at("expected quoted keywords") unless scanner.eos? && !entries.empty?
+          table = {}
+          entries.each do |word, type|
+            if table.key?(word) && table[word] != type
+              Keywords.error!("keyword #{word.inspect} has conflicting types for #{value.to_sym.inspect}",
+                              location: [file_offset(@offsets[line - 1]), file_offset(@offsets[line] - 1)])
+            end
+            table[word] = type
+          end
+          row = "keywords(#{table.inspect}, among: #{value.to_sym.inspect})"
+          keyword_entry = [value.to_sym, table]
+        when "%indentation"
+          options = attributes(StringScanner.new(body))
+          @config[:options][:indentation] = Runtime::Indentation.configuration(**options)
+          row = "indentation **#{options.inspect}"
+        else
+          fail_at("expected one value for #{name}") unless words.one?
+          case name
+          when "%backend" then row = "backend #{(@config[:backend] = Configuration.backend!(value.to_sym)).inspect}"
+          when "%accel" then row = "accel #{(@config[:options][:accel] = Configuration.accelerator!(value.to_sym)).inspect}"
+          when "%token_kind" then row = "token_kind #{(@config[:token_kind] = Configuration.token_kind!(value.to_sym)).inspect}"
+          when "%encoding"
+            encoding = @config[:encoding] = Configuration.encoding!(value.tr("_", "-"))
+            row = encoding == Encoding::BINARY ? "encoding Encoding::BINARY" : "encoding Encoding::UTF_8"
+          else fail_at("unknown directive #{name}")
+          end
         end
-
-        pattern = regex_ruby(regex_source(pattern_parts(scanner)))
-        if scanner.scan("/")
-          context = regex_ruby(regex_source(pattern_parts(scanner)))
-          pattern = "#{pattern}, followed_by: #{context}"
-        end
-        ruby = action(scanner)
-        row = ruby == "skip" ? "rule(#{pattern}, skip: true)" : "rule(#{pattern}) { #{ruby}\n}"
-        @states.fetch(state) << [@line, row]
+        @directives << [line, row, keyword_entry]
       end
 
-      def action(scanner)
+      def attributes(scanner)
+        result = {}
+        loop do
+          fail_at("expected an option name") unless scanner.scan(/(#{STATE}):\s*/)
+          key = scanner[1].to_sym
+          fail_at("duplicate option #{key}") if result.key?(key)
+          result[key] = attribute_value(scanner)
+          break unless scanner.skip(/\s*,\s*/)
+        end
+        fail_at("unexpected text after options") unless scanner.eos? || scanner.check(/\]/)
+        result
+      end
+
+      def unquote(string)
+        string[1...-1].gsub(/\\(.)/) { ESCAPES.fetch(::Regexp.last_match(1)) { ::Regexp.last_match(1) } }
+      end
+
+      def attribute_value(scanner)
+        return nil if scanner.scan(/nil\b/)
+        return scanner[1].to_sym if scanner.scan(/:(#{STATE})/)
+        return scanner.matched.to_i if scanner.scan(/-?\d+/)
+        return unquote(scanner.matched) if scanner.scan(QUOTED)
+        fail_at("expected a symbol, number, string or list") unless scanner.skip(/\[\s*/)
+        values = [attribute_value(scanner)]
+        values << attribute_value(scanner) while scanner.skip(/\s*,\s*/)
+        fail_at("unterminated option list") unless scanner.skip(/\s*\]/)
+        values
+      end
+
+      def rule(line)
+        scanner = StringScanner.new(line)
+        state = scanner.scan(/<(#{STATE})>/) ? scanner[1].to_sym : :initial
+        fail_at("unknown state #{state}") unless @states.key?(state)
+        if scanner.scan("<<EOF>>")
+          fail_at("duplicate EOF action for #{state}") if @eof_lines.key?(state)
+          @eof_lines[state] = @line
+        else
+          pattern = pattern_value(scanner)
+          trailing = pattern_value(scanner) if scanner.scan("/")
+        end
         fail_at("expected a Ruby action after the pattern") unless scanner.skip(/[ \t]+/) && !scanner.eos?
-        ruby = scanner.rest
-        parsed = ::Prism.parse("proc { #{ruby}\n}")
-        fail_at(parsed.errors.first.message) unless parsed.success?
-        ruby
+        options = {}
+        if pattern && scanner.skip(/\[(?=#{STATE}:)/)
+          options = attributes(scanner)
+          fail_at("expected ] and an action") unless scanner.skip(/\]\s+/) && !scanner.eos?
+          unknown = options.keys - %i[priority channel emits after_token not_after_token]
+          fail_at("unknown rule option #{unknown.first}") unless unknown.empty?
+        end
+        @rows << [state, @line, pattern, trailing, options, scanner.rest]
+      end
+
+      def pattern_value(scanner)
+        parts = pattern_parts(scanner)
+        return parts.first.last if parts.one? && parts.first.first == :literal
+
+        compile_pattern(regex_source(parts))
+      end
+
+      def compile_pattern(source)
+        flags = @config[:encoding] == Encoding::BINARY ? ::Regexp::NOENCODING : 0
+        begin
+          ::Regexp.new(source, flags)
+        rescue RegexpError => e
+          return Pattern.build(regexp: source) if e.message.include?("invalid pattern in look-behind")
+          fail_at(e.message) unless flags.zero? && e.message.include?("multibyte")
+          flags = ::Regexp::NOENCODING
+          retry
+        end
       end
 
       def pattern_parts(scanner)
         parts = []
         until scanner.eos? || scanner.check(%r{[ \t/]})
           if (quoted = scanner.scan(QUOTED))
-            literal = quoted[1...-1].gsub(/\\(.)/) { ESCAPES.fetch(::Regexp.last_match(1)) { ::Regexp.last_match(1) } }
+            literal = unquote(quoted)
             parts << [:literal, literal]
           elsif scanner.peek(1) == '"'
             fail_at("unterminated quoted literal")
@@ -195,49 +342,160 @@ module Flexr
       end
 
       def regex_source(parts)
-        pattern = parts.map { |kind, text| kind == :literal ? ::Regexp.escape(text) : text }.join
-        ::Regexp.new(pattern)
-        pattern
-      rescue RegexpError => e
-        fail_at(e.message)
+        parts.map { |kind, text| kind == :literal ? ::Regexp.escape(text) : text }.join
       end
 
       def regex_ruby(pattern)
-        "::Regexp.new(#{pattern.dump})"
+        pattern_ruby(compile_pattern(pattern))
+      end
+
+      def pattern_ruby(pattern)
+        case pattern
+        when String then pattern.dump
+        when Pattern then "pattern(regexp: #{pattern.operands.first.dump})"
+        else "::Regexp.new(#{pattern.source.dump}, #{pattern.options})"
+        end
       end
 
       def inject_rules(footer)
-        parsed = ::Prism.parse(footer)
-        unless parsed.success?
-          error = parsed.errors.first
-          fail_at(error.message, @line + error.location.start_line)
-        end
-        classes = []
-        parsed.value.breadth_first_search do |node|
-          classes << node if node.is_a?(::Prism::ClassNode) && node.superclass&.slice&.delete_prefix("::") == "Flexr::Lexer"
-          false
-        end
-        fail_at("expected one class inheriting from Flexr::Lexer in the Ruby section", @line + 1) unless classes.one?
+        # The class header marks the insertion point. The body stays verbatim.
+        header = SUPERCLASS.match(footer)
+        fail_at("expected one class inheriting from Flexr::Lexer in the Ruby section", @line + 1) unless
+          header && !SUPERCLASS.match?(footer, header.end(0))
+        prefix = footer[0...header.end(0)]
+        suffix = footer[header.end(0)..]
+        declarations = []
+        @simple_nesting = true
+        header.pre_match.lines.reverse_each do |line|
+          next if line.strip.empty? || line.lstrip.start_with?("#")
 
-        klass = classes.first
-        offset = klass.superclass.location.end_offset
-        indent = " " * (klass.location.start_column + 2)
-        append("# frozen_string_literal: true\nrequire \"flexr\"\n", 0, 0)
-        append(footer.byteslice(0...offset), @offsets.last)
-        append("\n", @offsets.last + offset, @offsets.last + offset)
-        @constants.each { |line, row| append_line(row, indent, line) }
-        @states.each do |state, rules|
-          append_line("state :#{state} do", indent, @state_lines.fetch(state)) if state
-          rules.each { |line, row| append_line(row, state ? "#{indent}  " : indent, line) }
-          append_line("end", indent, @state_lines.fetch(state)) if state
+          match = /\A(class|module)\s+([A-Z]\w*(?:::[A-Z]\w*)*)\s*(?:#.*)?\z/.match(line.strip)
+          unless match
+            @simple_nesting = false
+            break
+          end
+          declarations.unshift(match.captures)
         end
-        append(footer.byteslice(offset..), @offsets.last + offset)
-        @ruby
+        declarations.clear if header[2].start_with?("::")
+        declarations << ["class", header[2]]
+        build_source(header, prefix, suffix, declarations)
+      end
+
+      def build_source(header, prefix, suffix, declarations)
+        append(HEADER, 0, 0)
+        append(prefix, @offsets.last)
+        offset = @ruby.bytesize
+        superclass_span = [offset - header[3].bytesize, offset]
+        @states[:initial][:location] = [offset - header[0].bytesize, offset]
+        append("\n", @offsets.last + prefix.bytesize, @offsets.last + prefix.bytesize)
+        indent = "#{header[1]}  "
+        @constants.each { |line, row| append_line(row, indent, line) }
+        insertion = @ruby.bytesize + indent.bytesize
+        @directives.each do |line, row, keyword_entry|
+          span = append_line(row, indent, line)
+          @edits << [*span, ""]
+          key = row[/\A\w+/].to_sym
+          @directive_locations[key] = span
+          row.scan(/:(\w+)/) { |word| @directive_locations[word.first.to_sym] = span } if key == :option
+          if key == :keywords
+            (@capabilities[:keywords] ||= []) << span
+            base, table = keyword_entry
+            Keywords.add!(@config[:options], @config[:declared_tokens], table, among: base, location: span)
+          end
+          @capabilities[:indentation] = [span] if row.start_with?("indentation ")
+        end
+        @states.each do |state, attributes|
+          shortest = @config[:options][:shortest_states]&.include?(state)
+          next if state == :initial && !shortest
+
+          match = shortest ? ", match: :shortest" : ""
+          span = append_line("state #{state.inspect}, inclusive: #{attributes[:inclusive]}#{match} do; end", indent, @state_lines.fetch(state, 1))
+          attributes[:location] = span
+          @edits << [*span, ""]
+        end
+        @rows.each do |state, line, *row|
+          if state != :initial
+            span = append_line("state #{state.inspect}, inclusive: #{@states[state][:inclusive]} do", indent, line)
+            @edits << [*span, ""]
+          end
+          emit_rule(state, state == :initial ? indent : "#{indent}  ", line, *row)
+          @edits << [*append_line("end", indent, line), ""] unless state == :initial
+        end
+        append(suffix, @offsets.last + prefix.bytesize)
+        loader = [HEADER.index("require"), HEADER.bytesize - 1]
+        data_start = Source.data_offset(@ruby)
+        rejecting = @rules.select(&:rejects).flat_map(&:states).uniq
+        rejecting |= @states.select { |_, info| info[:inclusive] }.keys if rejecting.include?(:initial)
+        rejecting = @states.keys if @config[:options][:reject] || suffix.include?("reject!") || @eof.values.any? { |code, _| code.include?("reject!") }
+        SpecSource.new(source: @ruby, path: @path, rule_file: self, declarations: declarations,
+          class_name: declarations.map(&:last).join("::"), rules: @rules, config: @config, states: @states,
+          first_dsl_offset: @edits.empty? ? offset + 1 : insertion, dsl_edits: @edits,
+          superclass_span: superclass_span, flexr_require_spans: [loader], data_bytesize: @ruby.bytesize - data_start,
+          declarative_require_span: (loader if suffix.lines.all? { |line| ["", "end"].include?(line.strip) }),
+          eof_action_sources: @eof, capability_locations: @capabilities,
+          uses_input_stack: @ruby.match?(/\bpush_input\b/), uses_delegation: @ruby.match?(/\bdelegate\b/),
+          uses_dynamic_delimiters: @ruby.match?(/\bscan_until(?:_line)?\b/), uses_reject: !rejecting.empty?,
+          reject_states: (rejecting unless rejecting.empty?))
+      rescue CompileError => e
+        raise original_error(e)
+      end
+
+      def simple_emit(code)
+        match = /\Aemit\s+:(#{STATE}|#{QUOTED})\z/.match(code)
+        return unless match
+
+        name = match[1]
+        return name.to_sym unless name.start_with?('"')
+        return if name.match?(/\\(?![nrt"\\])/)
+        return if name.include?('#{') || name.include?('#@') || name.include?('#$')
+
+        unquote(name).to_sym
+      end
+
+      def emit_rule(state, indent, line, pattern, trailing, options, code)
+        block = "{ #{code}\n}"
+        action = "proc#{block}"
+        unless pattern
+          span = append_line("on_eof #{block}", indent, line)
+          @eof[state] = [action, span]
+          @config[:eof_rules][state] = "proc { instance_exec(&self.class.__flexr_generated_eof_actions.fetch(#{state.inspect})) }"
+          @edits << [*span, "__flexr_bind_generated_eof(#{state.inspect}, #{action})"]
+          (@capabilities[:eof_actions] ||= []) << span
+          return
+        end
+        index = @rules.length
+        arguments = [pattern_ruby(pattern)]
+        arguments << "followed_by: #{pattern_ruby(trailing)}" if trailing
+        arguments.concat(options.map { |key, value| "#{key}: #{value.inspect}" })
+        if code == "skip" || options[:channel] == :skip
+          arguments << "skip: true"
+          action = :skip
+        elsif !options[:emits] && (type = simple_emit(code))
+          action = [:emit, type]
+          arguments << "emit: #{action.last.inspect}"
+        end
+        bind = action.is_a?(String)
+        row = "rule(#{arguments.join(', ')})"
+        row << " #{block}" if bind
+        span = append_line(row, indent, line)
+        @edits << [*span, bind ? "__flexr_bind_generated_action(#{index}, #{action})" : ""]
+        channel = Configuration.rule_channel!(options.fetch(:channel, :default))
+        after, before = %i[after_token not_after_token].map do |name|
+          Runtime::TokenFilters.types!(options[name], name, location: span) if options[name]
+        end
+        Runtime::TokenFilters.exclusive!(after, before, location: span)
+        @rules << RuleDefinition.new(index: index, patterns: [pattern], trailing: trailing,
+          action: action, action_source: (block if bind), bind_action: bind, states: [state], span: span,
+          priority: Configuration.rule_priority!(options.fetch(:priority, 0)), channel: (channel unless %i[default skip].include?(channel)),
+          emits: Configuration.rule_emits!(options[:emits], location: span), after_token: after, not_after_token: before,
+          action_steps: (ActionEffects.steps(code) if bind), bol_only: false, rejects: code.include?("reject!"))
       end
 
       def append_line(row, indent, line)
+        start = @ruby.bytesize + indent.bytesize
         text = row.lines.map { |part| indent + part }.join << "\n"
         append(text, @offsets[line - 1], @offsets[line] - 1)
+        [start, @ruby.bytesize - 1]
       end
 
       def append(text, origin, origin_end = nil)
@@ -247,7 +505,11 @@ module Flexr
       end
 
       def fail_at(message, line = @line)
-        raise CompileError, "#{@path}:#{line}: #{message}"
+        first = @offsets.fetch(line - 1, @offsets.last)
+        last = @offsets.fetch(line, first + 1) - 1
+        span = [file_offset(first), file_offset([first, last].max)]
+        diagnostic = Diagnostics.error("FLEXR-E010", "#{@path}:#{line}: #{message}", location: span)
+        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
       end
     end
   end

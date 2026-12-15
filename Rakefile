@@ -19,8 +19,8 @@ task test: :spec
 
 module FlexrVerification
   ROOT = File.expand_path(__dir__)
-  EXAMPLES = Dir[File.join(ROOT, "examples/**/*.flexr.rb")].freeze
-  TOKENIZER_SPEC = File.join(ROOT, "lib/flexr/regexp/tokenizer.flexr.rb").freeze
+  EXAMPLES = Dir[File.join(ROOT, "examples/**/*.flexr")].freeze
+  TOKENIZER_SPEC = File.join(ROOT, "lib/flexr/regexp/tokenizer.flexr").freeze
   TOKENIZER_GENERATED = File.join(ROOT, "lib/flexr/regexp/tokenizer.rb").freeze
   VERIFICATION_SPECS = (EXAMPLES + [TOKENIZER_SPEC]).freeze
   FUZZ_OPTIONS = { error_mode: :panic }.freeze
@@ -34,7 +34,7 @@ module FlexrVerification
     %r{/examples/ruby_subset/} => 'class Foo "ok" end',
     %r{/examples/with_racc/} => "12 + 3",
     %r{/examples/with_lrama/} => "12 - 3",
-    %r{/lib/flexr/regexp/tokenizer\.flexr\.rb\z} => "a|[a-z]+\\p{L}?"
+    %r{/lib/flexr/regexp/tokenizer\.flexr\z} => "a|[a-z]+\\p{L}?"
   }.freeze
   TOKENIZER_REFERENCE_INPUTS = [
     "a|[a-z]+\\p{L}?",
@@ -53,7 +53,7 @@ module FlexrVerification
     %r{/examples/ruby_subset/} => "RubySubset::Lexer",
     %r{/examples/with_racc/} => "WithRacc::RaccLexer",
     %r{/examples/with_lrama/} => "WithLrama::LramaLexer",
-    %r{/lib/flexr/regexp/tokenizer\.flexr\.rb\z} => "Flexr::Regexp::SourceLexer"
+    %r{/lib/flexr/regexp/tokenizer\.flexr\z} => "Flexr::Regexp::SourceLexer"
   }.freeze
   module_function
 
@@ -63,7 +63,7 @@ module FlexrVerification
   end
 
   def golden_path(spec)
-    name = "#{File.basename(File.dirname(spec))}_#{File.basename(spec, '.flexr.rb')}.rb"
+    name = "#{File.basename(File.dirname(spec))}_#{File.basename(spec, '.flexr')}.rb"
     File.join(ROOT, "benchmark/golden", name)
   end
 
@@ -173,7 +173,7 @@ module FlexrVerification
     class_name = runtime_lexer.name
     remove_constant(class_name)
     Dir.mktmpdir("flexr-fuzz-") do |directory|
-      generated_path = File.join(directory, File.basename(spec))
+      generated_path = File.join(directory, "#{File.basename(spec)}.rb")
       File.binwrite(generated_path, generated_source(spec))
       load generated_path
       generated_lexer = constantize(class_name)
@@ -247,10 +247,7 @@ module FlexrVerification
     return existing if runtime_lexer?(existing)
     remove_constant(class_name) if existing
 
-    before = ObjectSpace.each_object(Class).to_a
-    load spec
-    loaded = (ObjectSpace.each_object(Class).to_a - before).find { |klass| runtime_lexer?(klass) }
-    return loaded if loaded
+    Object.class_eval(Flexr::Source.ruby_source(spec), spec)
 
     resolved = constantize(class_name)
     return resolved if runtime_lexer?(resolved)
@@ -316,8 +313,19 @@ module FlexrVerification
     end
   end
 
+  LOAD_LEXER = <<~RUBY
+    path = ARGV.fetch(0)
+    if path.end_with?(".rb")
+      load path
+    else
+      require "flexr"
+      Object.class_eval(Flexr::Source.ruby_source(path), path)
+    end
+    lexer = Object.const_get(ARGV.fetch(2))
+  RUBY
+
   def verify_dogfood(spec)
-    generated_path = File.join(Dir.tmpdir, "flexr-dogfood-#{Process.pid}-#{File.basename(spec)}")
+    generated_path = File.join(Dir.tmpdir, "flexr-dogfood-#{Process.pid}-#{File.basename(spec)}.rb")
     source = generated_source(spec)
     File.binwrite(generated_path, source)
     _, stderr, status = Open3.capture3(RbConfig.ruby, "-c", generated_path)
@@ -327,15 +335,13 @@ module FlexrVerification
 
     script = <<~RUBY
       require "json"
-      load ARGV.fetch(0)
-      lexer = ObjectSpace.each_object(Class).find { |klass| klass.respond_to?(:__flexr_spec) && klass != Flexr::Lexer }
-      abort "no generated lexer" unless lexer
+      #{LOAD_LEXER}
       puts JSON.generate(lexer.new(ARGV.fetch(1)).tokens)
     RUBY
     runtime_output, runtime_error, runtime_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                      spec, input_for(spec))
+                                                                      spec, input_for(spec), runtime_class_name(spec))
     generated_output, generated_error, generated_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                         generated_path, input_for(spec))
+                                                                         generated_path, input_for(spec), runtime_class_name(spec))
     raise "dogfood token mismatch for #{spec}: #{runtime_error}#{generated_error}" unless
       runtime_status.success? && generated_status.success? && runtime_output == generated_output
 
@@ -384,18 +390,16 @@ end
 namespace :modes do
   task :equivalence do
     FlexrVerification::VERIFICATION_SPECS.each do |spec|
-      generated_path = File.join(Dir.tmpdir, "flexr-mode-#{Process.pid}-#{File.basename(spec)}")
+      generated_path = File.join(Dir.tmpdir, "flexr-mode-#{Process.pid}-#{File.basename(spec)}.rb")
       File.binwrite(generated_path, FlexrVerification.generated_source(spec))
       script = <<~RUBY
-        load ARGV.fetch(0)
-        lexer = ObjectSpace.each_object(Class).find { |klass| klass.respond_to?(:__flexr_spec) && klass != Flexr::Lexer }
-        abort "no lexer found" unless lexer
+        #{FlexrVerification::LOAD_LEXER}
         p lexer.new(ARGV.fetch(1)).tokens
       RUBY
       runtime_output, runtime_error, runtime_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                       spec, FlexrVerification.input_for(spec))
+                                                                       spec, FlexrVerification.input_for(spec), FlexrVerification.runtime_class_name(spec))
       generated_output, generated_error, generated_status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script,
-                                                                            generated_path, FlexrVerification.input_for(spec))
+                                                                            generated_path, FlexrVerification.input_for(spec), FlexrVerification.runtime_class_name(spec))
       abort "mode mismatch: #{spec}\n#{runtime_error}#{generated_error}" unless runtime_status.success? && generated_status.success? && runtime_output == generated_output
     ensure
       FileUtils.rm_f(generated_path) if generated_path
@@ -476,7 +480,7 @@ task "generated:verify" do
 end
 
 task "dot:verify" do
-  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr.rb")
+  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr")
   dot_source, dot_error, dot_status = Open3.capture3(
     RbConfig.ruby, "-Ilib", "exe/flexr", "dot", spec, chdir: FlexrVerification::ROOT
   )
@@ -491,7 +495,7 @@ rescue Errno::ENOENT => e
 end
 
 task "direct:verify" do
-  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr.rb")
+  spec = File.join(FlexrVerification::ROOT, "examples/json/lexer.flexr")
   { packed: /direct: \{encoding: :base64, bits: (16|32), nxt: "/, literal: /direct: \{nxt: \[/ }.each do |format, table|
     source = Flexr::Generator.new(spec, options: { backend: :direct, table_format: format }).generate
     abort "#{format} direct payload is missing its flattened transition representation" unless

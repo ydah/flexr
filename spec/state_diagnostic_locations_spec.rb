@@ -5,7 +5,7 @@ require "stringio"
 RSpec.describe "state diagnostic locations" do
   around do |example|
     Dir.mktmpdir("flexr-state-locations") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       @output_path = File.join(directory, "lexer.rb")
       example.run
     end
@@ -14,8 +14,8 @@ RSpec.describe "state diagnostic locations" do
   end
 
   def write_spec(body)
-    @class_source = "class StateLocationFixture < Flexr::Lexer\n#{body}\nend"
-    @source = "# UTF-8: é\n#{@class_source}\n"
+    @class_source = "class StateLocationFixture < Flexr::Lexer"
+    @source = "# UTF-8: é\n#{body}\n%%\n#{@class_source}\nend\n"
     File.binwrite(@path, @source)
   end
 
@@ -31,9 +31,9 @@ RSpec.describe "state diagnostic locations" do
     [status, JSON.parse(output.string + errors.string)]
   end
 
-  it "locates empty states at their first declaration, including nested and shared declarations" do
-    statement = "state(:empty, :other) {}"
-    write_spec("  rule(/a/, skip: true)\n  state :outer do\n    rule(/b/, skip: true)\n    #{statement}\n  end\n  state(:empty) {}")
+  it "locates empty states at their shared declaration" do
+    statement = "%x empty other"
+    write_spec("%x outer\n#{statement}\n%%\na  skip\n<outer>b  skip")
 
     status, diagnostics = check
     warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W002" }
@@ -54,7 +54,7 @@ RSpec.describe "state diagnostic locations" do
   end
 
   it "renders the empty state's declaration through the CLI" do
-    write_spec("  state(:empty) {}\n  rule(/a/, skip: true)")
+    write_spec("%x empty\n%%\na  skip")
     output = StringIO.new
     errors = StringIO.new
 
@@ -62,13 +62,13 @@ RSpec.describe "state diagnostic locations" do
 
     expect(status).to eq(0)
     expect(errors.string).to be_empty
-    expect(output.string).to include("warning[FLEXR-W002]", "  --> #{@path}:3:3\n",
-                                     "3 |   state(:empty) {}\n", "  |   ^^^^^^^^^^^^^^^^\n")
+    expect(output.string).to include("warning[FLEXR-W002]", "  --> #{@path}:2:1\n",
+                                     "2 | %x empty\n", "  | ^^^^^^^^\n")
   end
 
   it "preserves state locations when generation treats warnings as errors" do
-    statement = "state(:empty) {}"
-    write_spec("  #{statement}\n  rule(/a/, skip: true)")
+    statement = "%x empty"
+    write_spec("#{statement}\n%%\na  skip")
 
     expect { Flexr::Generator.new(@path, options: { warn_as_error: true }).generate }
       .to raise_error(Flexr::CompileError) do |error|
@@ -79,8 +79,8 @@ RSpec.describe "state diagnostic locations" do
 
   %i[initial word].each do |state|
     it "locates the DFA limit error for the #{state} state in check and generation" do
-      statement = "state(:word) { rule(/ab/, skip: true) }"
-      write_spec(state == :initial ? "  rule(/ab/, skip: true)" : "  #{statement}")
+      statement = "%x word"
+      write_spec(state == :initial ? "%%\nab  skip" : "#{statement}\n%%\n<word>ab  skip")
       expected = span(state == :initial ? @class_source : statement)
 
       status, diagnostics = check("--max-dfa-states", "1")
@@ -98,13 +98,13 @@ RSpec.describe "state diagnostic locations" do
   end
 
   it "preserves rule locations when machine compilation fails within a state" do
-    statement = "rule(pattern(/^a/), skip: true)"
-    write_spec("  option :allow_empty_match\n  state(:word) { #{statement} }")
+    statement = "<word>(?>a)b  skip"
+    write_spec("%option allow_empty_match\n%x word\n%%\n#{statement}")
 
     status, diagnostics = check
 
     expect(status).to eq(1)
-    expect(diagnostics.first).to include("code" => "FLEXR-E009", "location" => span(statement))
+    expect(diagnostics.first).to include("code" => "FLEXR-E014", "location" => span(statement))
   end
 
   %i[initial word].each do |largest_state|

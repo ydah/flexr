@@ -3,6 +3,11 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+- **Breaking** — The generator and its CLI now accept only [rule files](docs/reference/cli.md#lex-style-rule-files) ending in `.flexr`, `.l` or `.lex`. Move generation settings into the declarations section. Ruby classes using the runtime DSL continue to work directly in Ruby.
+- Removed Ruby specification evaluation (`--eval`) and the Ruby-only `flexr fix` command. The generator no longer depends on Prism, the parser gem, or Ripper. Install `syntrix` 0.1.1 or later for `--target-ruby`, `--isolate-runtime`, or Ruby sections with an `__END__` marker.
+
 ## [3.2.0](https://github.com/ydah/flexr/compare/v3.1.0...v3.2.0) - 2026-12-13
 
 ### Upgrade from 3.1

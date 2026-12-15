@@ -37,7 +37,7 @@ RSpec.describe "artifact schema 3" do
 
   def with_spec(source)
     Dir.mktmpdir("flexr-schema3-") do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.write(path, source)
       yield path, directory
     end
@@ -45,11 +45,12 @@ RSpec.describe "artifact schema 3" do
 
   let(:capture_lexer) do
     <<~RUBY
-      require "flexr"
+      %%
+      "if"  [channel: :comment, priority: 10] emit :IF
+      (?<name>[a-z]+)  emit :WORD, captures[:name]
+      \\s+  skip
+      %%
       class SchemaThreeLexer < Flexr::Lexer
-        rule("if", channel: :comment, emit: :IF, priority: 10)
-        rule(/(?<name>[a-z]+)/) { emit :WORD, captures[:name] }
-        rule(/\\s+/, skip: true)
       end
     RUBY
   end
@@ -123,10 +124,11 @@ RSpec.describe "artifact schema 3" do
 
   it "checks recorded capabilities without loading a module that is still autoloaded" do
     with_spec(<<~'RUBY') do |path, directory|
-      require "flexr"
+      %%
+      [0-9]+$  emit :NUMBER
+      \s+  skip
+      %%
       class EndAnchorLexer < Flexr::Lexer
-        rule(/[0-9]+$/, emit: :NUMBER)
-        rule(/\s+/, skip: true)
       end
     RUBY
       output = File.join(directory, "lexer.rb")
@@ -145,16 +147,17 @@ RSpec.describe "artifact schema 3" do
 
   it "loads every capability the compiler can derive" do
     with_spec(<<~'RUBY') do |path, directory|
-      require "flexr"
+      %emits WORD CAPTURE CONTEXT MISC EOF
+      %keywords WORD "if"
+      %%
+      ^z$  [channel: :comment, priority: 2] emit :comment
+      (?<head>a)b/"c"  emit :CAPTURE, captures[:head]
+      (?<=a)\bb(?=c)  emit :CONTEXT
+      [a-z]+  emit :WORD
+      "!"  more; emit :MISC
+      <<EOF>>  emit :EOF
+      %%
       class EveryCapabilityLexer < Flexr::Lexer
-        emits :WORD, :CAPTURE, :CONTEXT, :MISC, :EOF
-        keywords ["if"], among: :WORD
-        rule(/^z$/, channel: :comment, priority: 2)
-        rule(/(?<head>a)b/, followed_by: "c") { emit :CAPTURE, captures[:head] }
-        rule(/(?<=a)\bb(?=c)/, emit: :CONTEXT)
-        rule(/[a-z]+/, emit: :WORD)
-        rule("!") { more; emit :MISC }
-        on_eof { emit :EOF }
       end
     RUBY
       output = File.join(directory, "lexer.rb")
@@ -164,7 +167,7 @@ RSpec.describe "artifact schema 3" do
   end
 
   it "packs DFA tables by default and keeps the literal format available" do
-    path = File.join(root, "examples/toml/lexer.flexr.rb")
+    path = File.join(root, "examples/toml/lexer.flexr")
     packed = Flexr::Generator.new(path).generate
     literal = Flexr::Generator.new(path, options: { table_format: :literal }).generate
 
@@ -177,7 +180,7 @@ RSpec.describe "artifact schema 3" do
   end
 
   it "packs the direct backend's single flattened table by default" do
-    path = File.join(root, "examples/json/lexer.flexr.rb")
+    path = File.join(root, "examples/json/lexer.flexr")
     packed = Flexr::Generator.new(path).generate
     literal = Flexr::Generator.new(path, options: { table_format: :literal }).generate
     tables = [packed, literal].map { |source| capture_payload(source).dig(:compiled, :machines, :initial, :dfa) }
@@ -208,7 +211,7 @@ RSpec.describe "artifact schema 3" do
     script = 'STDOUT.binmode; print Flexr::Generator.new(ARGV.fetch(0)).generate'
     outputs = [{ "TZ" => "UTC", "LC_ALL" => "C" }, { "TZ" => "Asia/Tokyo", "LC_ALL" => "en_US.UTF-8" }].map do |env|
       stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "-I", "lib", "-rflexr", "-e", script,
-                                              "examples/json/lexer.flexr.rb", chdir: root, binmode: true)
+                                              "examples/json/lexer.flexr", chdir: root, binmode: true)
       expect(status).to be_success, stderr
       stdout
     end

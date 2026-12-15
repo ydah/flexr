@@ -37,7 +37,7 @@ Generate with the optional action encoder to use whole-input scanning through
 `Lexer.new(input).tokens`.
 
 ```sh
-ruby -rflexr/native/generator -S flexr generate lexer.flexr.rb -o lexer.rb
+ruby -rflexr/native/generator -S flexr generate lexer.flexr -o lexer.rb
 ```
 
 ```ruby

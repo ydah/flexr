@@ -7,7 +7,7 @@ inputs:
   specs:
     description: Newline-separated repository-relative Ruby glob patterns
     required: false
-    default: "**/*.flexr.rb"
+    default: "**/*.flexr"
 outputs:
   changed:
     description: Whether a specification was added, removed, or selects different tokens

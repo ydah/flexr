@@ -26,6 +26,8 @@ jobs:
   quality:
     name: quality / ruby 4.0
     runs-on: ubuntu-latest
+    env:
+      BUNDLE_GEMFILE: gemfiles/tools.gemfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

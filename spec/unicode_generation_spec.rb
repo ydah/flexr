@@ -21,12 +21,13 @@ RSpec.describe "Unicode source generation" do
   [false, true].each do |standalone|
     it "preserves Unicode actions and surrounding constants with standalone=#{standalone}" do
       Dir.mktmpdir do |directory|
-        path = File.join(directory, "lexer.flexr.rb")
+        path = File.join(directory, "lexer.flexr")
         source = <<~RUBY
-          # frozen_string_literal: true
+          %%
+          é  emit :WORD, "あ"
+          %%
           class UnicodeGenerationFixture < Flexr::Lexer
             NOTE = "日本語"
-            rule(/é/) { emit :WORD, "あ" }
           end
         RUBY
         File.binwrite(path, source)

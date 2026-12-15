@@ -10,7 +10,7 @@ Lookaround, backreferences, and open-ended repetition are not DFA-compatible. Ca
 When in doubt, run:
 
 ```sh
-bundle exec flexr check lexer.flexr.rb
+bundle exec flexr check lexer.flexr
 ```
 
 The repository's [regexp matrix](https://github.com/ydah/flexr/blob/main/docs/reference/regexp.md) lists diagnostic codes, limits, inline-option behavior, and alternatives.

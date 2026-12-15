@@ -53,20 +53,21 @@ module FlexrDocumentation
   end
 
   def verify_tutorial
-    spec = File.join(ROOT, "examples/calculator/lexer.flexr.rb")
+    spec = File.join(ROOT, "examples/calculator/lexer.flexr")
     input = "if ifx == = 12 + 3"
     expected = [["IF", "if"], ["IDENT", "ifx"], ["EQ", "=="], ["ASSIGN", "="],
                 ["INTEGER", 12], ["PLUS", "+"], ["INTEGER", 3]]
     runtime = ruby_json(<<~RUBY, spec, input)
       require "json"
-      load ARGV.fetch(0)
+      require "flexr"
+      Object.class_eval(Flexr::Source.ruby_source(ARGV.fetch(0)), ARGV.fetch(0))
       puts JSON.generate(CalculatorExample::Lexer.new(ARGV.fetch(1)).tokens)
     RUBY
     raise "tutorial runtime output mismatch: #{runtime.inspect}" unless JSON.parse(runtime) == expected
 
     Dir.mktmpdir("flexr-docs") do |directory|
       output = File.join(directory, "calculator.rb")
-      stdout, stderr, status = command("examples/calculator/lexer.flexr.rb", "-o", output)
+      stdout, stderr, status = command("examples/calculator/lexer.flexr", "-o", output)
       raise "tutorial generation failed: #{stderr}#{stdout}" unless status.success?
 
       generated = ruby_json(<<~RUBY, output, input)

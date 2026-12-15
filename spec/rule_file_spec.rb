@@ -93,7 +93,7 @@ RSpec.describe "lex-style rule files" do
       File.write(path, source)
       errors = StringIO.new
       expect(Flexr::CLI.run(["fix", path, "--accept-changes"], out: StringIO.new, err: errors)).to eq(2)
-      expect(errors.string).to include("fix supports Ruby DSL files only")
+      expect(errors.string).to include("unknown option")
       expect(File.read(path)).to eq(source)
     end
   end

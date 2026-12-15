@@ -127,19 +127,20 @@ RSpec.describe "lexer indentation" do
 
   it "keeps structural tokens eligible under parser expectations in every scanner mode" do
     Dir.mktmpdir("flexr-layout-expectations") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       generated = File.join(dir, "lexer.generated.rb")
       standalone = File.join(dir, "lexer.standalone.rb")
       File.write(source, <<~'RUBY')
-        require "flexr"
+        %indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: ["()"]
+        %%
+        [ ]+  [channel: :space] emit :space
+        \n  [emits: :NL] emit :NL
+        [a-z]+  emit :WORD
+        \/[a-z]+\/  emit :REGEXP
+        "/"  emit :DIV
+        [()]  emit :BRACKET
+        %%
         class LayoutExpectationsFixture < Flexr::Lexer
-          indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: ["()"]
-          rule(/ +/, channel: :space)
-          rule(/\n/, emits: :NL) { emit :NL }
-          rule(/[a-z]+/, emit: :WORD)
-          rule(%r{/[a-z]+/}, emit: :REGEXP)
-          rule("/", emit: :DIV)
-          rule(/[()]/, emit: :BRACKET)
         end
       RUBY
       Flexr::Generator.new(source, output: generated, options: { backend: :direct }).generate
@@ -147,7 +148,12 @@ RSpec.describe "lexer indentation" do
       runner = <<~'RUBY'
         require "json"
         require "stringio"
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         layout = LayoutExpectationsFixture.new(StringIO.new("a\n  b /x/\nc"), chunk_size: 1, retain_input: false)
         requests = %i[WORD IN IN WORD DIV WORD DIV OUT OUT WORD]
         outputs = requests.map do |type|
@@ -180,16 +186,16 @@ RSpec.describe "lexer indentation" do
 
   it "matches layout with CRLF and newline tokens that consume indentation in runtime, generated, and standalone lexers" do
     Dir.mktmpdir("flexr-indentation") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       File.write(source, <<~'RUBY')
-        require "flexr"
+        %indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: ["()", "[]", "{}"], tab_width: 4
+        %%
+        \r?\n[ \t]*  emit :NL
+        [ \t]+  skip
+        [#][^\r\n]*  skip
+        [a-z]+  emit :WORD
+        %%
         class IndentationFixture < Flexr::Lexer
-          BRACKETS = %w[() [] {}]
-          indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: BRACKETS, tab_width: 4
-          rule(/\r?\n[ \t]*/, emit: :NL)
-          rule(/[ \t]+/, skip: true)
-          rule(/#[^\r\n]*/, skip: true)
-          rule(/[a-z]+/, emit: :WORD)
         end
       RUBY
       variants = [[source, false]]
@@ -201,7 +207,12 @@ RSpec.describe "lexer indentation" do
       script = <<~'RUBY'
         require "json"
         require "stringio"
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         input = StringIO.new("a\r\n\t# blank\r\n\tb\r\n    c\r\nz")
         puts JSON.generate(IndentationFixture.new(input, chunk_size: 1, retain_input: false).tokens)
       RUBY

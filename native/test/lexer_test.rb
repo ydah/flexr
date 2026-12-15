@@ -6,7 +6,7 @@ require "stringio"
 
 class NativeLexerTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
-  JSON_LEXER = File.join(ROOT, "examples/json/lexer.flexr.rb")
+  JSON_LEXER = File.join(ROOT, "examples/json/lexer.flexr")
   JSON_INPUT = File.binread(File.join(ROOT, "benchmark/baselines/json.json")).freeze
 
   def with_native(enabled)
@@ -40,7 +40,7 @@ class NativeLexerTest < Minitest::Test
   end
 
   def test_runtime_json_matches_ruby
-    lexer = load_json_lexer(File.read(JSON_LEXER))
+    lexer = load_json_lexer(Flexr::Source.ruby_source(JSON_LEXER))
     lexer.compile!
     expected = with_native(false) { lexer.new(JSON_INPUT).tokens }
     actual, calls = native_calls { lexer.new(JSON_INPUT).each_token.to_a }

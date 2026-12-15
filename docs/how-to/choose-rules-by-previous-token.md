@@ -7,30 +7,28 @@ only not after, certain token types.
 
 ## Write the rules
 
-Save this specification as `script.flexr.rb`:
+Save this specification as `script.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+        skip
+"//"[^\n]*      [channel: :comment] emit :COMMENT
+[A-Za-z_]\w*    emit :IDENT
+[0-9]+          emit :NUMBER
+"="             emit :ASSIGN
+"("             emit :LPAREN
+")"             emit :RPAREN
+"/"             [after_token: [:IDENT, :NUMBER, :RPAREN, :REGEX]] emit :DIV
+"/"(?:[^/\\\n]|\\.)+"/"[a-z]*  [not_after_token: [:IDENT, :NUMBER, :RPAREN, :REGEX]] emit :REGEX
+%%
 class Script < Flexr::Lexer
-  OPERANDS = %i[IDENT NUMBER RPAREN REGEX].freeze
-
-  rule(/[ \t\n]+/, skip: true)
-  rule(%r{//[^\n]*}, emit: :COMMENT, channel: :comment)
-  rule(/[A-Za-z_]\w*/, emit: :IDENT)
-  rule(/[0-9]+/, emit: :NUMBER)
-  rule("=", emit: :ASSIGN)
-  rule("(", emit: :LPAREN)
-  rule(")", emit: :RPAREN)
-  rule("/", emit: :DIV, after_token: OPERANDS)
-  rule(%r{/(?:[^/\\\n]|\\.)+/[a-z]*}, emit: :REGEX, not_after_token: OPERANDS)
 end
 ```
 
 Save this script as `show.rb`:
 
 ```ruby
-require_relative "script.flexr"
+require_relative "script"
 
 ARGV.each do |input|
   tokens = Script.new(input).tokens.map { |type, text| "#{type} #{text}" }
@@ -39,6 +37,7 @@ end
 ```
 
 ```sh
+flexr generate script.flexr -o script.rb
 ruby show.rb "a / b / c" "x = /b c/g" "(a) / 2" "n = a // half
 / 2"
 ```
@@ -53,11 +52,10 @@ ruby show.rb "a / b / c" "x = /b c/g" "(a) / 2" "n = a // half
 The previous token is the last token on the default channel. In the last
 input, the comment and the line break do not change it, so the `/` on the
 second line still follows `IDENT a` and divides. Longest match and priority
-apply only among the rules that are eligible at that point. A generated lexer
-produces the same tokens:
+apply only among the rules that are eligible at that point. To inspect the
+tokens for just the regexp example, run this command.
 
 ```sh
-flexr generate script.flexr.rb -o script.rb
 ruby -e 'require "./script"; p Script.new("x = /b c/g").tokens'
 ```
 
@@ -70,20 +68,20 @@ ruby -e 'require "./script"; p Script.new("x = /b c/g").tokens'
 `flexr check` warns when no possible previous token satisfies a filter. Add
 this rule after the `DIV` rule:
 
-```ruby
-rule("%", emit: :MOD, after_token: :COMMENT)
+```text
+"%"  [after_token: :COMMENT] emit :MOD
 ```
 
 ```sh
-flexr check script.flexr.rb
+flexr check script.flexr
 ```
 
 ```text
 warning[FLEXR-W027]: rule "%" is never eligible under after_token: [:COMMENT]
-  --> script.flexr.rb:14:3
+  --> script.flexr:10:1
    |
-14 |   rule("%", emit: :MOD, after_token: :COMMENT)
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+10 | "%"  [after_token: :COMMENT] emit :MOD
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: name a type that a default-channel rule emits, or remove the filter
   note: the previous token can be the start of input, :error, :IDENT, :NUMBER, :ASSIGN, :LPAREN, :RPAREN, :DIV, :MOD, :REGEX; :COMMENT only appear on non-default channels, which do not count
 ```
@@ -95,26 +93,26 @@ previous token. Remove the rule before you continue.
 
 `flexr diff` compares each lexical state once for each previous token that a
 filter names, the start of input, and any other token. Save the lexer as it
-was before the filters, with a plain `rule("/", emit: :DIV)` and no `REGEX`
-rule, as `nofilter.flexr.rb`:
+was before the filters, with a plain `"/"  emit :DIV` and no `REGEX`
+rule, as `nofilter.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+[ \t\n]+        skip
+"//"[^\n]*      [channel: :comment] emit :COMMENT
+[A-Za-z_]\w*    emit :IDENT
+[0-9]+          emit :NUMBER
+"="             emit :ASSIGN
+"("             emit :LPAREN
+")"             emit :RPAREN
+"/"             emit :DIV
+%%
 class Script < Flexr::Lexer
-  rule(/[ \t\n]+/, skip: true)
-  rule(%r{//[^\n]*}, emit: :COMMENT, channel: :comment)
-  rule(/[A-Za-z_]\w*/, emit: :IDENT)
-  rule(/[0-9]+/, emit: :NUMBER)
-  rule("=", emit: :ASSIGN)
-  rule("(", emit: :LPAREN)
-  rule(")", emit: :RPAREN)
-  rule("/", emit: :DIV)
 end
 ```
 
 ```sh
-flexr diff nofilter.flexr.rb script.flexr.rb
+flexr diff nofilter.flexr script.flexr
 ```
 
 ```text

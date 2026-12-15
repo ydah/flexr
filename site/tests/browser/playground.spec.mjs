@@ -14,7 +14,7 @@ test('runs actual edited Ruby, steps the trace, draws the DFA, and restores a sh
   await expect(page.locator('#spec')).toHaveValue(/class Lexer/);
   await expect(page.locator('#flexr-version')).toBeHidden();
   expect(wasm).toHaveLength(0);
-  const source = 'class Lexer < Flexr::Lexer\n emits :INT\n rule(/[0-9]+/) { emit :INT, text.to_i * 3 }\n rule(/ +/, skip: true)\nend';
+  const source = '%emits INT\n%%\n[0-9]+  emit :INT, text.to_i * 3\n[ ]+  skip\n%%\nclass Lexer < Flexr::Lexer\nend';
   await page.locator('#spec').fill(source);
   await page.locator('#input').fill('12 2');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -29,7 +29,7 @@ test('runs actual edited Ruby, steps the trace, draws the DFA, and restores a sh
   await expect(page.locator('#graph svg')).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('playground-desktop.png') });
-  await expect(page.locator('#generated')).toContainText('from lexer specification "/playground.flexr.rb".');
+  await expect(page.locator('#generated')).toContainText('from lexer specification "/playground.flexr".');
   await page.locator('#mode').selectOption('generated');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('#status')).toContainText('2 tokens, 3 steps', { timeout: 15_000 });
@@ -116,13 +116,13 @@ test('runs generated JavaScript modules without loading Ruby', async ({ page }, 
 
 test('shows source diagnostics and terminates runaway Ruby while the UI stays responsive', async ({ page }) => {
   await page.goto('/flexr/playground/');
-  await page.locator('#spec').fill('class Lexer < Flexr::Lexer\n rule(/a\\Kb/, emit: :A)\nend');
+  await page.locator('#spec').fill('%%\na\\Kb  emit :A\n%%\nclass Lexer < Flexr::Lexer\nend');
   await page.locator('#input').fill('ab');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('#diagnostics')).toContainText('FLEXR-E014', { timeout: 30_000 });
-  await expect(page.locator('#diagnostics')).toContainText('playground.flexr.rb:2:');
+  await expect(page.locator('#diagnostics')).toContainText('playground.flexr:2:');
   await expect(page.getByText(`flexr ${flexrVersion}`, { exact: true })).toBeVisible();
-  await page.locator('#spec').fill('loop {}\nclass Lexer < Flexr::Lexer\n rule(/a/, emit: :A)\nend');
+  await page.locator('#spec').fill('%%\na  loop {}\n%%\nclass Lexer < Flexr::Lexer\nend');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('#status')).toContainText('Execution exceeded 5 seconds', { timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
@@ -133,7 +133,7 @@ test('prepares an issue draft from the run with its exact version and diagnostic
   await page.goto('/flexr/playground/');
   const prepare = page.getByRole('button', { name: 'Prepare issue draft' });
   await expect(prepare).toBeDisabled();
-  const source = 'class ReportLexer < Flexr::Lexer\n rule(/a\\Kb/, emit: :A)\nend';
+  const source = '%%\na\\Kb  emit :A\n%%\nclass ReportLexer < Flexr::Lexer\nend';
   await page.locator('#spec').fill(source);
   await page.locator('#input').fill('ab');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -155,14 +155,17 @@ test('prepares an issue draft from the run with its exact version and diagnostic
 
 test('treats tokens and console text as text and disables worker network access', async ({ page }) => {
   await page.goto('/flexr/playground/');
-  await page.locator('#spec').fill(`class Lexer < Flexr::Lexer
-    rule(/a/) do
-      require "js"
-      emit :TEXT, "<img src=x onerror=alert(1)>"
-      puts "<script>alert(1)</script>"
-      raise "network enabled" unless JS.global[:fetch].typeof == "undefined"
-    end
-  end`);
+  await page.locator('#spec').fill(`%%
+a  check_worker
+%%
+class Lexer < Flexr::Lexer
+  def check_worker
+    require "js"
+    emit :TEXT, "<img src=x onerror=alert(1)>"
+    puts "<script>alert(1)</script>"
+    raise "network enabled" unless JS.global[:fetch].typeof == "undefined"
+  end
+end`);
   await page.locator('#input').fill('a');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('#status')).toContainText('1 token, 1 step', { timeout: 30_000 });
@@ -184,7 +187,7 @@ test('loads the actual TOML, GraphQL, and SQL example presets', async ({ page })
 
 test('executes literal Unicode action values in runtime and generated modes', async ({ page }) => {
   await page.goto('/flexr/playground/');
-  await page.locator('#spec').fill('class Lexer < Flexr::Lexer\n LABEL = "前"\n rule(/a/) { emit :TEXT, LABEL + "あ" }\n TRAILER = "後"\nend');
+  await page.locator('#spec').fill('%%\na  emit :TEXT, LABEL + "あ"\n%%\nclass Lexer < Flexr::Lexer\n LABEL = "前"\n TRAILER = "後"\nend');
   await page.locator('#input').fill('a');
   for (const mode of ['runtime', 'generated']) {
     await page.locator('#mode').selectOption(mode);
@@ -204,7 +207,7 @@ test('offers the absence preset from the packaged lexer examples', async ({ page
 test('loads the keyword table preset from the packaged lexer examples', async ({ page }) => {
   await page.goto('/flexr/playground/');
   await page.getByRole('combobox', { name: 'Choose a playground preset' }).selectOption('keywords');
-  await expect(page.locator('#spec')).toHaveValue(/keywords %w\[if else end\]/);
+  await expect(page.locator('#spec')).toHaveValue(/%keywords IDENT "if" "else" "end"/);
   await expect(page.locator('#input')).toHaveValue('if iffy else end');
 });
 

@@ -3,27 +3,27 @@
 Measure a representative input before changing the backend:
 
 ```sh
-ruby -Ilib benchmark/run.rb --spec examples/json/lexer.flexr.rb
+ruby -Ilib benchmark/run.rb --spec examples/json/lexer.flexr
 bundle exec rake bench:regression
 ```
 
-Use `token_kind :yield` when the consumer streams tokens and does not need an
+Use `%token_kind yield` when the consumer streams tokens and does not need an
 intermediate token array. Use generated mode to move DFA construction out of
-application startup. `backend :auto` compares dense memory, packed memory, and
+application startup. `%backend auto` compares dense memory, packed memory, and
 lookup costs rather than using a fixed table-size threshold; `:table` and
 `:direct` preserve the same longest-match semantics.
 
-Use `emit:` for tokens whose value is the unchanged matched text. For example,
-`rule(/:/, emit: :COLON)` avoids invoking an action block for every separator.
-Keep blocks for value conversions and state transitions. The JSON example
+Use `emit :KIND` for tokens whose value is the unchanged matched text. For example,
+`":"  emit :COLON` avoids invoking an action block for every separator.
+Use Ruby expressions for value conversions and state transitions. The JSON example
 uses this form for punctuation.
 
-Acceleration is an optimization over the DFA, not a second matcher. `accel
-:auto` selects an available safe path, while `:strscan`, `:regexp`, and `:none`
+Acceleration is an optimization over the DFA, not a second matcher. `%accel
+auto` selects an available safe path, while `:strscan`, `:regexp`, and `:none`
 make the choice explicit. Trailing context disables region acceleration for the
 affected rule and emits `FLEXR-W012` unless acceleration is disabled.
 
-Explicit `accel :strscan` can also scan a complete token in one native call
+Explicit `%accel strscan` can also scan a complete token in one native call
 when a conservative DFA check proves it safe. This path needs frozen String
 input with retained bytes and no active scanning or token-size guard. Streaming
 and mutable input, anchors, trailing context, and unproven patterns keep the DFA
@@ -37,12 +37,12 @@ and compatibility trade-offs.
 ## Read token kinds and byte ranges
 
 A highlighter or an indexer often needs only each token's kind and position.
-`Lexer.tape` stores those as integer rows. With simple `emit:` and `skip:` rules,
+`Lexer.tape` stores those as integer rows. With simple `emit :KIND` and `skip` rules,
 it retains the input and builds text, values, and locations on demand. Save
 this script as `tape.rb` in a Flexr checkout:
 
 ```ruby
-load "examples/graphql/lexer.flexr.rb"
+require_relative "graphql_lexer"
 
 input = "query { user(id: 12) { name } }"
 tape = GraphqlExample::Lexer.tape(input)
@@ -66,6 +66,7 @@ puts "tokens allocations: #{GC.stat(:total_allocated_objects) - before}"
 ```
 
 ```sh
+ruby -Ilib exe/flexr generate examples/graphql/lexer.flexr -o graphql_lexer.rb
 ruby -Ilib tape.rb
 ```
 
@@ -77,13 +78,13 @@ ruby -Ilib tape.rb
 [:LPAREN, 12, 13]
 "id"
 true
-tape allocations: 107
-tokens allocations: 540019
+tape allocations: 97
+tokens allocations: 240087
 ```
 
 The allocation counts come from Ruby 4.0.10 and vary with the Ruby version.
-Both scans cover the same 120,000 tokens. Lexers that use only `emit:` and
-`skip:` rules get this saving; keyword tables, channels, and action blocks
+Both scans cover the same 120,000 tokens. Lexers that use only `emit :KIND` and
+`skip` rules get this saving; keyword tables, channels, and action blocks
 can still build tokens during the scan. See
 [Token tapes](../reference/tokens-and-locations.md#token-tapes) for the row
 accessors.
@@ -93,15 +94,15 @@ accessors.
 `flexr generate --profile` measures how a corpus drives the DFA. For starting
 bytes of long tokens, it can replace the DFA loop with a Ruby regexp scan
 after proving that the scan ends at the same byte and selects the same rule.
-Save this markup lexer as `markup.flexr.rb`:
+Save this markup lexer as `markup.flexr`:
 
-```ruby
-require "flexr"
-
+```text
+%%
+"<"\/?[a-z]+">"  emit :TAG
+&[a-z]+;         emit :ENTITY
+[^<&]+           emit :TEXT
+%%
 class Markup < Flexr::Lexer
-  rule(%r{</?[a-z]+>}, emit: :TAG)
-  rule(/&[a-z]+;/, emit: :ENTITY)
-  rule(/[^<&]+/, emit: :TEXT)
 end
 ```
 
@@ -111,8 +112,8 @@ with and without the profile:
 ```sh
 mkdir -p corpus
 ruby -e '3.times { |i| File.write("corpus/page#{i}.html", "<p>" + "Ünïcödé text runs " * 40 + "</p>\n<p>" + "naïve café résumé " * 40 + "</p>\n") }'
-flexr generate markup.flexr.rb --profile 'corpus/*.html' -o markup_profiled.rb
-flexr generate markup.flexr.rb -o markup_plain.rb
+flexr generate markup.flexr --profile 'corpus/*.html' -o markup_profiled.rb
+flexr generate markup.flexr -o markup_plain.rb
 grep '^# profile-strategies' markup_profiled.rb
 ```
 
@@ -171,7 +172,7 @@ Generate the JSON example with the native action encoder. It lets
 `Lexer.new(input).tokens` scan a whole input in C when the actions are simple:
 
 ```sh
-ruby -rflexr/native/generator -S flexr generate examples/json/lexer.flexr.rb -o json_lexer.rb
+ruby -rflexr/native/generator -S flexr generate examples/json/lexer.flexr -o json_lexer.rb
 ```
 
 Save this script as `compare.rb`:

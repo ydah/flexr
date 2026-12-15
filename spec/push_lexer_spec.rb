@@ -256,14 +256,16 @@ RSpec.describe "push lexing" do
 
   let(:lexer_source) do
     <<~'RUBY'
+      %token_kind struct
+      %%
+      [a-z]+  emit :WORD
+      "::"  emit :SCOPE
+      ":"  emit :COLON
+      [ \r\n]+  skip
+      "é"  emit :LETTER
+      <<EOF>>  emit(:END, :eof)
+      %%
       class PushParityLexer < Flexr::Lexer
-        token_kind :struct
-        rule(/[a-z]+/, emit: :WORD)
-        rule("::", emit: :SCOPE)
-        rule(":", emit: :COLON)
-        rule(/[ \r\n]+/, skip: true)
-        rule("é", emit: :LETTER)
-        on_eof { emit(:END, :eof) }
       end
     RUBY
   end
@@ -271,7 +273,12 @@ RSpec.describe "push lexing" do
   let(:parity_runner) do
     <<~'RUBY'
       require "json"
-      load ARGV.fetch(0)
+      if ARGV.first.end_with?(".flexr")
+        require "flexr/source"
+        Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+      else
+        load ARGV.first
+      end
       input = "foo::\r\né:bar"
       positions = ->(tokens) { tokens.map { |token| [token.type, token.value, token.location.byte_begin, token.location.byte_end] } }
       stream = PushParityLexer.push
@@ -283,7 +290,7 @@ RSpec.describe "push lexing" do
   [[:runtime, false], [:table, false], [:direct, true]].each do |backend, standalone|
     it "matches whole-input tokens in #{backend} mode with standalone=#{standalone}" do
       Dir.mktmpdir("flexr-push-") do |directory|
-        source = File.join(directory, "push.flexr.rb")
+        source = File.join(directory, "push.flexr")
         File.binwrite(source, lexer_source)
         artifact = source
         if backend != :runtime

@@ -3,11 +3,11 @@ title: Security model
 description: Understand the code-execution boundary around flexr specifications and generated lexers.
 ---
 
-flexr specifications are Ruby programs. Rule actions, `--eval`, and generated actions can execute arbitrary Ruby with the permissions of the process that runs them.
+A flexr rule file contains Ruby actions and a Ruby section after the second `%%`. The generated lexer executes this code with the permissions of its process.
 
 ## Safe operating assumptions
 
-- Do not run an untrusted `.flexr.rb` file.
+- Run only trusted `.flexr`, `.l`, and `.lex` files.
 - Treat generated Ruby as executable source and review it before deployment.
 - Use `flexr check` for diagnostics, not as a sandbox.
 - Keep build-time inputs and generator versions pinned in CI.

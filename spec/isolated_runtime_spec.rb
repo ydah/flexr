@@ -7,7 +7,7 @@ require "stringio"
 RSpec.describe "isolated standalone runtime" do
   around do |example|
     Dir.mktmpdir do |dir|
-      @spec = File.join(dir, "words.flexr.rb")
+      @spec = File.join(dir, "words.flexr")
       @output = File.join(dir, "words.rb")
       example.run
     end
@@ -15,14 +15,17 @@ RSpec.describe "isolated standalone runtime" do
 
   let(:source) do
     <<~SPEC
-      require "flexr"
+      %token_kind struct
+      %%
+      " "  [channel: :space] emit :space
+      "字"  emit :LETTER
+      Flexr  emit :LITERAL, "::Flexr"
+      %%
       module Example
         class Host
           class Words < ::Flexr::Lexer
-            token_kind :struct
-            rule(" ", channel: :space)
-            rule("字", emit: :LETTER)
-            rule(/Flexr/) { emit :LITERAL, "::Flexr" }
+            LABEL = :Flexr
+            TYPE = ::Flexr::Lexer
           end
         end
       end
@@ -54,6 +57,8 @@ RSpec.describe "isolated standalone runtime" do
         require "flexr" if mode == "after"
 
         lexer = Example::Host::Words
+        abort "changed symbol" unless lexer::LABEL == :Flexr
+        abort "unbound reference" unless lexer::TYPE == lexer.superclass
         if defined?(Example::Host::WordsRuntime::Runtime::Boundary)
           abort "isolated runtime modules disable optimized scanning" unless Example::Host::WordsRuntime::Runtime::Boundary.standard_lexer?(lexer)
         end
@@ -116,7 +121,7 @@ RSpec.describe "isolated standalone runtime" do
     File.write(@output, "previous output")
     [
       [source, [], /standalone/],
-      [source, %w[--standalone --eval], /static generation/],
+      [source, %w[--standalone --eval], /remove --eval/],
       [source, %w[--target js], /--isolate-runtime/],
       ["#{source}\nBASE = ::Flexr::Lexer", %w[--standalone], /outside the lexer/],
       [source.sub("class Host", "class Host < Object"), %w[--standalone], /nested module or class/],

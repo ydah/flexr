@@ -26,9 +26,15 @@ if (useStable) {
 } else {
   await collect('lib');
 }
-files['/app/playground.rb'] = await readFile(path.join(site, 'ruby/playground.rb'), 'utf8');
-await mkdir(output, { recursive: true });
 const readSource = async filename => useStable ? readStableFile(filename) : readFile(path.join(root, filename), 'utf8');
+// Each release's bridge, editable presets, and examples use the same specification format.
+const extension = useStable
+  ? stableFiles('examples/toml').find(file => file.startsWith('examples/toml/lexer.')).slice('examples/toml/lexer'.length)
+  : '.flexr';
+files['/app/playground.rb'] = await readSource('site/ruby/playground.rb');
+await mkdir(path.join(site, '.astro'), { recursive: true });
+await writeFile(path.join(site, '.astro/playground-presets.mjs'), await readSource('site/src/playground/presets.mjs'));
+await mkdir(output, { recursive: true });
 const inputs = {
   toml: 'title = "flexr"',
   graphql: 'query { user(id: 12) { name } }',
@@ -36,7 +42,7 @@ const inputs = {
 };
 const presets = {};
 for (const [name, input] of Object.entries(inputs)) {
-  const filename = `examples/${name}/lexer.flexr.rb`;
+  const filename = `examples/${name}/lexer${extension}`;
   presets[name] = { source: await readSource(filename), input };
 }
 const updatedPresets = {
@@ -50,11 +56,11 @@ const updatedPresets = {
 };
 const releasedPresets = useStable ? stableFiles('site/ruby/presets') : null;
 for (const [name, input] of Object.entries(updatedPresets)) {
-  const filename = `site/ruby/presets/${name}.flexr.rb`;
+  const filename = `site/ruby/presets/${name}${extension}`;
   if (releasedPresets && !releasedPresets.includes(filename)) continue;
   presets[name] = { source: await readSource(filename), input };
 }
-const htmlPreset = 'site/ruby/presets/html_js.flexr.rb';
+const htmlPreset = `site/ruby/presets/html_js${extension}`;
 const javascriptLexer = 'site/ruby/presets/html_javascript.rb';
 if (!releasedPresets || [htmlPreset, javascriptLexer].every(filename => releasedPresets.includes(filename))) {
   files['/app/lib/playground/html_javascript.rb'] = await readSource(javascriptLexer);
@@ -91,7 +97,7 @@ if (hasTarget) {
     }
     await mkdir(path.join(output, 'javascript'), { recursive: true });
     for (const [name, [example, input]] of Object.entries(javascriptExamples)) {
-      const spec = `examples/${example}/lexer.flexr.rb`;
+      const spec = `examples/${example}/lexer${extension}`;
       const source = await readSource(spec);
       if (releaseRoot) {
         const destination = path.join(releaseRoot, spec);

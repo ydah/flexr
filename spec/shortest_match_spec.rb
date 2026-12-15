@@ -140,17 +140,18 @@ RSpec.describe "shortest-match states" do
 
   it "keeps captures, trailers, parser requests and default states across scanners" do
     Dir.mktmpdir("flexr-shortest-") do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %x raw
+        %shortest raw
+        %%
+        a+  emit :ALL
+        <raw>(?<head>a)(?<tail>a*)/"b"  [emits: :BODY] emit :BODY, captures
+        <raw>a+  emit :ONE
+        <raw>"b"  emit :REST
+        %%
         class ShortestMatchArtifactLexer < Flexr::Lexer
-          rule(/a+/, emit: :ALL)
 
-          state :raw, match: :shortest do
-            rule(/(?<head>a)(?<tail>a*)/, followed_by: "b", emits: :BODY) { emit :BODY, captures }
-            rule(/a+/, emit: :ONE)
-            rule("b", emit: :REST)
-          end
         end
       RUBY
 
@@ -164,7 +165,12 @@ RSpec.describe "shortest-match states" do
       runner = <<~RUBY
         require "json"
         require "stringio"
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         default = ShortestMatchArtifactLexer.new("aaa").next_token
         raw = ShortestMatchArtifactLexer.new(StringIO.new("aab"), chunk_size: 1, retain_input: false)
         raw.begin_state(:raw)

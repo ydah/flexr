@@ -28,7 +28,7 @@ jobs:
           ruby-version: '4.0'
       - uses: ydah/flexr/actions/lexer-diff@REVIEWED_COMMIT_SHA
         with:
-          specs: lib/**/*.flexr.rb
+          specs: lib/**/*.flexr
           base: ${{ github.event.pull_request.base.sha }}
 ```
 

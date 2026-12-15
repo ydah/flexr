@@ -17,7 +17,7 @@ RSpec.describe "feature cost benchmark" do
     expect(status).to be_success, stderr
     features = JSON.parse(stdout).fetch("features")
     expect(features.keys).to contain_exactly(
-      "captures", "channels", "expect", "keywords", "priority", "pattern_algebra", "delegation", "indentation", "push_input",
+      "captures", "channels", "expect", "keywords", "priority", "named_patterns", "delegation", "indentation", "push_input",
       "after_token", "next_token", "states", "struct"
     )
     features.each_value do |result|

@@ -5,15 +5,17 @@ require "stringio"
 RSpec.describe "runtime diagnostic locations" do
   around do |example|
     Dir.mktmpdir("flexr-runtime-locations") do |directory|
-      @path = File.join(directory, "lexer.flexr.rb")
+      @path = File.join(directory, "lexer.flexr")
       @generated_path = File.join(directory, "lexer.rb")
       @input_path = File.join(directory, "input.txt")
       @input = "é\r\néaaaa"
       File.binwrite(@input_path, @input)
       File.binwrite(@path, <<~'RUBY')
+        %%
+        é|\r|\n  skip
+        a+  skip
+        %%
         class RuntimeDiagnosticFixture < Flexr::Lexer
-          rule(/é|\r|\n/, skip: true)
-          rule(/a+/, skip: true)
         end
       RUBY
       example.run
@@ -71,7 +73,7 @@ RSpec.describe "runtime diagnostic locations" do
         Flexr::Generator.new(@path, output: @generated_path).generate
         load @generated_path
       else
-        load @path
+        Object.class_eval(Flexr::Source.ruby_source(@path), @path)
       end
       lexer = RuntimeDiagnosticFixture.new(StringIO.new(@input), filename: @input_path,
                                             chunk_size: 1, max_token_size: 2, retain_input: false)
@@ -94,16 +96,11 @@ RSpec.describe "runtime diagnostic locations" do
     end
   end
 
-  def check_with_runtime_error(filename, *args)
-    File.open(@path, "a") do |file|
-      file.puts "RuntimeDiagnosticFixture.new(#{@input.dump}, filename: #{filename.inspect}, max_token_size: 2).tokens"
-    end
-    output = StringIO.new
-    errors = StringIO.new
-    status = Flexr::CLI.run(["check", @path, "--eval", "--color", "never", *args], out: output, err: errors)
-    expect(status).to eq(1)
-    expect(output.string).to be_empty
-    errors.string
+  def check_with_runtime_error(filename, format: :human)
+    Object.class_eval(Flexr::Source.ruby_source(@path), @path)
+    RuntimeDiagnosticFixture.new(@input, filename: filename, max_token_size: 2).tokens
+  rescue Flexr::Runtime::TokenTooLargeError => e
+    Flexr::CLI.render_error(e, options: Flexr::Options.new(color: :never, format: format), path: @path)
   end
 
   it "renders CLI runtime failures against the input file without normalizing CRLF" do
@@ -114,7 +111,7 @@ RSpec.describe "runtime diagnostic locations" do
   end
 
   it "keeps absolute input offsets in CLI JSON" do
-    rendered = check_with_runtime_error(@input_path, "--format", "json")
+    rendered = check_with_runtime_error(@input_path, format: :json)
 
     expect(JSON.parse(rendered).first).to include("code" => "FLEXR-E012", "location" => [6, 6],
                                                 "note" => "rule /a+/ at byte 6")

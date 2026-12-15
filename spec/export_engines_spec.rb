@@ -10,17 +10,17 @@ RSpec.describe "exported grammars in editor engines" do
   support = File.expand_path("support/export_engines", __dir__)
 
   corpus = <<~'SPEC'
-    token_kind :struct
-    rule(/[0-9]+/, emit: :NUMBER)
-    rule(/[0-9]+\.[0-9]+/, emit: :FLOAT, priority: 1)
-    rule(/0x[0-9a-f]+/i, emit: :HEX, priority: 1)
-    rule(/[a-zA-Z_é🙂]+/, emit: :IDENT)
-    rule(/"(?:\\.|[^"\\])*"/, emit: :STRING)
-    rule(pattern("/*") + upto("*/"), emit: :COMMENT)
-    rule(/#.*/, emit: :LINE_COMMENT)
-    rule(/[-+=*]/, emit: :OPERATOR)
-    rule(/[ \t]+/, skip: true)
-    rule(/\n/, skip: true)
+    %%
+    [0-9]+  emit :NUMBER
+    [0-9]+\.[0-9]+  [priority: 1] emit :FLOAT
+    (?i:0x[0-9a-f]+)  [priority: 1] emit :HEX
+    [a-zA-Z_é🙂]+  emit :IDENT
+    \"(?:\\.|[^"\\])*\"  emit :STRING
+    "/*"(?~"*/")"*/"  emit :COMMENT
+    [#].*  emit :LINE_COMMENT
+    [-+=*]  emit :OPERATOR
+    [ \t]+  skip
+    \n  skip
   SPEC
   documents = [
     "x = 0XAbC + 1.5 * 42 # note\u2028still a comment\n0x 12\n",
@@ -55,10 +55,10 @@ RSpec.describe "exported grammars in editor engines" do
     end
   end
 
-  def source_for(body) = "module Paint\n  class Lexer < Flexr::Lexer\n#{body}\n  end\nend\n"
+  def source_for(body) = "%token_kind struct\n#{body}\n%%\nmodule Paint\n  class Lexer < Flexr::Lexer\n  end\nend\n"
 
   def export(target, body, mapping)
-    path = File.join(@directory, "paint.flexr.rb")
+    path = File.join(@directory, "paint.flexr")
     File.binwrite(path, source_for(body))
     map = File.join(@directory, "tokens.json")
     File.binwrite(map, JSON.generate(tokens: mapping))
@@ -71,7 +71,7 @@ RSpec.describe "exported grammars in editor engines" do
 
   def expected_scopes(body, document, mapping)
     scope = Module.new
-    scope.module_eval(source_for(body))
+    scope.module_eval(Flexr::Source.ruby_source("paint.flexr", source_for(body)))
     lexer = scope.const_get(:Paint, false).const_get(:Lexer, false)
     scopes = Array.new(document.bytesize)
     lexer.new(document).tokens.each do |token|
@@ -145,7 +145,7 @@ RSpec.describe "exported grammars in editor engines" do
       end
 
       it "resumes a character run on the next line" do
-        body = "token_kind :struct\nrule(/[ \\t\\n]+/, emit: :SPACE)\nrule(/[a-z]+/, emit: :IDENT)"
+        body = "%%\n[ \\t\\n]+  emit :SPACE\n[a-z]+  emit :IDENT"
         mapping = scopes.fetch(target)
         grammar = export(target, body, mapping)
         document = "ab \n\n\t cd\n  \nef \n"
@@ -158,7 +158,7 @@ RSpec.describe "exported grammars in editor engines" do
       if target == "textmate"
         it "reproduces visible highlighting caused by a synthetic final line feed" do
           mapping = scopes.fetch(target)
-          body = 'rule("x", emit: :IDENT)'
+          body = "%%\nx  emit :IDENT"
           grammar = export(target, body, mapping)
           expect(runs(engine_scopes(engine, script, grammar, "x"), "x")).to eq([["x", mapping.fetch(:IDENT)]])
 
@@ -169,9 +169,9 @@ RSpec.describe "exported grammars in editor engines" do
         it "matches a terminal line feed only when the document has one" do
           mapping = scopes.fetch(target)
           body = <<~'SPEC'
-            token_kind :struct
-            rule(/x\n/, emit: :KEYWORD, priority: 1)
-            rule("x", emit: :IDENT)
+            %%
+            x\n  [priority: 1] emit :KEYWORD
+            "x"  emit :IDENT
           SPEC
           grammar = export(target, body, mapping)
           expect(runs(engine_scopes(engine, script, grammar, "x\r\nx"), "x\nx")).to eq([
@@ -181,15 +181,14 @@ RSpec.describe "exported grammars in editor engines" do
 
         it "keeps named pushes and pops through 128 levels across lines" do
           body = <<~'SPEC'
-            token_kind :struct
-            rule("(") { push :nested; emit :DELIMITER }
-            rule("x", emit: :IDENT)
-            state(:nested, inclusive: false) do
-              rule("(") { push :nested; emit :DELIMITER }
-              rule(")") { pop; emit :DELIMITER }
-              rule("x", emit: :CONTENTS)
-              rule(/\n/, skip: true)
-            end
+            %x nested
+            %%
+            "("  push :nested; emit :DELIMITER
+            "x"  emit :IDENT
+            <nested>"("  push :nested; emit :DELIMITER
+            <nested>")"  pop; emit :DELIMITER
+            <nested>"x"  emit :CONTENTS
+            <nested>\n  skip
           SPEC
           mapping = scopes.fetch(target)
           grammar = export(target, body, mapping)
@@ -202,21 +201,18 @@ RSpec.describe "exported grammars in editor engines" do
         end
 
         it "follows pushed, switched, and popped states across lines" do
-          body = <<~SPEC
-            token_kind :struct
-            rule(/[a-z]+/, emit: :IDENT)
-            rule(/[ \\n]/, skip: true)
-            rule('"') { push :quoted; emit :DELIMITER }
-            state(:quoted, inclusive: false) do
-              rule(/[a-z ]+/, emit: :CONTENTS)
-              rule(/\\n/, emit: :CONTENTS)
-              rule("!") { begin_state :loud; emit :OPERATOR }
-              rule('"') { pop; emit :DELIMITER }
-            end
-            state(:loud, inclusive: false) do
-              rule(/[a-z]+/, emit: :IDENT)
-              rule('"') { pop; emit :DELIMITER }
-            end
+          body = <<~'SPEC'
+            %x quoted loud
+            %%
+            [a-z]+  emit :IDENT
+            [ \n]  skip
+            \"  push :quoted; emit :DELIMITER
+            <quoted>[a-z ]+  emit :CONTENTS
+            <quoted>\n  emit :CONTENTS
+            <quoted>!  begin_state :loud; emit :OPERATOR
+            <quoted>\"  pop; emit :DELIMITER
+            <loud>[a-z]+  emit :IDENT
+            <loud>\"  pop; emit :DELIMITER
           SPEC
           mapping = scopes.fetch(target)
           grammar = export(target, body, mapping)

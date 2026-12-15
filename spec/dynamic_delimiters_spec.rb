@@ -178,13 +178,14 @@ RSpec.describe "dynamic delimiters" do
 
   it "has the same tagged body and UTF-8 byte positions in runtime, generated, and standalone lexers" do
     Dir.mktmpdir("flexr-dynamic-delimiter") do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       File.write(source, <<~'RUBY')
-        require "flexr"
+        %token_kind struct
+        %%
+        <<[A-Z]+\r?\n  emit :HEREDOC, scan_until_line(text.delete_prefix("<<").strip)
+        [a-z]+  emit :WORD
+        %%
         class DelimiterFixture < Flexr::Lexer
-          token_kind :struct
-          rule(/<<[A-Z]+\r?\n/) { emit :HEREDOC, scan_until_line(text.delete_prefix("<<").strip) }
-          rule(/[a-z]+/, emit: :WORD)
         end
       RUBY
       variants = [[source, false]]
@@ -197,7 +198,12 @@ RSpec.describe "dynamic delimiters" do
       File.write(runner, <<~RUBY)
         require "json"
         require "stringio"
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         source = StringIO.new($stdin.binmode.read)
         tokens = DelimiterFixture.new(source, filename: "heredoc.lex", retain_input: false, chunk_size: 1).tokens
         puts JSON.generate(tokens.map do |token|
@@ -223,19 +229,25 @@ RSpec.describe "dynamic delimiters" do
 
   it "can embed the standalone helper for indirect action calls" do
     Dir.mktmpdir("flexr-dynamic-delimiter-option") do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       standalone = File.join(directory, "lexer.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %option dynamic_delimiters
+        %%
+        "!"  emit :BODY, send(:scan_until, "!")
+        %%
         class DelimiterOptionFixture < Flexr::Lexer
-          option :dynamic_delimiters
-          rule("!") { emit :BODY, send(:scan_until, "!") }
         end
       RUBY
       Flexr::Generator.new(source, output: standalone, options: { standalone: true }).generate
       runner = File.join(directory, "run_fixture.rb")
       File.write(runner, <<~RUBY)
-        load ARGV.fetch(0)
+        if ARGV.first.end_with?(".flexr")
+          require "flexr/source"
+          Object.class_eval(Flexr::Source.ruby_source(ARGV.first), ARGV.first)
+        else
+          load ARGV.first
+        end
         abort "wrong token" unless DelimiterOptionFixture.new("!a!").tokens == [[:BODY, "a"]]
       RUBY
       _stdout, stderr, status = Open3.capture3(RbConfig.ruby, runner, standalone)

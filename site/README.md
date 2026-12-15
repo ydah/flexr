@@ -52,10 +52,11 @@ a new Ruby VM, loads the specification, compiles with flexr, executes its action
 and returns tokens, real diagnostics, DOT, trace steps, and generated Ruby.
 When the worker loads flexr, the version label shows the value that the gemspec
 uses for the bundled source.
-Prism 1.7.0 is available in the pinned Ruby 4.0.0 WASM build, so both runtime and
-generated execution are tested. The static DSL restrictions of `flexr check` and
-the generator apply. Specifications must be self-contained or use the bundled
-Ruby libraries; additional gems and local companion files are unavailable.
+The playground treats source as a `.flexr` rule file. Tests cover both runtime
+and generated execution. The same rule syntax applies to `flexr check` and
+the generator. Specifications must be self-contained
+or use the bundled Ruby libraries. Additional gems and local companion files
+are unavailable.
 The [ruby.wasm WASI limitations](https://ruby.github.io/ruby.wasm/README_md.html),
 including unsupported thread creation, also apply.
 
@@ -82,7 +83,7 @@ by the tag in each opener, and JavaScript tokens with locations in the enclosing
 HTML. The HTML preset loads a small JavaScript lexer bundled in the WASM library
 files. To use the generated HTML lexer locally, place the child lexer at
 `playground/html_javascript.rb` on Ruby's load path. A public build offers this
-preset when both Ruby files are in the pinned release.
+preset when both the HTML rule file and the JavaScript lexer are in the pinned release.
 [JavaScript lexer source](ruby/presets/html_javascript.rb)
 
 The main page stops execution after five seconds; runtime download/startup has a

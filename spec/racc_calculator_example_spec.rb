@@ -20,7 +20,7 @@ RSpec.describe "Racc calculator example" do
 
   it "evaluates binary and negative operands through the flexr and racc commands" do
     Dir.mktmpdir("flexr-racc-example-") do |build|
-      run!(RbConfig.ruby, "-Ilib", "exe/flexr", "generate", "examples/with_racc/lexer.flexr.rb",
+      run!(RbConfig.ruby, "-Ilib", "exe/flexr", "generate", "examples/with_racc/lexer.flexr",
            "--racc-grammar", "examples/with_racc/parser.y",
            "-o", File.join(build, "lexer.rb"), "--rbs", File.join(build, "lexer.rbs"))
       run!(RbConfig.ruby, Gem.bin_path("racc", "racc"), "-o", File.join(build, "parser.rb"), "examples/with_racc/parser.y")

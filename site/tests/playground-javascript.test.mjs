@@ -37,7 +37,7 @@ test('packages a generated JavaScript module for each portable repository exampl
     assert.equal(entry.bytes, Buffer.byteLength(module));
     assert.equal(entry.header, module.slice(0, module.indexOf('\n\n')));
     const example = name === 'json-example' ? 'json' : name;
-    assert.equal(entry.source, await readFile(new URL(`../../examples/${example}/lexer.flexr.rb`, import.meta.url), 'utf8'));
+    assert.equal(entry.source, await readFile(new URL(`../../examples/${example}/lexer.flexr`, import.meta.url), 'utf8'));
     assert.equal(findExample(manifest, entry.source), name);
   }
 });

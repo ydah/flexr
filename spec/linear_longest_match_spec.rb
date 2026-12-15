@@ -163,11 +163,13 @@ RSpec.describe "longest-match backup" do
 
   it "preserves generated acceleration and cancellation steps with error recovery enabled" do
     Dir.mktmpdir("flexr-guarded-backup") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       File.write(source, <<~RUBY)
+        %accel strscan
+        %%
+        x*b  emit :LONG
+        %%
         class GuardedBackupFixture < Flexr::Lexer
-          accel :strscan
-          rule(/x*b/, emit: :LONG)
         end
       RUBY
       output = File.join(dir, "lexer.rb")
@@ -187,10 +189,12 @@ RSpec.describe "longest-match backup" do
 
   it "starts memoizing generated failures when an error handler is installed after scanning began" do
     Dir.mktmpdir("flexr-recovery-backup") do |dir|
-      source = File.join(dir, "lexer.flexr.rb")
+      source = File.join(dir, "lexer.flexr")
       File.write(source, <<~RUBY)
+        %%
+        x*b  emit :LONG
+        %%
         class RecoveryBackupFixture < Flexr::Lexer
-          rule(/x*b/, emit: :LONG)
         end
       RUBY
       namespace = Module.new
@@ -208,23 +212,18 @@ RSpec.describe "longest-match backup" do
   [[:table, false], [:direct, false], [:table, true], [:direct, true]].each do |backend, standalone|
     it "uses the same linear scan with #{backend} generation and standalone=#{standalone}" do
       Dir.mktmpdir("flexr-linear-scan") do |dir|
-        spec = File.join(dir, "lexer.flexr.rb")
+        spec = File.join(dir, "lexer.flexr")
         File.binwrite(spec, <<~RUBY)
-          require "flexr"
-
+          %backend #{backend}
+          %x only_long anchored
+          %%
+          a  emit :A
+          a*b  emit :AB
+          <only_long>a*b  emit :AB
+          <anchored>^a  emit :A
+          <anchored>x*b  emit :LONG
+          %%
           class BackupFixture < Flexr::Lexer
-            backend #{backend.inspect}
-            rule(/a/, emit: :A)
-            rule(/a*b/, emit: :AB)
-
-            state :only_long do
-              rule(/a*b/, emit: :AB)
-            end
-
-            state :anchored do
-              rule(/^a/, emit: :A)
-              rule(/x*b/, emit: :LONG)
-            end
           end
         RUBY
         output = File.join(dir, "lexer.rb")

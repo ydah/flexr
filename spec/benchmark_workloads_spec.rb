@@ -10,7 +10,7 @@ require_relative "../benchmark/matrix"
 RSpec.describe "benchmark workloads" do
   def benchmark(specification, *options, environment: {})
     Dir.mktmpdir do |directory|
-      spec_path = File.join(directory, "lexer.flexr.rb")
+      spec_path = File.join(directory, "lexer.flexr")
       input_path = File.join(directory, "input.txt")
       File.binwrite(spec_path, specification)
       File.binwrite(input_path, "alpha\nbeta\n")
@@ -22,10 +22,11 @@ RSpec.describe "benchmark workloads" do
 
   it "benchmarks identical bytes in both requested input modes and checks all scanner modes" do
     specification = <<~'RUBY'
+      %%
+      [a-z]+  emit :WORD
+      \s+     skip
+      %%
       class WorkloadLexer < Flexr::Lexer
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/\s+/, skip: true)
-
         def initialize(input, **options)
           frozen_input = ENV.fetch("FLEXR_TEST_WORKLOAD_INPUT_MODE") == "frozen"
           raise "unexpected input mode" unless input.frozen? == frozen_input
@@ -47,9 +48,11 @@ RSpec.describe "benchmark workloads" do
 
   it "rejects different standalone token values even when the token count agrees" do
     specification = <<~'RUBY'
+      %%
+      [a-z]+  emit :WORD, defined?(Flexr::Source) ? text : text.upcase
+      \s+     skip
+      %%
       class WorkloadLexer < Flexr::Lexer
-        rule(/[a-z]+/) { emit :WORD, defined?(Flexr::Source) ? text : text.upcase }
-        rule(/\s+/, skip: true)
       end
     RUBY
     output, errors, status = benchmark(specification, "--verify-parity")
@@ -60,10 +63,11 @@ RSpec.describe "benchmark workloads" do
 
   it "checks the token values returned by a custom tokens method" do
     specification = <<~'RUBY'
+      %%
+      [a-z]+  emit :WORD
+      \s+     skip
+      %%
       class WorkloadLexer < Flexr::Lexer
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/\s+/, skip: true)
-
         def tokens
           super.map { |type, value| [type, defined?(Flexr::Source) ? value : value.upcase] }
         end
@@ -77,11 +81,11 @@ RSpec.describe "benchmark workloads" do
 
   it "ignores reference sharing when the lexer emits the same token values" do
     specification = <<~'RUBY'
+      %%
+      [a-z]+  emit :WORD, defined?(Flexr::Source) ? (@shared_value ||= +"value") : +"value"
+      \s+     skip
+      %%
       class WorkloadLexer < Flexr::Lexer
-        rule(/[a-z]+/) do
-          emit :WORD, defined?(Flexr::Source) ? (@shared_value ||= +"value") : +"value"
-        end
-        rule(/\s+/, skip: true)
       end
     RUBY
     output, errors, status = benchmark(specification, "--verify-parity")
@@ -91,10 +95,11 @@ RSpec.describe "benchmark workloads" do
 
   it "measures next_token one call at a time and keeps its baselines apart from tokens" do
     specification = <<~'LEXER'
+      %%
+      [a-z]+  emit :WORD
+      \s+     skip
+      %%
       class WorkloadLexer < Flexr::Lexer
-        rule(/[a-z]+/, emit: :WORD)
-        rule(/\s+/, skip: true)
-
         def tokens = raise("tokens called")
       end
     LEXER
@@ -150,6 +155,7 @@ RSpec.describe "benchmark workloads" do
       expect(engines).to eq(%w[interpreter yjit zjit])
       expect(verify_ratio).to be(true)
       expect(arguments).to include("--iterations", "2", "--verify-parity")
+      expect(arguments.fetch(arguments.index("--spec") + 1)).to end_with("/lexer.flexr")
     end
     expect(report.fetch("workloads").fetch("json").fetch("frozen").fetch("engines").fetch("interpreter")).to include(
       "median_generated_runtime_ratio" => 1.1, "ratio_samples" => [1.1, 1.1, 1.1]

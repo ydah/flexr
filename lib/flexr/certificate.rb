@@ -185,11 +185,7 @@ module Flexr
     def artifact_metadata(bytes, target)
       return bytes[%r{\A(?://[^\n]*\n)+}].to_s if target == "js"
 
-      if bytes.include?("\n__END__")
-        require "prism"
-        data = Prism.parse(bytes).data_loc
-        bytes = bytes.byteslice(0, data.start_offset) if data
-      end
+      bytes = bytes.byteslice(0, Source.data_offset(bytes))
       bytes.rpartition("\n\n").last
     end
 

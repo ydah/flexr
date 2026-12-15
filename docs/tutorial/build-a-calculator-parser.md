@@ -37,7 +37,7 @@ range.
 
 ## Change the grammar
 
-Start with `lexer.flexr.rb` to see how input becomes `INTEGER`, `PLUS`, and
+Start with `lexer.flexr` to see how input becomes `INTEGER`, `PLUS`, and
 `MINUS` tokens. Open `parser.y` to see the rules that combine those tokens
 into an expression. When adding an operator, declare the same token name in
 both files and add an example to `test_calculator.rb`.

@@ -6,21 +6,22 @@ module RubyLsp
       module_function
 
       def lexer_class?(node)
-        return false unless node.is_a?(Prism::ClassNode) && node.superclass
+        return false unless node&.type == :class_node && node.superclass
 
         node.superclass.slice.delete(" ").delete_prefix("::") == "Flexr::Lexer"
       end
 
-      def specification_at(reference, source)
+      def specification_at(reference, source, uri, global_state)
         offset = reference.location.start_offset
-        program = Prism.parse(source).value
-        pending = [program]
+        # The listener receives only the cursor context. Ruby LSP recovers the whole tree even during an edit.
+        document = RubyDocument.new(source: source, version: 0, uri: uri, global_state: global_state)
+        pending = [document.ast]
         scope = nil
         until pending.empty?
           node = pending.pop
           next unless (node.location.start_offset...node.location.end_offset).cover?(offset)
 
-          scope = node if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::SingletonClassNode)
+          scope = node if %i[class_node module_node singleton_class_node].include?(node.type)
           pending.concat(node.compact_child_nodes)
         end
         Specification.new(scope) if lexer_class?(scope)
@@ -85,19 +86,19 @@ module RubyLsp
         private
 
         def symbol_site(node)
-          CompletionSite.new(node.location, node.unescaped) if node.is_a?(Prism::SymbolNode)
+          CompletionSite.new(node.location, node.unescaped) if node&.type == :symbol_node
         end
 
         def individually_located?(argument)
-          argument.is_a?(Prism::CallNode) || argument.is_a?(Prism::ConstantReadNode) || argument.is_a?(Prism::ConstantPathNode)
+          %i[call_node constant_read_node constant_path_node].include?(argument.type)
         end
 
         def recovered_emit_site(declaration, source, recover_utf8)
           body = declaration.block&.body
-          return unless body.is_a?(Prism::StatementsNode)
+          return unless body&.type == :statements_node
 
-          emit = body.body.reverse.find { |statement| !statement.is_a?(Prism::MissingNode) }
-          return unless emit.is_a?(Prism::CallNode) && emit.name == :emit && action_call?(emit)
+          emit = body.body.reverse_each.find { |statement| statement.type != :missing_node }
+          return unless emit&.type == :call_node && emit.name == :emit && action_call?(emit)
 
           if emit.arguments
             return symbol_site(arguments(emit).first) if recover_utf8 && arguments(emit).one? && !emit.location.slice_lines.ascii_only?
@@ -105,7 +106,7 @@ module RubyLsp
             return
           end
 
-          # Without parentheses Prism leaves the trailing colon outside the recovered call.
+          # Without parentheses the trailing colon can fall outside the recovered call.
           offset = emit.message_loc.end_offset
           suffix = source.byteslice(offset..)
           colon = /\A[ \t]+(:)(?=[ \t]*(?:[}#\r\n]|\z))/.match(suffix)
@@ -116,23 +117,23 @@ module RubyLsp
         end
 
         def declarations(body)
-          return [] unless body.is_a?(Prism::StatementsNode)
+          return [] unless body&.type == :statements_node
 
-          body.body.select { |call| call.is_a?(Prism::CallNode) && !call.receiver && DECLARATIONS.include?(call.name) }
+          body.body.select { |call| call.type == :call_node && !call.receiver && DECLARATIONS.include?(call.name) }
         end
 
         def nested_declarations(call)
-          return [] unless BLOCKS.include?(call.name) && call.block.is_a?(Prism::BlockNode)
+          return [] unless BLOCKS.include?(call.name) && call.block&.type == :block_node
 
           declarations(call.block.body).flat_map { |nested| [nested, *nested_declarations(nested)] }
         end
 
         def action_call?(call)
-          return false unless call && (!call.receiver || call.receiver.is_a?(Prism::SelfNode))
+          return false unless call && (!call.receiver || call.receiver.type == :self_node)
 
           @declarations.any? do |declaration|
             block = declaration.block
-            %i[rule on_eof].include?(declaration.name) && block.is_a?(Prism::BlockNode) &&
+            %i[rule on_eof].include?(declaration.name) && block&.type == :block_node &&
               (block.location.start_offset...block.location.end_offset).cover?(call.location.start_offset)
           end
         end
@@ -147,28 +148,28 @@ module RubyLsp
 
         def keyword_value(call, key)
           options = arguments(call).last
-          return unless options.is_a?(Prism::KeywordHashNode)
+          return unless options&.type == :keyword_hash_node
 
-          pair = options.elements.find { |item| item.is_a?(Prism::AssocNode) && literal_name(item.key) == key.to_s }
+          pair = options.elements.find { |item| item.type == :assoc_node && literal_name(item.key) == key.to_s }
           pair&.value
         end
 
         def literal_name(node)
-          node.unescaped if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+          node.unescaped if %i[symbol_node string_node].include?(node&.type)
         end
 
         def literal_names(node)
-          return node.elements.flat_map { |item| literal_names(item) } if node.is_a?(Prism::ArrayNode)
+          return node.elements.flat_map { |item| literal_names(item) } if node&.type == :array_node
 
           [literal_name(node)]
         end
 
         def keyword_token_names(node)
-          case node
-          when Prism::ArrayNode
+          case node&.type
+          when :array_node
             literal_names(node).compact.map(&:upcase)
-          when Prism::HashNode
-            node.elements.grep(Prism::AssocNode).map { |pair| literal_name(pair.value) }
+          when :hash_node
+            node.elements.filter_map { |pair| literal_name(pair.value) if pair.type == :assoc_node }
           else
             []
           end
@@ -183,9 +184,9 @@ module RubyLsp
               name = label.empty? ? "rule" : "rule #{label}"
               document_symbol(call, name, Constant::SymbolKind::METHOD, pattern&.location, [], ranges)
             when :state, :all_states
-              next unless call.block.is_a?(Prism::BlockNode)
+              next unless call.block&.type == :block_node
 
-              names = arguments(call).grep_v(Prism::KeywordHashNode)
+              names = arguments(call).reject { |argument| argument.type == :keyword_hash_node }
               name = [call.name, *names.map(&:slice)].join(" ")
               selection = names.one? ? names.first.location : call.message_loc
               children = symbols(call.block.body, ranges)

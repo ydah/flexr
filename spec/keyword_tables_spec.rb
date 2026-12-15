@@ -6,21 +6,22 @@ require "stringio"
 RSpec.describe "keyword tables" do
   let(:source) do
     <<~'RUBY'
-      require "flexr"
+      %emits SCOPE
+      %keywords IDENT "if" "else" "élève"
+      %keywords IDENT "yes" => :TRUE "true" => :TRUE
+      %%
+      \s+  skip
+      [[:alpha:]_][[:alnum:]_]*  emit :IDENT
+      "::"  emit :SCOPE
+      %%
       class KeywordLexer < Flexr::Lexer
-        rule(/\s+/, skip: true)
-        rule(/[[:alpha:]_][[:alnum:]_]*/, emit: :IDENT)
-        keywords %w[if else élève], among: :IDENT
-        keywords({ "yes" => :TRUE, "true" => :TRUE }, among: :IDENT)
-        rule("::", emit: :SCOPE)
-        emits :SCOPE
       end
     RUBY
   end
 
   def with_spec(code = source)
     Dir.mktmpdir do |directory|
-      path = File.join(directory, "lexer.flexr.rb")
+      path = File.join(directory, "lexer.flexr")
       File.binwrite(path, code)
       yield path, directory
     end
@@ -49,7 +50,7 @@ RSpec.describe "keyword tables" do
 
     with_spec do |path, directory|
       scope = Module.new
-      scope.module_eval(source, path)
+      scope.module_eval(Flexr::Source.ruby_source(path), path)
       expect(scope::KeywordLexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected)
       generated = Module.new
       generated.module_eval(Flexr::Generator.new(path).generate, path)
@@ -61,15 +62,17 @@ RSpec.describe "keyword tables" do
 
   it "uses only the winning rule's lexeme during more and leaves the emitted value intact" do
     code = <<~RUBY
+      %token_kind struct
+      %keywords IDENT "if"
+      %%
+      ":"  more
+      [a-z]+  emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        token_kind :struct
-        rule(":") { more }
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords %w[if], among: :IDENT
       end
     RUBY
     with_spec(code) do |path, _directory|
-      [code, Flexr::Generator.new(path).generate].each do |ruby|
+      [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |ruby|
         scope = Module.new
         scope.module_eval(ruby, path)
         token = scope::KeywordLexer.new(":if").next_token
@@ -124,39 +127,31 @@ RSpec.describe "keyword tables" do
     expect(child.new("if").tokens).to eq([[:IDENT, "if"]])
   end
 
-  it "uses the evaluated keyword table when generation explicitly enables eval" do
-    code = <<~RUBY
-      class KeywordEvalLexer < Flexr::Lexer
-        WORDS = %w[if else]
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords WORDS.reverse, among: :IDENT
-      end
-    RUBY
-    with_spec(code) do |path, _directory|
-      expect { Flexr::Generator.new(path).generate }.to raise_error(Flexr::StaticResolutionError)
-      scope = Module.new
-      scope.module_eval(Flexr::Generator.new(path, eval_mode: true).generate, path)
-      expect(scope::KeywordEvalLexer.new("if").tokens).to eq([[:IF, "if"]])
-    ensure
-      Object.send(:remove_const, :KeywordEvalLexer) if Object.const_defined?(:KeywordEvalLexer, false)
+  it "supports computed keyword tables in the runtime DSL" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :IDENT)
+      keywords %w[if else].reverse, among: :IDENT
     end
+    expect(lexer.new("if").tokens).to eq([[:IF, "if"]])
   end
 
   it "matches a named pattern before remapping keywords in runtime and static generation" do
     code = <<~'RUBY'
+      %keywords IDENT "if" "end"
+      %emits RESERVED
+      NAME (?!reserved)[a-z]+
+      %%
+      \s+  skip
+      "reserved"  emit :RESERVED
+      {NAME}  emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        NAME = pattern(/[a-z]+/) - pattern("reserved")
-        rule(/\s+/, skip: true)
-        rule("reserved", emit: :RESERVED)
-        rule(NAME, emit: :IDENT)
-        keywords %w[if end], among: :IDENT
-        emits :RESERVED
       end
     RUBY
     input = "if ifx reserved end"
     expected = [[:IF, "if"], [:IDENT, "ifx"], [:RESERVED, "reserved"], [:END, "end"]]
     with_spec(code) do |path, directory|
-      [code, Flexr::Generator.new(path).generate].each do |ruby|
+      [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |ruby|
         scope = Module.new
         scope.module_eval(ruby, path)
         expect(scope::KeywordLexer.new(input).tokens).to eq(expected)
@@ -166,7 +161,7 @@ RSpec.describe "keyword tables" do
       expect(status).to eq(0), err
       expect(JSON.parse(out)).to be_empty
     end
-    with_spec(code.sub("%w[if end]", "%w[if reserved]")) do |path, _directory|
+    with_spec(code.sub('"end"', '"reserved"')) do |path, _directory|
       status, _out, err = run_cli("check", path, "--format", "json")
       expect(status).to eq(1)
       expect(JSON.parse(err).first).to include("code" => "FLEXR-E028", "note" => 'input "reserved"')
@@ -174,12 +169,12 @@ RSpec.describe "keyword tables" do
   end
 
   it "declares the base and mapped types once for tokens and grammar validation" do
-    with_spec(source.sub(" élève", "")) do |path, directory|
+    with_spec(source.sub(' "élève"', "")) do |path, directory|
       grammar = File.join(directory, "parser.y")
       File.binwrite(grammar, "%token IDENT IF ELSE TRUE SCOPE\n%%\n")
       status, out, err = run_cli("tokens", path, "--format", "lrama")
       expect(status).to eq(0), err
-      expect(out).to eq("%token IDENT IF ELSE TRUE SCOPE\n")
+      expect(out).to eq("%token SCOPE IDENT IF ELSE TRUE\n")
       status, out, err = run_cli("check", path, "--grammar", grammar, "--format", "json")
       expect(status).to eq(0), err
       expect(JSON.parse(out)).to be_empty
@@ -188,9 +183,11 @@ RSpec.describe "keyword tables" do
 
   it "rejects a keyword that only partially matches the target rule and reports its declaration" do
     code = <<~RUBY
+      %keywords IDENT "if!"
+      %%
+      [a-z]+  emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords %w[if!], among: :IDENT
       end
     RUBY
     with_spec(code) do |path, _directory|
@@ -199,7 +196,7 @@ RSpec.describe "keyword tables" do
       diagnostic = JSON.parse(err).fetch(0)
       expect(diagnostic.fetch("code")).to eq("FLEXR-E028")
       expect(diagnostic.fetch("note")).to include("if!")
-      expect(code.byteslice(diagnostic.fetch("location").first, 8)).to eq("keywords")
+      expect(code.byteslice(diagnostic.fetch("location").first, 9)).to eq("%keywords")
     end
   end
 
@@ -214,11 +211,13 @@ RSpec.describe "keyword tables" do
 
   it "reports a keyword covered by an earlier literal rule" do
     code = <<~RUBY
+      %keywords IDENT "if"
+      %emits SPECIAL
+      %%
+      "if"  emit :SPECIAL
+      [a-z]+  emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        rule("if", emit: :SPECIAL)
-        rule(/[a-z]+/, emit: :IDENT)
-        keywords %w[if], among: :IDENT
-        emits :SPECIAL
       end
     RUBY
     with_spec(code) do |path, _directory|
@@ -244,17 +243,19 @@ RSpec.describe "keyword tables" do
 
   it "suggests grouping only when literal and identifier priorities agree" do
     code = <<~RUBY
+      %%
+      "if"  [priority: 1] emit :IF
+      "else"  [priority: 1] emit :ELSE
+      [a-z]+  [priority: 1] emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        rule("if", emit: :IF, priority: 1)
-        rule("else", emit: :ELSE, priority: 1)
-        rule(/[a-z]+/, emit: :IDENT, priority: 1)
       end
     RUBY
     with_spec(code) do |path, _directory|
       _status, out, _err = run_cli("check", path, "--format", "json")
       expect(JSON.parse(out)).to include(hash_including("code" => "FLEXR-I003"))
     end
-    different = code.sub("emit: :IDENT, priority: 1", "emit: :IDENT, priority: 0")
+    different = code.sub("[priority: 1] emit :IDENT", "[priority: 0] emit :IDENT")
     with_spec(different) do |path, _directory|
       _status, out, _err = run_cli("check", path, "--format", "json")
       expect(JSON.parse(out)).not_to include(hash_including("code" => "FLEXR-I003"))
@@ -263,10 +264,12 @@ RSpec.describe "keyword tables" do
 
   it "suggests grouping consecutive literal rules covered by the same identifier" do
     code = <<~RUBY
+      %%
+      "if"  emit :IF
+      "else"  emit :ELSE
+      [a-z]+  emit :IDENT
+      %%
       class KeywordLexer < Flexr::Lexer
-        rule("if", emit: :IF)
-        rule("else", emit: :ELSE)
-        rule(/[a-z]+/, emit: :IDENT)
       end
     RUBY
     with_spec(code) do |path, _directory|
@@ -276,11 +279,11 @@ RSpec.describe "keyword tables" do
       _status, silenced, _err = run_cli("check", path, "--format", "json", "--warn", "none")
       expect(JSON.parse(silenced)).not_to include(hash_including("code" => "FLEXR-I003"))
     end
-    with_spec(code.sub("rule(/[a-z]+/", "rule(/other/, emit: :OTHER)\n  rule(/[a-z]+/")) do |path, _directory|
+    with_spec(code.sub("[a-z]+", "other  emit :OTHER\n[a-z]+")) do |path, _directory|
       _status, out, _err = run_cli("check", path, "--format", "json")
       expect(JSON.parse(out)).not_to include(hash_including("code" => "FLEXR-I003"))
     end
-    with_spec(code.sub("rule(/[a-z]+/, emit: :IDENT)", "rule(/[a-z]+/, emit: :IDENT)\n  keywords({ 'if' => :SPECIAL }, among: :IF)")) do |path, _directory|
+    with_spec("%keywords IF \"if\" => :SPECIAL\n#{code}") do |path, _directory|
       _status, out, _err = run_cli("check", path, "--format", "json")
       expect(JSON.parse(out)).not_to include(hash_including("code" => "FLEXR-I003"))
     end

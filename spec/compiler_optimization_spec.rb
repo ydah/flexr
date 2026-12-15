@@ -91,16 +91,15 @@ RSpec.describe "compiler and generated runtime optimizations" do
 
   it "chooses the generated fast path independently for each lexical state" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "states.flexr.rb")
+      source = File.join(directory, "states.flexr")
       output = File.join(directory, "states.generated.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
-
+        %x context
+        %%
+        a+  emit :WORD
+        <context>b/c+  emit :B
+        %%
         class StateSpecificScannerLexer < Flexr::Lexer
-          rule(/a+/) { emit :WORD }
-          state :context do
-            rule(/b/, followed_by: /c+/) { emit :B }
-          end
         end
       RUBY
       Flexr::Generator.new(source, output: output).generate

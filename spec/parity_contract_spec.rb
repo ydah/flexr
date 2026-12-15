@@ -12,7 +12,7 @@ RSpec.describe "runtime and generated parity" do
 
   def outcomes_for(source, class_name, inputs, streaming: false)
     Dir.mktmpdir("flexr-parity-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
       File.binwrite(spec, source)
@@ -20,11 +20,17 @@ RSpec.describe "runtime and generated parity" do
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
       {
-        runtime: run_lexer_file(spec, class_name, inputs, load_path: true, streaming: streaming),
+        runtime: run_lexer_file(runtime_file(spec), class_name, inputs, load_path: true, streaming: streaming),
         generated: run_lexer_file(generated, class_name, inputs, load_path: true, streaming: streaming),
         standalone: run_lexer_file(standalone, class_name, inputs, load_path: false, streaming: streaming)
       }
     end
+  end
+
+  def runtime_file(spec)
+    path = "#{spec}.rb"
+    File.write(path, Flexr::Source.ruby_source(spec))
+    path
   end
 
   def run_lexer_file(path, class_name, inputs, load_path:, streaming:)
@@ -53,7 +59,7 @@ RSpec.describe "runtime and generated parity" do
 
   def error_outcomes_for(source, class_name, input, options: {})
     Dir.mktmpdir("flexr-error-parity-") do |directory|
-      spec = File.join(directory, "lexer.flexr.rb")
+      spec = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       standalone = File.join(directory, "lexer.standalone.rb")
       File.binwrite(spec, source)
@@ -61,7 +67,7 @@ RSpec.describe "runtime and generated parity" do
       Flexr::Generator.new(spec, output: standalone, options: { standalone: true }).generate
 
       {
-        runtime: run_error_file(spec, class_name, input, options: options, load_path: true),
+        runtime: run_error_file(runtime_file(spec), class_name, input, options: options, load_path: true),
         generated: run_error_file(generated, class_name, input, options: options, load_path: true),
         standalone: run_error_file(standalone, class_name, input, options: options, load_path: false)
       }
@@ -104,10 +110,11 @@ RSpec.describe "runtime and generated parity" do
 
   it "preserves runtime guard input locations in generated and standalone scanners" do
     source = <<~'RUBY'
-      require "flexr"
+      %%
+      é|\n  skip
+      a  less(0)
+      %%
       class GuardLocationParityLexer < Flexr::Lexer
-        rule(/é|\n/, skip: true)
-        rule(/a/) { less(0) }
       end
     RUBY
 
@@ -121,10 +128,11 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct].each do |backend|
     it "reports the same incomplete-token continuation for #{backend} in all execution modes" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        ab[cd]  emit :WORD
+        %%
         class ContinuationParityLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/ab[cd]/, emit: :WORD)
         end
       RUBY
 
@@ -138,11 +146,12 @@ RSpec.describe "runtime and generated parity" do
 
   it "scans octal byte escapes in runtime, generated, and standalone lexers" do
     source = <<~'RUBY'
-      require "flexr"
+      %%
+      [\011\015]+  skip
+      \303\xA9+  emit :LETTER, text.bytes
+      \08|\1234  emit :ESCAPE
+      %%
       class OctalParityLexer < Flexr::Lexer
-        rule(/[\011\015]+/, skip: true)
-        rule(/\303\xA9+/) { emit :LETTER, text.bytes }
-        rule(/\08|\1234/, emit: :ESCAPE)
       end
     RUBY
     input = "\x008\téé\rS4"
@@ -154,13 +163,14 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct].each do |backend|
     it "preserves zero-width positive and negative lookahead in streamed #{backend} mode" do
       source = <<~'RUBY'.sub("BACKEND", backend.to_s)
-        require "flexr"
+        %backend BACKEND
+        %%
+        a(?=bc)b  emit :PREFIX
+        -(?!\d)  emit :MINUS
+        -\d+  emit :SIGNED
+        .  emit :OTHER
+        %%
         class LookaheadParityLexer < Flexr::Lexer
-          backend :BACKEND
-          rule(/a(?=bc)b/, emit: :PREFIX)
-          rule(/-(?!\d)/, emit: :MINUS)
-          rule(/-\d+/, emit: :SIGNED)
-          rule(/./, emit: :OTHER)
         end
       RUBY
       expected = [[["PREFIX", "ab"], ["OTHER", "c"], ["SIGNED", "-3"], ["MINUS", "-"]]]
@@ -172,14 +182,13 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct firstmatch].each do |backend|
     it "keeps ordered captures with streamed lookahead in #{backend} mode" do
       source = <<~RUBY.sub("BACKEND", backend.to_s)
-        require "flexr"
+        %backend BACKEND
+        %%
+        a(?!bc)  emit :NEGATIVE
+        (?<left>a)(?=(?<tail>bc))|(?<right>a)  emit :POSITIVE, [captures[:left], captures[:tail], captures[:right]]
+        .  emit :OTHER
+        %%
         class LookaheadCaptureParityLexer < Flexr::Lexer
-          backend :BACKEND
-          rule(/a(?!bc)/, emit: :NEGATIVE)
-          rule(/(?<left>a)(?=(?<tail>bc))|(?<right>a)/) do
-            emit :POSITIVE, [captures[:left], captures[:tail], captures[:right]]
-          end
-          rule(/./, emit: :OTHER)
         end
       RUBY
       expected = [
@@ -191,14 +200,13 @@ RSpec.describe "runtime and generated parity" do
 
     it "keeps source and line end assertions across chunks in #{backend} mode" do
       source = <<~'RUBY'.sub("BACKEND", backend.to_s)
-        require "flexr"
+        %backend BACKEND
+        %%
+        (?<strict>a\z)|(?<soft>a\Z)|(?<body>a)  emit :A, [captures[:strict], captures[:soft], captures[:body]]
+        b$\nc  emit :MULTILINE
+        (?m:.)  emit :OTHER
+        %%
         class RightAnchorParityLexer < Flexr::Lexer
-          backend :BACKEND
-          rule(/(?<strict>a\z)|(?<soft>a\Z)|(?<body>a)/) do
-            emit :A, [captures[:strict], captures[:soft], captures[:body]]
-          end
-          rule(/b$\nc/, emit: :MULTILINE)
-          rule(/./m, emit: :OTHER)
         end
       RUBY
       inputs = %W[a a\n a\nx b\nc]
@@ -214,12 +222,11 @@ RSpec.describe "runtime and generated parity" do
 
   it "uses the following LF when replaying captures from a CR token" do
     source = <<~'RUBY'
-      require "flexr"
+      %%
+      (?<atomic>\R)|(?<literal>\r)/\n  emit :BREAK, [captures[:atomic], captures[:literal]]
+      \n  skip
+      %%
       class LinebreakCaptureLexer < Flexr::Lexer
-        rule(/(?<atomic>\R)|(?<literal>\r)/, followed_by: /\n/) do
-          emit :BREAK, [captures[:atomic], captures[:literal]]
-        end
-        rule(/\n/, skip: true)
       end
     RUBY
     expected = [[["BREAK", [nil, "\r"]]]]
@@ -229,11 +236,12 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct].each do |backend|
     it "keeps CRLF atomic in streamed #{backend} scanners" do
       source = <<~'RUBY'.sub("BACKEND", backend.to_s)
-        require "flexr"
+        %backend BACKEND
+        %%
+        \R\n  emit :PAIR
+        [\r\n]  emit :BYTE
+        %%
         class LinebreakParityLexer < Flexr::Lexer
-          backend :BACKEND
-          rule(/\R\n/, emit: :PAIR)
-          rule(/[\r\n]/, emit: :BYTE)
         end
       RUBY
       expected = [[["BYTE", "\r"], ["BYTE", "\n"], ["PAIR", "\r\n\n"]]]
@@ -244,12 +252,13 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct auto].each do |backend|
     it "ends absence comments at the first close in every #{backend} scanner" do
       source = <<~'RUBY'.sub("BACKEND", backend.to_s)
-        require "flexr"
+        %backend BACKEND
+        %accel strscan
+        %%
+        \/\*(?~\*\/)\*\/  emit :COMMENT
+        (?m:.)  emit :OTHER
+        %%
         class AbsenceParityLexer < Flexr::Lexer
-          backend :BACKEND
-          accel :strscan
-          rule(%r{/\*(?~\*/)\*/}, emit: :COMMENT)
-          rule(/./m, emit: :OTHER)
         end
       RUBY
       input = "/*é\n***/x/**/"
@@ -259,13 +268,14 @@ RSpec.describe "runtime and generated parity" do
 
     it "uses explicit priority only for equal-length matches in #{backend}" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        [a-z]+  emit :IDENT
+        "if"  [priority: 10] emit :IF
+        "if"  [priority: 10] emit :LATER
+        " "  skip
+        %%
         class PriorityLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/[a-z]+/, emit: :IDENT)
-          rule("if", emit: :IF, priority: 10)
-          rule("if", emit: :LATER, priority: 10)
-          rule(" ", skip: true)
         end
       RUBY
 
@@ -276,11 +286,12 @@ RSpec.describe "runtime and generated parity" do
 
   it "uses priority to break ties that include trailing lookahead" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      "ab"/"c"  emit :LOW
+      "a"/"bc"  [priority: 10] emit :HIGH
+      [abc]  emit :CHAR
+      %%
       class TrailingPriorityLexer < Flexr::Lexer
-        rule("ab", followed_by: "c", emit: :LOW)
-        rule("a", followed_by: "bc", emit: :HIGH, priority: 10)
-        rule(/[abc]/, emit: :CHAR)
       end
     RUBY
 
@@ -290,12 +301,14 @@ RSpec.describe "runtime and generated parity" do
 
   it "explains priority in shadowing diagnostics and the input trace" do
     source = <<~RUBY
+      %%
+      "if"  [priority: -1] emit :LOW
+      "if"  [priority: 10] emit :HIGH
+      %%
       class PriorityDiagnosticLexer < Flexr::Lexer
-        rule("if", emit: :LOW, priority: -1)
-        rule("if", emit: :HIGH, priority: 10)
       end
     RUBY
-    parsed = Flexr::Source::PrismReader.new(source).read
+    parsed = Flexr::Source.read("test.flexr", source)
     diagnostics = Flexr::CLI.compile(parsed, overrides: { warn_level: :all }).diagnostics
     %w[FLEXR-W001 FLEXR-I001].each do |code|
       diagnostic = diagnostics.find { |item| item.code == code }
@@ -325,13 +338,14 @@ RSpec.describe "runtime and generated parity" do
 
   it "rejects an artifact that requires unavailable runtime capabilities" do
     Dir.mktmpdir do |directory|
-      source = File.join(directory, "lexer.flexr.rb")
+      source = File.join(directory, "lexer.flexr")
       generated = File.join(directory, "lexer.generated.rb")
       File.write(source, <<~RUBY)
-        require "flexr"
+        %%
+        "if"  [channel: :comment, priority: 10] emit :IF
+        (?<name>a\\z)  emit :END, captures[:name]
+        %%
         class ABI2PriorityLexer < Flexr::Lexer
-          rule("if", channel: :comment, emit: :IF, priority: 10)
-          rule(/(?<name>a\\z)/) { emit :END, captures[:name] }
         end
       RUBY
       Flexr::Generator.new(source, output: generated).generate
@@ -364,11 +378,12 @@ RSpec.describe "runtime and generated parity" do
 
   it "uses the compiled absence language for trailing context in all modes" do
     source = <<~RUBY
-      require "flexr"
+      %backend firstmatch
+      %%
+      "x"/y(?~ab)ab  emit :X
+      (?m:.)  emit :OTHER
+      %%
       class AbsenceTrailingLexer < Flexr::Lexer
-        backend :firstmatch
-        rule("x", followed_by: /y(?~ab)ab/, emit: :X)
-        rule(/./m, emit: :OTHER)
       end
     RUBY
     input = "xyab"
@@ -376,18 +391,19 @@ RSpec.describe "runtime and generated parity" do
     expect(outcomes_for(source, "AbsenceTrailingLexer", [input]).values).to all(eq(expected))
   end
 
-  it "runs static pattern algebra with identical longest matches in all modes" do
+  it "expands named patterns with identical longest matches in all modes" do
     source = <<~RUBY
-      require "flexr"
+      IDENT [a-z]+
+      KEYWORD "if"|"else"
+      TERMINATED (?:[^a]|a+[^ab]|a+b[^a])*a+ba
+      %%
+      {KEYWORD}  emit :KEYWORD
+      {IDENT}  emit :IDENT
+      "<"{TERMINATED}  emit :SEGMENT
+      "!"/{TERMINATED}  emit :LOOKAHEAD
+      [ ]+  skip
+      %%
       class AlgebraParityLexer < Flexr::Lexer
-        IDENT = pattern(/[a-z]+/)
-        KEYWORD = pattern(%w[if else])
-        TERMINATED = upto("aba")
-        rule(KEYWORD, emit: :KEYWORD)
-        rule(IDENT - KEYWORD, emit: :IDENT)
-        rule(pattern("<") + TERMINATED, emit: :SEGMENT)
-        rule("!", followed_by: TERMINATED, emit: :LOOKAHEAD)
-        rule(/ +/, skip: true)
       end
     RUBY
     input = "if ify <éababa !aba"
@@ -399,14 +415,15 @@ RSpec.describe "runtime and generated parity" do
   { "UTF_8" => "OTHER", "BINARY" => "BYTE" }.each do |encoding, byte_token|
     it "respects trailing absence anchors and boundaries in streaming #{encoding}" do
       source = <<~'RUBY'.sub("INPUT_ENCODING", encoding)
-        require "flexr"
+        %encoding INPUT_ENCODING
+        %%
+        "x"/^y(?~ab)ab  emit :ANCHOR
+        "x\n"/^y(?~ab)ab  emit :ANCHOR
+        "x"/y(?~ab)\xC3  emit :BYTE
+        \xC3\xA9  skip
+        (?m:.)  emit :OTHER
+        %%
         class AbsenceTrailingBoundaryLexer < Flexr::Lexer
-          encoding Encoding::INPUT_ENCODING
-          rule("x", followed_by: /^y(?~ab)ab/, emit: :ANCHOR)
-          rule("x\n", followed_by: /^y(?~ab)ab/, emit: :ANCHOR)
-          rule("x", followed_by: /y(?~ab)\xC3/n, emit: :BYTE)
-          rule(/\xC3\xA9/n, skip: true)
-          rule(/./m, emit: :OTHER)
         end
       RUBY
       inputs = %W[xyab x\nyab xyé]
@@ -424,10 +441,11 @@ RSpec.describe "runtime and generated parity" do
   %i[table direct firstmatch].each do |backend|
     it "preserves trailing-context lookahead errors in every #{backend} mode" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        a/b+  skip
+        %%
         class TrailingGuardParityLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/a/, followed_by: /b+/, skip: true)
         end
       RUBY
 
@@ -440,13 +458,14 @@ RSpec.describe "runtime and generated parity" do
 
     it "leaves trailing context for subsequent tokens in every #{backend} mode" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        a/b+  emit :A
+        ab  emit :AB
+        b+  emit :B
+        .  emit :OTHER
+        %%
         class TrailingMatchParityLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/a/, followed_by: /b+/, emit: :A)
-          rule(/ab/, emit: :AB)
-          rule(/b+/, emit: :B)
-          rule(/./, emit: :OTHER)
         end
       RUBY
 
@@ -460,27 +479,29 @@ RSpec.describe "runtime and generated parity" do
 
     it "preserves token limit patterns and rule indices in every #{backend} mode" do
       source = <<~RUBY
-        require "flexr"
+        %backend #{backend}
+        %%
+        (?i:a+)  skip
+        %%
         class GuardPatternParityLexer < Flexr::Lexer
-          backend :#{backend}
-          rule(/a+/i, skip: true)
         end
       RUBY
 
       outcomes = error_outcomes_for(source, "GuardPatternParityLexer", "AAaa", options: { max_token_size: 2 })
 
       expect(outcomes.values.uniq.one?).to be(true), outcomes.inspect
-      expect(outcomes[:runtime]).to include("code" => "FLEXR-E012", "rule" => 0, "note" => "rule /a+/i at byte 0")
+      expect(outcomes[:runtime]).to include("code" => "FLEXR-E012", "rule" => 0, "note" => "rule /(?i:a+)/ at byte 0")
     end
   end
 
   { "push :missing" => "FLEXR-E003", "public_send(:reject)" => "FLEXR-E013" }.each do |action, code|
     it "preserves #{code} input context and exception class in every mode" do
       source = <<~RUBY
-        require "flexr"
+        %%
+        é|\\n  skip
+        a  #{action}
+        %%
         class ActionLocationParityLexer < Flexr::Lexer
-          rule(/é|\\n/, skip: true)
-          rule(/a/) { #{action} }
         end
       RUBY
 
@@ -492,16 +513,17 @@ RSpec.describe "runtime and generated parity" do
     end
   end
 
-  it "uses skip, emit, block, and default action precedence consistently" do
+  it "preserves skip, emit and explicit nil tokens" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      a  skip
+      b  emit :OPTION
+      c  emit :BLOCK
+      d  emit :BLOCK
+      e  emit :OPTION
+      f  emit(nil, text)
+      %%
       class ActionPrecedenceParityLexer < Flexr::Lexer
-        rule(/a/, skip: true) { emit :BLOCK }
-        rule(/b/, emit: :OPTION) { emit :BLOCK }
-        rule(/c/, skip: false, emit: nil) { emit :BLOCK }
-        rule(/d/, skip: false, emit: false) { emit :BLOCK }
-        rule(/e/, emit: :OPTION)
-        rule(/f/)
       end
     RUBY
 
@@ -511,23 +533,17 @@ RSpec.describe "runtime and generated parity" do
                                       %w[OPTION e], [nil, "f"]]])
   end
 
-  it "preserves nested state membership and separate state-local bindings" do
+  it "preserves state membership and state-specific values" do
     source = <<~RUBY
-      require "flexr"
+      %x outer second
+      %%
+      1  begin_state :outer; skip
+      2  begin_state :second; skip
+      <outer>a  emit :NESTED, :OUTER
+      <outer>b  emit :OUTER, :OUTER
+      <second>a  emit :SECOND, :SECOND
+      %%
       class StateScopeParityLexer < Flexr::Lexer
-        rule(/1/) { begin_state :outer; skip }
-        rule(/2/) { begin_state :second; skip }
-        state :outer do
-          value = :OUTER
-          state :inner do
-            rule(/a/) { emit :NESTED, value }
-          end
-          rule(/b/) { emit :OUTER, value }
-        end
-        state :second do
-          value = :SECOND
-          rule(/a/) { emit :SECOND, value }
-        end
       end
     RUBY
 
@@ -572,11 +588,12 @@ RSpec.describe "runtime and generated parity" do
 
   it "does not let user constants shadow generated Regexp and StringScanner references" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      a+  emit :A
+      %%
       class ConstantShadowParityLexer < Flexr::Lexer
         Regexp = Object.new
         StringScanner = Object.new
-        rule(/a+/) { emit :A }
       end
     RUBY
 
@@ -587,9 +604,10 @@ RSpec.describe "runtime and generated parity" do
 
   it "returns the same structured error outcome in every mode" do
     source = <<~RUBY
-      require "flexr"
+      %%
+      a  emit :A
+      %%
       class ErrorOutcomeParityLexer < Flexr::Lexer
-        rule(/a/) { emit :A }
       end
     RUBY
 
