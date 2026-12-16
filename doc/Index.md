@@ -2,6 +2,22 @@
 
 Flexr turns text into tokens for Ruby applications. A rule file describes the patterns to match and the action to take for each match. Flexr can generate a scanner ahead of time or build a lexer from a Ruby class at runtime.
 
+## Start here
+
+- [Getting started](https://ydah.github.io/flexr/learn/getting-started/) and [Japanese guide](https://ydah.github.io/flexr/learn/getting-started-ja/) walk through your first lexer on `main`.
+- [Stable documentation](https://ydah.github.io/flexr/stable/learn/getting-started/) follows the latest release.
+- [Playground](https://ydah.github.io/flexr/playground/) runs examples in your browser with the released gem.
+
+## Reference
+
+- [Flexr Reference Manual](https://ydah.github.io/flexr/manual.html) covers the rule file format, matching, actions and parser integration on one page.
+- [Guides and reference](https://ydah.github.io/flexr/docs/) includes tutorials, recipes, migration guides and detailed contracts.
+- [Ruby API](https://ydah.github.io/flexr/Flexr.html) lists classes, modules and methods.
+
+## Development
+
+[Development documents](https://ydah.github.io/flexr/development/) cover contributing, architecture decisions, implementation records, internals, performance and releases.
+
 ## Quick Start
 
 Install the released gem and check its version.
@@ -22,22 +38,7 @@ bundle exec ruby -r ./calculator.rb -e 'p CalculatorExample::Lexer.new("12 + 3")
 
 The last command prints `[[:INTEGER, 12], [:PLUS, "+"], [:INTEGER, 3]]`.
 
-[Open the Playground](https://ydah.github.io/flexr/playground/) to run an example in your browser. The public Playground uses the released gem.
-
-## Reference Manual
-
-The [Flexr Reference Manual](https://ydah.github.io/flexr/manual.html) covers installation, rule files, scanner behavior, diagnostics and parser integration on one page.
-
-- [Getting started](https://ydah.github.io/flexr/learn/getting-started/) and [Japanese guide](https://ydah.github.io/flexr/learn/getting-started-ja/)
-- [Stable documentation](https://ydah.github.io/flexr/stable/learn/getting-started/)
-- [Examples](https://ydah.github.io/flexr/examples/) and [project overview](https://ydah.github.io/flexr/overview/)
-- [Guides and reference](https://github.com/ydah/flexr/tree/main/docs)
-
-## Development Documents
-
-- [Profiling](development/profiling.md)
-- [Scanner tables](development/scanner_tables.md)
-- [Contributing to Flexr](https://github.com/ydah/flexr/blob/main/CONTRIBUTING.md)
+The calculator is one of the [worked examples](https://ydah.github.io/flexr/examples/).
 
 ## Supported Ruby Version
 

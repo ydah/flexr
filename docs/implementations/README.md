@@ -2,6 +2,7 @@
 
 These records keep the evidence behind implementation choices, performance measurements, and experiments. The [architecture decision records](../adr/README.md) explain decisions that are costly to reverse.
 
+- [Incremental semantic tokens](20261205_incremental_language_server.md)
 - [Measured performance floor for the pure-Ruby backend](20260810_measured_performance_floor.md)
 - [Verify and regenerate the vendored Unicode snapshot](20260810_vendored_unicode_verification.md)
 - [Contextual lexer runtime implementation](20261122_contextual_lexer_runtime.md)

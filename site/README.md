@@ -1,6 +1,6 @@
 # flexr product site
 
-This directory contains the Astro/Starlight product site for flexr. The Playground
+This directory contains the Astro and RDoc site for flexr. The Playground
 runs real Ruby and flexr locally through a pinned ruby.wasm runtime.
 
 ## Documentation index and reference manual
@@ -11,8 +11,12 @@ Keep one title and use second- and third-level headings for chapters and section
 The build numbers them, creates anchor links, and reads the version from Flexr.
 Run `pnpm prepare:docs` in this directory to rebuild the pages after editing.
 
-The product overview is at `/flexr/overview/`. Existing guides and the Playground
-keep their original URLs.
+The documentation index is the only home page. The former `/flexr/overview/`
+redirects to it. The manual, Ruby API, versioned guides and Playground share
+RDoc's Aliki theme and navigation. Edit `src/content/docs/development.md` to
+update the maintainer index at `/flexr/development/`. Astro publishes the
+repository's `docs/` Markdown and `CONTRIBUTING.md` directly. Keep links in
+those documents relative to the source so they work on GitHub too.
 
 ## Documentation versions
 
