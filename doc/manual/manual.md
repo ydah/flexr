@@ -107,7 +107,7 @@ The generator reads `.flexr`, `.l` and `.lex` files. The default command is `gen
 | `--warn-as-error` | Make warnings fail a check. |
 | `--format json` | Request structured output on commands that support it. |
 
-Use the [CLI reference](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md) for compression, acceleration, grammar and export options.
+Use the [CLI reference](https://ydah.github.io/flexr/docs/reference/cli/) for compression, acceleration, grammar and export options.
 
 ### Output files
 

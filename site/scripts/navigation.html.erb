@@ -1,0 +1,15 @@
+<div class="nav-section site-links">
+  <% links.each do |path, label| -%>
+    <a href="/flexr/<%= path %>"<%= ' aria-current="page"' if path == current %>><%= label %></a>
+  <% end -%>
+</div>
+<div class="nav-section site-links">
+  <% groups.each do |label, items| -%>
+    <details>
+      <summary><%= label %></summary>
+      <% items.each do |path, title| -%>
+        <a href="/flexr/<%= path %>"><%= ERB::Util.html_escape(title) %></a>
+      <% end -%>
+    </details>
+  <% end -%>
+</div>

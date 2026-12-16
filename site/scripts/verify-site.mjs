@@ -6,7 +6,7 @@ const japaneseGuide = 'src/content/docs/learn/getting-started-ja.md';
 const required = [
   'astro.config.mjs',
   'src/pages/index.astro',
-  'src/pages/overview.astro',
+  'src/pages/[...slug].astro',
   '../doc/Index.md',
   '../doc/manual/manual.md',
   '../doc/manual/template.html.erb',
