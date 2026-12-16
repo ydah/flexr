@@ -3,7 +3,8 @@
 html { background: var(--color-background-primary); color-scheme: light; }
 html[data-theme="dark"] { color-scheme: dark; }
 @media (max-width: 400px) {
-  .top-navbar .navbar-brand { font-size: .95rem; }
+  header.top-navbar { gap: .5rem; }
+  header.top-navbar .navbar-brand { font-size: .95rem; }
 }
 .skip-link { position: fixed; top: -5rem; left: 1rem; z-index: var(--z-modal); }
 .skip-link:focus { top: 1rem; padding: .5rem; background: var(--color-background-primary); }

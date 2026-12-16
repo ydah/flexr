@@ -40,6 +40,7 @@ test('keeps the manual readable on a narrow screen in both themes', async ({ pag
     await page.evaluate(() => localStorage.removeItem('rdoc-theme'));
     await page.reload();
     await expect(page.locator('main pre').first()).toBeVisible();
+    expect(await page.locator('.navbar-brand').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     backgrounds.add(await page.locator('html').evaluate(el => getComputedStyle(el).backgroundColor));
   }
