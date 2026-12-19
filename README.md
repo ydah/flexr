@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://ydah.github.io/flexr/"><img src="site/src/assets/flexr-logo.png" width="80" alt=""></a><br>
+  <a href="https://ydah.github.io/flexr/"><img src="site/src/assets/flexr-logo.png" alt="flexr" width="160" height="160"></a><br>
   flexr
 </h1>
 
