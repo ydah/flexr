@@ -14,7 +14,7 @@ module Flexr
   module Runtime
     # Only the packaged runtime has a batch scanner that can bypass these callbacks.
     BATCH_HOOK_NAMES = %i[next_token execute text emit finalize_more eof? update_position valid_utf8_at? byte_pos
-                          scan_steps_guarded? advance_location! location_after display_length location_value].freeze
+                          scan_steps_guarded? advance_location! last_location location_after display_length location_value].freeze
     private_constant :BATCH_HOOK_NAMES
   end
 end

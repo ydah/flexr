@@ -215,6 +215,7 @@ module Flexr
         indent: indent, direct: effective_backend(parsed) == :direct, shortest_states: shortest_states,
         parser_contexts: !contexts.nil?, profile: profile,
         token_filters: token_filters, stable_scan: stable_scan, batch_actions: batch,
+        struct_tokens: effective_token_kind(parsed) == :struct,
         deferred_acceleration: deferred_acceleration
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
@@ -283,7 +284,7 @@ module Flexr
     end
 
     def batch_actions(parsed)
-      return unless %i[array yield].include?(parsed.config.fetch(:token_kind)) && parsed.config.fetch(:eof_rules).empty?
+      return unless %i[array yield struct].include?(effective_token_kind(parsed)) && parsed.config.fetch(:eof_rules).empty?
 
       actions = parsed.rules.map do |rule|
         next [:skip] if rule.action == :skip
@@ -398,7 +399,7 @@ module Flexr
       end
       "{ artifact: #{ruby_literal(artifact_metadata(capabilities.names.to_a))}, rules: { #{columns.join(', ')} }, " \
         "backend: #{ruby_literal(effective_backend(parsed))}, " \
-        "token_kind: #{ruby_literal(@options.fetch(:token_kind, parsed.config[:token_kind]))}, " \
+        "token_kind: #{ruby_literal(effective_token_kind(parsed))}, " \
         "encoding: #{encoding_expression(parsed.config[:encoding])}, " \
         "declared_tokens: #{ruby_literal(parsed.config[:declared_tokens])}, " \
         "options: #{generated_options_expression(parsed)}, " \
@@ -447,7 +448,7 @@ module Flexr
       spec = IR::Spec.new(
         class_name: parsed.class_name, superclass: "Flexr::Lexer",
         backend: @options.fetch(:backend, parsed.config[:backend]),
-        token_kind: @options.fetch(:token_kind, parsed.config[:token_kind]),
+        token_kind: effective_token_kind(parsed),
         encoding: parsed.config[:encoding], options: effective_options(parsed).merge(warn_level: @options[:warn_level]),
         declared_tokens: parsed.config[:declared_tokens], states: states, rules: rules,
         eof_rules: parsed.config[:eof_rules] || {}, verbatim: parsed.source
@@ -460,6 +461,10 @@ module Flexr
       end
       compiled.diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed)
       compiled
+    end
+
+    def effective_token_kind(parsed)
+      @options.fetch(:token_kind, parsed.config[:token_kind])
     end
 
     def effective_backend(parsed)

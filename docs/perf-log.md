@@ -1350,3 +1350,21 @@ and 16% in `Token.new`. The Ruby `initialize` methods rebuilt the keyword Hash,
 and each location kept its columns in a separate frozen Array. Lexers now call
 the constructor that `Data` defines. `token_kind :array` allocates the same
 number of objects as before, and its times stayed within the run-to-run range.
+
+## Whole-input scanning for generated struct tokens (2026-12-23)
+
+Generated `tokens` already collected `:array` tokens in one loop. This change
+does the same for `token_kind :struct` and carries the line and column from
+token to token. The setup matches the previous section: Ruby 4.0.10, median
+and range of five alternating processes, and a load average above 40.
+
+| Generated `tokens`, `token_kind :struct` | Before (ns per token) | After (ns per token) | Speedup |
+| --- | ---: | ---: | ---: |
+| JSON example, YJIT | 1,107 (1,004–1,201) | 688 (652–770) | 1.61× |
+| JSON example with non-ASCII strings, YJIT | 1,397 (1,285–1,517) | 772 (747–886) | 1.81× |
+| JSON example, interpreter | 2,138 (2,104–2,220) | 1,143 (1,055–1,217) | 1.87× |
+| JSON example with non-ASCII strings, interpreter | 2,550 (2,272–2,586) | 1,270 (1,225–1,343) | 2.01× |
+
+Rules with other Ruby actions leave the loop at their first match, so a lexer
+that starts with one keeps its previous speed. The remaining cost is the
+creation of about seven objects per token.

@@ -301,6 +301,42 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "batches struct tokens with the locations and cursor of separate next_token calls" do
+    source = <<~'RULES'
+      %token_kind struct
+      %%
+      [ \n]+  skip
+      é\n?  skip
+      [a-z]+  emit :WORD
+      [0-9]+  emit :INT, text.to_i
+      [字句\n]+  emit :KANJI
+      \"[^\"]*\"  emit :STRING, text.byteslice(1...-1)
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    cursor = %i[@position @match_start @match_end @text_start @text_line @text_column @line @column @bol]
+    with_lexer(source) do |klass|
+      ["ab 12\n\"x\ny\" cd\n\n", "ab é\n字句 12\n字 é\"é\n字\" cd"].each do |part|
+        input = (part * 20).freeze
+        batched = klass.new(input, filename: +"input.rb")
+        separate = klass.new(input, filename: "input.rb")
+        expected = []
+        while (token = separate.next_token)
+          expected << token
+        end
+
+        expect(klass.new(input).send(:__flexr_generated_token_batch).size).to eq(expected.size)
+        expect(batched.tokens).to eq(expected)
+        expect(cursor.map { |name| batched.instance_variable_get(name) })
+          .to eq(cursor.map { |name| separate.instance_variable_get(name) })
+        expect(batched.last_location.to_h.except(:filename)).to eq(separate.last_location.to_h.except(:filename))
+      end
+      klass.define_method(:last_location) { super().with(filename: "hook") }
+      expect(klass.new("ab " * 60).tokens.map { |item| item.location.filename }.uniq).to eq(["hook"])
+    end
+  end
+
   it "batches uppercase conversions without losing the original text" do
     specification = source.sub("text.to_i", "text.upcase").sub("[0-9]+", "[0-9][a-z]+")
     with_lexer(specification) do |lexer|

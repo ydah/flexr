@@ -12,6 +12,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.
 - `token_kind :struct` creates tokens faster and with a third fewer objects. Locations always store their columns, so `case location in {column_begin:}` works without `option :eager_columns`, which now has no effect.
+- `tokens` on a generated lexer with `token_kind :struct` scans whole inputs in one loop, as it already did for `:array`. The JSON example runs about 1.6 times as fast with YJIT and 1.9 times as fast without it.
 - `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
 - Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.
 

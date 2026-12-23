@@ -41,7 +41,8 @@ module Flexr
       end
 
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
-                 token_filters: false, stable_scan: false, batch_actions: nil, deferred_acceleration: false)
+                 token_filters: false, stable_scan: false, batch_actions: nil, struct_tokens: false,
+                 deferred_acceleration: false)
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           return <<~RUBY.lines.map { |line| indent + line }.join
@@ -373,7 +374,7 @@ module Flexr
         )
         lines.concat(selection.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}end"
-        lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body)) if batch_actions
+        lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens)) if batch_actions
         "#{lines.join("\n")}\n"
       end
 
@@ -457,7 +458,20 @@ module Flexr
                                       accept: accept << "end").map { |line| "    #{line}" }.join("\n")
       end
 
-      def token_batch_source(indent, actions, layout, memoized)
+      def token_batch_source(indent, actions, layout, memoized, struct)
+        emission = lambda do |value|
+          next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
+
+          <<~RUBY.lines(chomp: true).map { |line| "  #{line}" }
+            result << Flexr::Runtime::Token.__flexr_build(
+              type: FLEXR_BATCH_TYPES[winner], value: #{value},
+              location: Flexr::Runtime::Location.__flexr_build(
+                filename: filename, byte_begin: position, byte_end: ending,
+                line_begin: line, column_begin: column, line_end: line_end, column_end: column_end
+              )
+            )
+          RUBY
+        end
         cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
           match = "when #{ids.join(', ')}"
           case kind
@@ -466,10 +480,10 @@ module Flexr
           when :fallback
             [match, "  break"]
           when :literal
-            [match, "  result << [FLEXR_BATCH_TYPES[winner], FLEXR_BATCH_VALUES[winner]]"]
+            [match, *emission.call("FLEXR_BATCH_VALUES[winner]")]
           when :interior
             [match, "  length = ending - position - 2", "  length = 0 if length < 0",
-             "  result << [FLEXR_BATCH_TYPES[winner], source.byteslice(position + 1, length)]"]
+             *emission.call("source.byteslice(position + 1, length)")]
           when :float
             body = <<~RUBY
               length = ending - position
@@ -486,19 +500,45 @@ module Flexr
                 end
               end
               value ||= source.byteslice(position, length).to_f
-              result << [FLEXR_BATCH_TYPES[winner], value]
             RUBY
-            [match, *body.lines(chomp: true).map { |line| "  #{line}" }]
+            [match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value")]
           else
             value = { text: "text", integer: "text.to_i", upcase: "text.upcase" }.fetch(kind)
-            [match, "  text = source.byteslice(position, ending - position)", "  result << [FLEXR_BATCH_TYPES[winner], #{value}]"]
+            [match, "  text = source.byteslice(position, ending - position)", *emission.call(value)]
           end
         end
         mixed = actions.any? { |kind,| kind == :fallback }
         upcase = actions.any? { |kind,| kind == :upcase }
+        token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
+        progress = struct ? "[0, nil, nil, 1, 1, 0]" : "[0, nil, nil]"
+        if struct
+          breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS"
+          restore = <<~RUBY.gsub(/^(?!\A)/, "  ")
+            line = progress[3]
+            column = progress[4]
+            # No newline or multibyte character starts between position and plain.
+            plain = progress[5]
+            filename = @filename
+            filename = -filename if filename.is_a?(String) && !filename.frozen?
+            breaks = source.ascii_only? ? "\\n" : FLEXR_BATCH_BREAKS
+          RUBY
+          locate = <<~RUBY.gsub(/^(?!\A)/, "    ")
+            if ending > plain
+              plain = source.byteindex(breaks, position) || limit
+            end
+            if ending <= plain
+              line_end = line
+              column_end = column + ending - position
+            else
+              line_end, column_end = location_after(position, ending, line: line, column: column)
+            end
+          RUBY
+          advance = "line = line_end\n    column = column_end"
+          save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
+        end
         dispatch = cases.map { |line| "    #{line}" }.join("\n")
         <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
-          FLEXR_BATCH_OWNER = self
+          FLEXR_BATCH_OWNER = self#{breaks}
           FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] }.inspect}.freeze
           FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] }.inspect}.freeze
           FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
@@ -509,7 +549,7 @@ module Flexr
             source = @__flexr_stable_scan_source
             return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
               @stable_input_end >= 128 &&
-              @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+              @state == :initial && #{token_kinds} && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
               !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
               (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
               source.singleton_methods.empty? && @valid_utf8_input &&
@@ -519,7 +559,7 @@ module Flexr
             #{'return unless source.ascii_only? && String.instance_method(:upcase).source_location.nil?' if upcase}
             tables = self.class.__flexr_generated_tables.fetch(:initial)
             result = []
-            progress = [0, nil, nil]
+            progress = #{progress}
             limit = source.bytesize
             while progress[0] < limit
               status = __flexr_generated_token_chunk(source, limit, tables, result, progress)
@@ -549,6 +589,7 @@ module Flexr
           def __flexr_generated_token_chunk(source, limit, tables, result, progress)
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
+            #{restore}
             # Bound each call so the JIT reaches the matching loop during a large input.
             stop = position + 256
             stop = limit if stop > limit
@@ -559,13 +600,16 @@ module Flexr
           #{stable_loop(layout, memoized)}
               return unless winner
 
+              #{locate}
               text = nil
               case winner
           #{dispatch}
               end
               last_start = position
               position = ending
+              #{advance}
             end
+            #{save}
             progress[0] = position
             progress[1] = last_start if last_start
             progress[2] = text
