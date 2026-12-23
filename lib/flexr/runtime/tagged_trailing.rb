@@ -44,16 +44,19 @@ module Flexr
       # Defines scan_tagged_trailing. Standalone lexers embed the generated method instead of the kernel.
       ScanKernel.define(self, :tagged_trailing) if defined?(ScanKernel)
 
-      def start_tagged_trailer(frontier, acceptance, rule, cursor, position, tags)
+      def start_tagged_trailer(frontier, acceptance, rule, body_end, position, tags)
         dfa = rule.trailing_dfa || trailing_dfa(rule.trailing)
-        state = @lexer.__flexr_dfa_start(dfa, cursor, position)
-        bol = @lexer.__flexr_beginning_of_line_at?(cursor, position)
+        state = @lexer.__flexr_dfa_start(dfa, body_end, position)
+        byte = @lexer.buffer.getbyte(body_end)
+        return if dfa.accepts[state].empty? && !(byte && dfa.transition(state, byte))
+
+        bol = @lexer.__flexr_beginning_of_line_at?(body_end, position)
         key = [rule.index, state, bol]
-        return if frontier[key]&.body_end == cursor
+        return if frontier[key]&.body_end == body_end
 
         capture = rule.capture_patterns&.[](acceptance.pattern_index)
-        frontier[key] = Boundary.new(rule: rule, dfa: dfa, body_end: cursor, capture: capture,
-                                     snapshot: tags&.snapshot_at(acceptance, cursor))
+        frontier[key] = Boundary.new(rule: rule, dfa: dfa, body_end: body_end, capture: capture,
+                                     snapshot: tags&.snapshot_at(acceptance, body_end))
       end
 
       def each_body_acceptance(acceptances, cursor, position, buffer, expected)

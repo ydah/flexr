@@ -157,6 +157,13 @@ module Flexr
           lines << "#{indent}  return match if match"
         end
         lines << "#{indent}  return __flexr_generated_scan_simple(dfa, position) if @__flexr_generated_scan_simple"
+        if !captures && compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+          recovering = " && !@__flexr_generated_recover_simple" if recovery_only
+          lines << "#{indent}  if @__flexr_stable_scan_source && @valid_utf8_input && !@max_steps && !@cancellation &&"
+          lines << "#{indent}      !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)#{recovering}"
+          lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan"
+          lines << "#{indent}  end"
+        end
         if tagged
           lines << "#{indent}  tags = __flexr_tagged_captures(dfa) if respond_to?(:__flexr_tagged_captures, true)"
           lines << "#{indent}  running_tags = tags if tags&.tracking?" if track_tags

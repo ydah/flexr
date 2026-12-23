@@ -39,6 +39,7 @@ module Flexr
     SCANNER_SOURCES = {
       "runtime/interpreter.rb" => :interpreter, "runtime/recognizer.rb" => :recognizer,
       "runtime/backup_memo.rb" => :backup, "runtime/tagged_trailing.rb" => :tagged_trailing,
+      "runtime/last_acceptance.rb" => :last_acceptance,
       "runtime/shortest_match.rb" => :shortest, "runtime/firstmatch.rb" => :firstmatch
     }.freeze
 
@@ -624,6 +625,12 @@ module Flexr
       sources
     end
 
+    def conditional_ends?(compiled)
+      compiled.rules.any?(&:trailing) || compiled.machines.each_value.any? do |machine|
+        machine.dfa.starts || Runtime::ScanKernel.conditional_ends?(machine.dfa)
+      end
+    end
+
     def input_runtime_sources(parsed)
       sources = []
       sources << "runtime/input_stack.rb" if parsed.uses_input_stack || parsed.config.dig(:options, :input_stack)
@@ -641,6 +648,7 @@ module Flexr
       sources.push("automaton/tagged_dfa.rb", "runtime/tagged_captures.rb", "generated/tagged_capture_programs.rb") if
         compiled.rules.any?(&:tagged_capture_programs)
       sources << "runtime/tagged_trailing.rb" if effective_backend(parsed) != :firstmatch && compiled.rules.any?(&:trailing)
+      sources << "runtime/last_acceptance.rb" if effective_backend(parsed) != :firstmatch && conditional_ends?(compiled)
       sources << "runtime/parser_contexts.rb" if parser_contexts
       sources.push("dsl/shortest_states.rb", "runtime/shortest_match.rb") if parsed.config.dig(:options, :shortest_states)
       sources << "runtime/delegation.rb" if uses_delegation?(parsed)

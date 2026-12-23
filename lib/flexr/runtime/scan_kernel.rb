@@ -85,7 +85,7 @@ module Flexr
       # Longest match over a fixed byte source.
       def loop_source(layout:, backup: false, lazy: nil, winners: false, defer: true, track_tags: false,
                       profile_loops: false, captures: false, lexer: "", match: "@__flexr_generated_match",
-                      result: "best", indent: "", tail: nil)
+                      result: "best", indent: "", tail: nil, accept: nil)
         after = []
         if profile_loops
           after.push("if profile_loops && (strategy = profile_loops[current])",
@@ -93,13 +93,14 @@ module Flexr
         end
         after << "acceptance = #{winners ? 'winners[current]' : 'accepts[current].first'}"
         after.concat(backup_suffix("acceptance", lexer: lexer, update: true)) if backup
-        accept = ["next unless acceptance"]
-        if defer
-          accept.push("winner = acceptance", "winner_end = cursor")
+        if accept
+          # The caller selects the token after the loop.
+        elsif defer
+          accept = ["next unless acceptance", "winner = acceptance", "winner_end = cursor"]
           tail ||= ["return unless winner", "rule = #{winners ? 'winner' : 'rules.fetch(winner.rule_index)'}",
                   *record(match: match, start: "position", finish: "winner_end", assign: "="), "return best"]
         else
-          accept.concat(first_acceptance(match: match, captures: captures, track_tags: track_tags))
+          accept = ["next unless acceptance", *first_acceptance(match: match, captures: captures, track_tags: track_tags)]
           tail = ["return #{result}"]
         end
         lines = scan_loop(condition: "(byte = source.getbyte(cursor))", transition: transition(layout, lazy: lazy),
@@ -238,8 +239,26 @@ module Flexr
       }.freeze
 
       def fixed_source(layouts)
-        lines = ["def scan_fixed_source(machine, position, source)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
-                 "  rules = @rules", "  current = dfa.start", "  cursor = position"]
+        fixed_scanner(layouts, ["def scan_fixed_source(machine, position, source)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
+                                "  rules = @rules", "  current = dfa.start"], match: "@fast_match")
+          .push("private :scan_fixed_source")
+      end
+
+      # Longest match over a fixed source whose last accepting state has end conditions.
+      def last_acceptance_source(layouts)
+        accept = ["next unless acceptance", "outcome = outcomes[current]", "if outcome.trailers",
+                  "  return if trailer_starts?(outcome.trailers, source, cursor, position)", "  next unless outcome.rule", "end",
+                  "winner = outcome", "winner_state = current", "winner_end = cursor"]
+        tail = ["return unless winner",
+                "return consider_acceptances(machine, winner_state, winner_end, position, @lexer.buffer, nil) if winner.conditional",
+                "reusable_match(winner.rule, position, winner_end, winner_end) if @lexer.utf8_boundary?(winner_end)"]
+        head = ["def scan_last_acceptance(machine, position, source, outcomes)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
+                "  current = @lexer.__flexr_dfa_start(dfa, position)", "  winner = nil"]
+        [*fixed_scanner(layouts, head, accept: accept, tail: tail), ""].join("\n")
+      end
+
+      def fixed_scanner(layouts, head, **loop)
+        lines = [*head, "  cursor = position"]
         indent = layouts.one? ? "  " : "    "
         layouts.each_with_index do |name, index|
           test, tables = INTERPRETER_LAYOUTS.fetch(name)
@@ -253,10 +272,10 @@ module Flexr
           lines.concat(tables.map { |table| "#{indent}#{table}" })
           lines << "#{indent}memo_states = backup_memo_states_for(machine, #{lazy})"
           lines.concat(loop_source(layout: lazy ? :rows : name, backup: true, lazy: ("backup_memo_states_for(machine, true)" if lazy),
-                                   lexer: "@lexer.", match: "@fast_match", indent: indent))
+                                   lexer: "@lexer.", indent: indent, **loop))
         end
         lines << "  end" unless layouts.one?
-        lines.push("end", "private :scan_fixed_source")
+        lines << "end"
       end
 
       # The interpreter's conditioned scan: the generated conditions loop with
@@ -461,6 +480,10 @@ module Flexr
         lines.join("\n")
       end
 
+      def conditional_ends?(dfa)
+        dfa.accepts.any? { |acceptances| acceptances.any? { |acceptance| acceptance.bol_only || acceptance.end_anchor } }
+      end
+
       def indent(lines) = lines.map { |line| "  #{line}" }
 
       TARGETS = {
@@ -468,6 +491,7 @@ module Flexr
         recognizer: ["Flexr::Recognizer", :class],
         shortest: ["Flexr::Runtime::ShortestMatch", :module],
         tagged_trailing: ["Flexr::Runtime::TaggedTrailing", :module],
+        last_acceptance: ["Flexr::Runtime::LastAcceptance", :module],
         backup: ["Flexr::Runtime::BackupScanning", :module],
         firstmatch: ["Flexr::Runtime::Firstmatch", :module]
       }.freeze
@@ -478,6 +502,7 @@ module Flexr
         when :recognizer then recognizer_source
         when :shortest then shortest_source
         when :tagged_trailing then tagged_trailing_source
+        when :last_acceptance then last_acceptance_source(layouts)
         when :backup then backup_source
         when :firstmatch then firstmatch_source
         else raise ArgumentError, "unknown scan target: #{target.inspect}"

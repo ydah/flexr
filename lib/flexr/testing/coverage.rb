@@ -42,6 +42,8 @@ module Flexr
 
         def acceleration_enabled? = false
         def backup_memo_states_for(*) = nil
+        # The full scan reports every transition.
+        def scan_last_acceptance(*) = nil
 
         def scan_fixed_source(machine, position, source)
           super(@fast_machines[machine] ||= recording_fast_machine(machine), position, source)

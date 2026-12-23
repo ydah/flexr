@@ -1393,3 +1393,35 @@ could then not reuse its inline caches in later `next_token` calls. The first
 version of this change ran the JSON example at 0.70× for that reason. The check
 no longer creates the class, which also raised generated `tokens` for rules
 that mix `emit` with other Ruby code from 434 (426–440) to 326 (322–330) ns.
+
+## Conditions at the last accepting state (2026-12-24)
+
+One rule with trailing context, lookaround, an anchor, or `\b` moved its whole
+state to the general scan, which checks the conditions of every accepting state
+that a token passes. The scan now runs the plain DFA loop and checks only the
+last accepting state. It falls back to the general scan when that check fails,
+or when the next byte can start the trailing context of a rule. The general scan
+still handles IO input, invalid UTF-8, limits, captures, parser contexts, and
+explicit `accel` modes.
+
+Each lexer below has four plain rules and one conditional rule. The table
+compares `e70ebed` with this change on Ruby 4.0.10 with YJIT and String input:
+median and range of five alternating processes, in CPU nanoseconds per
+`next_token` call, at a load average between 26 and 72.
+
+| Conditional rule | Generated, before | Generated, after | Runtime, before | Runtime, after |
+| --- | ---: | ---: | ---: | ---: |
+| `[a-z]+/\(` | 2,900 (2,755–2,986) | 1,548 (1,498–1,581) | 2,486 (2,475–2,640) | 1,147 (1,138–1,512) |
+| `[a-z]+(?=\()` | 1,949 (1,879–2,004) | 769 (761–781) | 1,185 (1,157–1,197) | 712 (689–716) |
+| `^\#.*` | 1,232 (1,218–1,304) | 968 (944–1,016) | 1,325 (1,266–1,352) | 704 (661–707) |
+| `[a-z]+$` | 2,908 (2,821–2,935) | 1,125 (1,103–1,146) | 1,436 (1,375–1,491) | 961 (928–1,155) |
+| `if\b` | 2,366 (2,282–2,544) | 1,482 (1,391–1,511) | 2,081 (2,018–2,116) | 1,328 (1,251–1,554) |
+| None | 274 (271–282) | 276 (272–278) | 381 (373–391) | 380 (367–398) |
+
+With `accel auto`, the general scan could skip repeated characters with
+StringScanner, but it stopped doing so after nine short attempts. Input that
+mixes 10 KB words with short tokens did not slow down without the skip.
+
+Replacing the conditions loop in generated lexers with the interpreter was
+measured and rejected. It shortened each artifact by about 40 lines, but error
+recovery on the JSON example ran at 0.82× and IO input with a `^` rule at 0.70×.

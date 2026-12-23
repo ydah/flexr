@@ -190,6 +190,7 @@ RSpec.describe "single scan kernel" do
       Flexr::Recognizer => %i[walk],
       Flexr::Runtime::ShortestMatch => %i[scan_shortest shortest_trailing_length],
       Flexr::Runtime::TaggedTrailing => %i[scan_tagged_trailing],
+      Flexr::Runtime::LastAcceptance => %i[scan_last_acceptance],
       Flexr::Runtime::BackupScanning => %i[__flexr_backup_suffix],
       Flexr::Runtime::Firstmatch => %i[scan_firstmatch]
     }
@@ -198,7 +199,7 @@ RSpec.describe "single scan kernel" do
         expect(owner.instance_method(name).source_location.first).to eq(kernel_path), "#{owner}##{name}"
       end
     end
-    %w[interpreter recognizer shortest_match tagged_trailing backup_memo].each do |file|
+    %w[interpreter recognizer shortest_match tagged_trailing last_acceptance backup_memo].each do |file|
       source = File.read(File.expand_path("../lib/flexr/runtime/#{file}.rb", __dir__))
       expect(source).not_to match(/cursor \+= 1|getbyte\(cursor\)/), file
     end

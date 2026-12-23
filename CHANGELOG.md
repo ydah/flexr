@@ -21,6 +21,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `tokens` on a generated lexer with `token_kind :struct` scans whole inputs in one loop, as it already did for `:array`. The JSON example runs about 1.6 times as fast with YJIT and 1.9 times as fast without it.
 - `tokens` on a lexer class that is not generated collects tokens in one loop until the first rule with a block. A class whose rules only emit or skip runs about 4 times as fast with `:array` tokens and 1.5 to 2 times as fast with `:struct` tokens on inputs of 256 bytes or more.
 - `tokens` on a generated lexer whose rules mix `emit` with other Ruby code runs about 1.3 times as fast with YJIT.
+- Lexers with trailing context, lookahead, lookbehind, `^`, `$`, or `\b` scan String input about 1.3 to 2.5 times as fast with YJIT. One such rule slowed down every token of its state.
 - `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
 - Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.
 
