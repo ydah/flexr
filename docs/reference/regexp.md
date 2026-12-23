@@ -7,7 +7,7 @@ byte-oriented automaton. All matches start at the current lexer position.
 |---|---|---|
 | Literals, concatenation, alternation | Supported | |
 | Unnamed groups and `(?:...)` | Supported | Captures are treated as non-capturing and warn |
-| Character classes and ranges | Supported | Includes trailing `-`, POSIX classes, and `&&` intersection |
+| Character classes and ranges | Supported | Includes nested classes such as `[a-z[0-9]]`, trailing `-`, POSIX classes, and `&&` intersection |
 | Unicode `\p{...}` / `\P{...}` | Supported | Uses the vendored UCD snapshot. Accepts the names Ruby accepts, including binary properties, scripts, blocks (`In_...`), and `Age=...` |
 | `*`, `+`, `?` | Supported | Greedy forms only |
 | `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |

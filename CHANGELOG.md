@@ -12,6 +12,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - An invalid value in a rule-file declaration, such as `%backend fast`, now reports its line and exits with status 1. The CLI printed its usage text and exited with status 2.
 - `flexr check` and `flexr generate` warn with [`FLEXR-W028`](docs/reference/diagnostics.md#warnings) when a rule-file action enters a state that is not declared.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
+- Nested character classes such as `[a-z[0-9]]`, a leading `]` as in `[]a]`, and `[^...]` with `&&` now match what Ruby matches. Flexr accepted them and matched other text. A class with the `i` flag no longer matches `k` and `s` because of `\W`.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.
 - `token_kind :struct` creates tokens faster and with a third fewer objects. Locations always store their columns, so `case location in {column_begin:}` works without `option :eager_columns`, which now has no effect.
 - `tokens` on a generated lexer with `token_kind :struct` scans whole inputs in one loop, as it already did for `:array`. The JSON example runs about 1.6 times as fast with YJIT and 1.9 times as fast without it.

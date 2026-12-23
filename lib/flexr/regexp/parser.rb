@@ -317,22 +317,11 @@ module Flexr
         starting = @index - 1
         @class_depth += 1
         negated = consume?("^")
-        ranges = parse_class_union
-        while peek_prefix?("&&")
-          @index += 2
-          ranges = materialize_class_ranges(ranges, negated: negated)
-          negated = false
-          right = if consume?("[")
-            nested = parse_class
-            materialize_class_ranges(nested.ranges, negated: nested.negated)
-          else
-            materialize_class_ranges(parse_class_union, negated: false)
-          end
-          ranges = intersect_ranges(ranges, right)
-        end
+        ranges = parse_class_set
         expect("]")
         ranges = merge_ranges(ranges)
-        ranges = fold_ranges(ranges) if @options.anybits?(::Regexp::IGNORECASE)
+        # Ruby folds the outermost class, after its set operations.
+        ranges = fold_class(ranges, starting) if ignorecase? && @class_depth == 1
         node = AST::CharClass.new(ranges: ranges, negated: negated, loc: span(starting))
         @folded[node] = true if ignorecase? && !negated
         node
@@ -340,16 +329,57 @@ module Flexr
         @class_depth -= 1
       end
 
+      def parse_class_set
+        ranges = parse_class_union
+        while peek_prefix?("&&")
+          @index += 2
+          left = materialize_class_ranges(ranges, negated: false)
+          ranges = intersect_ranges(left, materialize_class_ranges(parse_class_union, negated: false))
+        end
+        ranges
+      end
+
+      # Members that come only from \w or \W do not fold between ASCII and other characters.
+      def fold_class(ranges, starting)
+        return fold_ranges(ranges) if @unicode || @encoding == Encoding::BINARY ||
+          !@source[starting...@index].match?(/\\w/i)
+
+        finish = @index
+        @index = starting + 1
+        consume?("^")
+        @without_word = true
+        crossing = parse_class_set
+        @index = finish
+        properties, concrete = ranges.partition { |range| range.first.is_a?(Module) }
+        within = [[[0, 0x7f]], [[0x80, 0x10ffff]]].flat_map do |side|
+          intersect_ranges(merge_ranges(fold_ranges(intersect_ranges(concrete, side))), side)
+        end
+        crossing = intersect_ranges(concrete, materialize_class_ranges(crossing, negated: false))
+        merge_ranges(properties + within + fold_ranges(crossing))
+      ensure
+        @without_word = false
+      end
+
       def parse_class_union
         ranges = []
-        until eof? || current == "]" || peek_prefix?("&&")
+        # Ruby reads ] as a literal when it comes first.
+        literal_bracket = @index if ["[", "^"].include?(@source[@index - 1])
+        until eof? || (current == "]" && @index != literal_bracket) || peek_prefix?("&&")
           if current == "[" && @source[@index, 2] == "[:"
             ranges.concat(parse_posix_class)
+            next
+          elsif consume?("[")
+            opening = @index
+            nested = parse_class
+            next if @without_word && nested.negated && @source[opening...@index].match?(/\\w/i)
+
+            ranges.concat(nested.negated ? materialize_class_ranges(nested.ranges, negated: true) : nested.ranges)
             next
           end
           first = parse_class_atom
           if consume?("-")
-            if current == "]"
+            raise_syntax("a character class range cannot end in a nested class") if current == "["
+            if current == "]" || peek_prefix?("&&")
               ranges.concat(first)
               ranges << [45, 45]
             else
@@ -407,7 +437,8 @@ module Flexr
       end
 
       def expand_class_range(first, last)
-        raise_syntax("character class range endpoints must be single characters") if first.length != 1 || last.length != 1
+        raise_syntax("character class range endpoints must be single characters") if
+          [first, last].any? { |atom| atom.length != 1 || atom.first.first.is_a?(Module) }
         lo = first.first.first
         hi = last.first.first
         raise_syntax("invalid character class range") if lo > hi
@@ -418,7 +449,6 @@ module Flexr
         concrete = ranges.flat_map do |range|
           if range.first == AST::Property
             property = Unicode::Property.ranges(range[2])
-            property = fold_ranges(property) if range[3]
             range[1] ? complement_ranges(property) : property
           else
             [range]
@@ -464,7 +494,7 @@ module Flexr
         end
         case char
         when "d", "D", "w", "W", "s", "S", "h", "H"
-          ranges = shorthand_ranges(char)
+          ranges = @without_word && char.casecmp?("w") ? [] : shorthand_ranges(char)
           @last_ranges = ranges
           nil
         when "p", "P"
