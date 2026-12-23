@@ -134,7 +134,7 @@ RSpec.describe "lex-style rule files" do
   end
 
   it "runs action blocks, shared actions, state lists and state blocks alike in every mode" do
-    rules = <<~'RULES'
+    rules = <<~RULES
       %x comment
       %s tag
       %%
@@ -188,7 +188,7 @@ RSpec.describe "lex-style rule files" do
   end
 
   it "reads the effects of a block of portable operations" do
-    rules = <<~'RULES'
+    rules = <<~RULES
       %x string
       %%
       "'"  {
@@ -205,7 +205,7 @@ RSpec.describe "lex-style rule files" do
       path = File.join(dir, "quotes.flexr")
       File.write(path, rules)
       expect(Flexr::Source.read(path).rules.map(&:action_steps)).to eq([
-        [[:begin_state, :string], [:emit, :OPEN]], [[:begin_state, :initial], [:emit, :CLOSE]]
+        [%i[begin_state string], %i[emit OPEN]], [%i[begin_state initial], %i[emit CLOSE]]
       ])
       errors = StringIO.new
       expect(Flexr::CLI.run(["check", path, "--portable"], out: StringIO.new, err: errors)).to eq(0), errors.string

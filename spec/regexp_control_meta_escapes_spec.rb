@@ -62,10 +62,11 @@ RSpec.describe "regexp control and meta escapes" do
   def ambiguous_control_sources(sources, options, inputs)
     return single_ractor_recompilation_changes(sources, options, inputs) if RUBY_VERSION < "4.1"
 
-    sources.grep(/\\(?:c|C-)(?:\?|\\[0-7x])/).reject do |source|
+    ambiguous = sources.grep(/\\(?:c|C-)(?:\?|\\[0-7x])/).select do |source|
       regexp = ruby_regexp(source, options)
-      regexp.is_a?(RegexpError) || regexp.fixed_encoding?
-    end.to_h { |source| [source, nil] }
+      regexp.is_a?(Regexp) && !regexp.fixed_encoding?
+    end
+    ambiguous.to_h { |source| [source, nil] }
   end
 
   {
