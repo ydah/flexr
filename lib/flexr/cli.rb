@@ -101,6 +101,7 @@ module Flexr
       "--targets" => [%i[skeleton], "the skeleton command"],
       "--verify" => [%i[skeleton], "the skeleton command"],
       "--from" => [%i[import], "import"],
+      "--draft" => [%i[import], "import"],
       "--to" => [%i[export], "export"],
       "--token-map" => [%i[export], "export"],
       "--portable" => [%i[check], "check"],
@@ -195,6 +196,8 @@ module Flexr
             targets.empty? || !(targets - %w[ruby js]).empty?
 
           command_args[:targets] = targets.map(&:to_sym)
+        when "--draft"
+          command_args[:draft] = true
         when "--from"
           options.import_format = required_argument!(args, argument).to_sym
         when "--to"
@@ -296,14 +299,14 @@ module Flexr
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
-        return EXIT_FAILURE unless result.complete?
+        return EXIT_FAILURE unless result.complete? || command_args[:draft]
 
         if output
           ArtifactWriter.write!(output, result.source, source_path: spec)
         else
           out.write(result.source)
         end
-        EXIT_OK
+        result.complete? ? EXIT_OK : EXIT_FAILURE
       when :generate
         target = output || if options.overrides[:target] == "js"
           ArtifactWriter.default_javascript_path(spec)
@@ -947,6 +950,7 @@ module Flexr
               --target 3.0            report migration requirements (static check only)
               --portable              list constructs that non-Ruby targets cannot reproduce (check only)
               --from oedipus_lex      read an oedipus_lex .rex file (import only)
+              --draft                 write an incomplete result; its untranslated actions raise (import only)
               --to TARGET             rouge | textmate | monarch (export only)
               --token-map PATH       JSON mapping of token kinds and channels (export only)
       USAGE

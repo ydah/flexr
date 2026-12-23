@@ -192,6 +192,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--residuals` | Show remaining DFA expressions | Explain and trace |
 | `--verify` | Execute the generated cases in all three modes | Skeleton |
 | `--from oedipus_lex` | Select the oedipus_lex `.rex` dialect | Import |
+| `--draft` | Write an incomplete flex or Rexical import. Its untranslated actions raise, and the exit status stays 1 | Import |
 | `--to TARGET` | `rouge` (default), `textmate`, `monarch` | Export |
 | `--token-map PATH` | JSON mapping of token kinds and channels | Export |
 | `--parser PARSER` | `lrama` or `racc` | New project |
@@ -242,6 +243,7 @@ Options:
       --target 3.0            report migration requirements (static check only)
       --portable              list constructs that non-Ruby targets cannot reproduce (check only)
       --from oedipus_lex      read an oedipus_lex .rex file (import only)
+      --draft                 write an incomplete result; its untranslated actions raise (import only)
       --to TARGET             rouge | textmate | monarch (export only)
       --token-map PATH       JSON mapping of token kinds and channels (export only)
 <!-- flexr-help:end -->

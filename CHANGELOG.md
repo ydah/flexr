@@ -11,6 +11,9 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Rule files accept `%option caseless` to ignore case in every pattern. `flexr import` translates it and no longer rejects flex files over `noyywrap` and other options that need no translation.
 - An invalid value in a rule-file declaration, such as `%backend fast`, now reports its line and exits with status 1. The CLI printed its usage text and exited with status 2.
 - `flexr check` and `flexr generate` warn with [`FLEXR-W028`](docs/reference/diagnostics.md#warnings) when a rule-file action enters a state that is not declared.
+- `flexr import` keeps the meaning of more flex patterns. It read trailing context such as `ab/cd` as a literal slash, applied the `*` in `"ab"*` to `b` alone, and read `"\n"` as two characters. It also rejected `\"` and `[[]`.
+- `flexr import` translates `yylval` assignments such as `yylval.n = atoi(yytext); return INT;`, `yy_push_state`, `yy_pop_state`, and escaped characters such as `return '\n';`. It now reports C variable assignments and calls that it wrote as Ruby before.
+- `flexr import --draft` writes an incomplete import, in which each untranslated action raises an error that quotes the C code.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - Nested character classes such as `[a-z[0-9]]`, a leading `]` as in `[]a]`, and `[^...]` with `&&` now match what Ruby matches. Flexr accepted them and matched other text. A class with the `i` flag no longer matches `k` and `s` because of `\W`.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.

@@ -437,7 +437,7 @@ RSpec.describe "adversarial boundary coverage" do
       # declaration comment
       %%
       <STRING,INITIAL>"<" { BEGIN(STRING); }
-      <*>{DIGIT}+ { value = yytext; length = yyleng; yyless(1); yymore(); ECHO; return A; }
+      <*>{DIGIT}+ { yyless(yyleng - 1); yymore(); ECHO; return A; }
       "q"
       return B;
       . ;
@@ -448,7 +448,7 @@ RSpec.describe "adversarial boundary coverage" do
 
     result = Flexr::Importer.import(flex_path)
     expect(result.complete?).to be(false)
-    expect(result.source).to include("begin_state :STRING", "text.bytesize", "less(1)", "more", "echo", "<<EOF>>", "%s INCLUSIVE")
+    expect(result.source).to include("begin_state :STRING", "less(text.bytesize - 1)", "more", "echo", "<<EOF>>", "%s INCLUSIVE")
     expect(result.warnings).to include("unsupported flex option bison-bridge")
 
     rex_path = File.join(Dir.tmpdir, "flexr-importer-coverage-#{Process.pid}.rex")

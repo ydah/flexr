@@ -122,6 +122,79 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "imports a scanner that flex tokenizes the same way" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, <<~'LEX')
+        /* Two lines
+         * of comment */
+        %{
+        static int depth = 0;
+        %}
+        %option noyywrap nodefault stack outfile="lex.c" prefix="cc"
+        %x COMMENT STR
+        DIGIT  [0-9]
+        %%
+        "/*"            { yy_push_state(COMMENT); }
+        <COMMENT>"*/"   { yy_pop_state(); }
+        <COMMENT>.|\n   { /* skip } */ }
+        \"              { BEGIN(STR); yymore(); }
+        <STR>\\.        { yymore(); }
+        <STR>[^\\"\n]+  { yymore(); }
+        <STR>\"         { BEGIN(INITIAL); return STRING; }
+        "{"             { return '{'; }  // brace
+        "}"             { return '}'; }
+        [[]             { return yytext[0]; }
+        "ab"+           { return PAIRS; }
+        [a-z]{+}[_]/"(" return CALL;
+        [a-z]{-}[xy]+   { yylval.sval = strdup(yytext); return ID; }
+        end$            return END;
+        0x[0-9a-f]+     { yylval->ival = strtol(yytext, NULL, 16); return INT; }
+        {DIGIT}+        { yylval.ival = atoi(yytext); return INT; }
+        {DIGIT}+"."{DIGIT}+  {
+                          yylval.fval = atof(yytext);
+                          return FLOAT;
+                        }
+        a\ b            return SPACED;
+        "\n"            { ++line_count; return '\n'; }
+        " "
+        "("             return OPEN;
+        <<EOF>>         { return 0; }
+      LEX
+
+      status, _output, errors = run_cli("import", path, "-o", output_path)
+      expect([status, errors]).to eq([0, "warning: dropped line counter line_count; the lexer tracks lineno\n"])
+
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      input = "abab { [ 0x1f 12 1.5 /* } */ \"a\\\"b\" }f(a bend\nz"
+      expect(lexer.new(input).tokens).to eq([
+        [:PAIRS, "abab"], ["{", "{"], ["[", "["], [:INT, 31], [:INT, 12], [:FLOAT, 1.5], [:STRING, '"a\"b"'],
+        ["}", "}"], [:CALL, "f"], [:OPEN, "("], [:SPACED, "a b"], [:END, "end"], ["\n", "\n"], [:ID, "z"]
+      ])
+    end
+  end
+
+  it "writes an incomplete import only as a draft whose untranslated actions raise" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, "%%\n  int count = 0;\n[0-9]+  { count = 1; return INT; }\n[a-z]+  return ID;\n")
+
+      expect(run_cli("import", path, "-o", output_path).first).to eq(1)
+      expect(File.exist?(output_path)).to be(false)
+
+      status, _output, errors = run_cli("import", path, "--draft", "-o", output_path)
+      expect(status).to eq(1)
+      expect(errors).to include("C code between rules is not imported: int count = 0;",
+                                "FLEXR-TODO: manual action translation required: count = 1; return INT;")
+
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect(lexer.new("ab").tokens).to eq([[:ID, "ab"]])
+      expect { lexer.new("1").tokens }.to raise_error(RuntimeError, /FLEXR-TODO.*count = 1/)
+    end
+  end
+
   it "reports an imported shared action without a following rule" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")
@@ -159,13 +232,13 @@ RSpec.describe Flexr::CLI do
       %option yylineno noyywrap nounput noinput
       %option case-insensitive
       %%
-      .    { value = lineno; return TOKEN; }
+      .    { return TOKEN; }
     LEX
 
     status, output, errors = run_cli("import", path)
 
     expect(status).to eq(0)
-    expect(output).to include("%option caseless", "value = lineno", "emit :TOKEN")
+    expect(output).to include("%option caseless", "emit :TOKEN")
     expect(errors).to be_empty
   ensure
     FileUtils.rm_f(path)

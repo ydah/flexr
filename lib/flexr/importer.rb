@@ -10,8 +10,22 @@ module Flexr
 
     # Flexr behaves this way already, or the option only tunes the generated C.
     IGNORED_FLEX_OPTIONS = %w[yylineno noyywrap nounput noinput noyy_top_state case-sensitive nocaseless
-                              never-interactive batch 8bit warn nowarn noline].freeze
-    private_constant :IGNORED_FLEX_OPTIONS
+                              never-interactive batch 8bit warn nowarn noline nodefault stack
+                              outfile prefix header-file].freeze
+    CLASS = /\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]/m
+    REGEXP_ATOM = /\\.|#{CLASS}/m
+    FLEX_ATOM = /\\(?:[0-7]{1,3}|x\h{1,2}|.)|"(?:\\.|[^"\\])*"|#{CLASS}/m
+    FLEX_TOKEN = /#{FLEX_ATOM}|\{[^{}]*\}|\(\?[a-z-]*:|./m
+    C_TOKEN = %r{"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*}m
+    C_EXPRESSION = /(?:'(?:\\.|[^'\\])*'|[^;'])+/
+    LINE_COUNTER = /(?:\+\+\s*(\w*line\w*)|\b(\w*line\w*)\s*\+\+)\s*(?:;|\z)/i
+    EMITTED_TYPE = /:\w+|'(?:\\['\\]|[^'\\])'|"\\\w"|text\[0\]/
+    EMITTED_VALUE = /text(?:\.to_[if](?:\(\d+\))?)?|-?\d+/
+    TRANSLATED_STATEMENT = /emit\ #{EMITTED_TYPE}(?:,\ (?:#{EMITTED_VALUE}))?|skip|echo|more|pop_state|
+                            less\((?:text\.bytesize|[\d\s+-])+\)|(?:begin|push)_state\ :\w+/x
+    TRANSLATED_ACTION = /\A\s*(?:(?:#{TRANSLATED_STATEMENT})?\s*(?:[;\n]\s*|\z))*\z/
+    private_constant :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN, :C_EXPRESSION,
+                     :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
     def self.import(path, from: nil)
       return new(path, File.binread(path)).run unless from
@@ -38,6 +52,7 @@ module Flexr
       @rules = []
       @eof_rules = []
       @shared = []
+      @flex = true
     end
 
     def run
@@ -68,6 +83,7 @@ module Flexr
     end
 
     def parse_rexical
+      @flex = false
       @warnings << "Rexical uses first-match semantics; imported rules will use flexr longest-match semantics"
       @source.scan(/^\s*macro\s*\n(.*?)^\s*end\s*$/m) do |body|
         body.first.each_line do |line|
@@ -85,6 +101,10 @@ module Flexr
     end
 
     def parse_declarations(text)
+      text = text.gsub(%r{^%(?:top)?\{[^\n]*\n.*?^%?\}[^\n]*\n?|^\s*/\*.*?\*/}m) do |block|
+        add_comment_block(block, "declaration")
+        "\n"
+      end
       text.each_line do |line|
         stripped = line.strip
         case stripped
@@ -118,7 +138,20 @@ module Flexr
       while index < lines.length
         line = lines[index]
         index += 1
-        next if line.strip.empty? || line.lstrip.start_with?("/*")
+        next if line.strip.empty?
+
+        if line.match?(%r{\A\s*(?:/\*|%\{)})
+          finish = line.lstrip.start_with?("%") ? /^\s*%\}/ : %r{\*/}
+          warn_incomplete("C code between rules is not imported: #{line.strip}") if line.lstrip.start_with?("%")
+          until line.match?(finish) || index >= lines.length
+            line = lines[index]
+            index += 1
+          end
+          next
+        elsif @flex && @scopes.empty? && line.match?(/\A[ \t]/)
+          warn_incomplete("C code between rules is not imported: #{line.strip}")
+          next
+        end
 
         if (scope = line.strip[/\A<[^<>]+>(?=\{\z)/])
           @scopes << extract_states(scope).first
@@ -131,6 +164,8 @@ module Flexr
         pattern, action = split_rule_line(line)
         if pattern && action
           action, index = collect_action(action, lines, index)
+        elsif pattern && @flex
+          action = ";"
         elsif pattern
           pending_pattern = pattern
           next
@@ -156,30 +191,30 @@ module Flexr
     def collect_action(action, lines, index)
       return [action, index] unless action.lstrip.start_with?("{")
 
-      depth = brace_delta(action)
-      while depth.positive? && index < lines.length
+      action = "#{action}\n"
+      while brace_delta(action).positive? && index < lines.length
         action = "#{action}#{lines[index]}"
-        depth += brace_delta(lines[index])
         index += 1
       end
-      warn_incomplete("unterminated flex action") if depth.positive?
+      warn_incomplete("unterminated flex action") if brace_delta(action).positive?
       [action, index]
     end
 
     def add_rule(pattern, action)
-      states, pattern = extract_states(pattern.strip)
+      states, pattern = extract_states(pattern)
       rule = { states: (@scopes.flatten + states).uniq }
       if pattern == "<<EOF>>"
         @eof_rules << rule
       else
         expanded = expand_macros(pattern)
-        rule.update(pattern: normalize_pattern(expanded), raw_pattern: expanded)
+        translated = @flex ? normalize_pattern(expanded) : Importer.rule_pattern(expanded)
+        rule.update(pattern: translated, raw_pattern: expanded)
         @rules << rule
       end
       @shared << rule
       return if action.strip == "|"
 
-      translated, complete = translate_action(action)
+      translated, complete = translate_action(action, eof: @shared.all? { |shared| !shared.key?(:pattern) })
       @complete = false unless complete
       @shared.each { |shared| shared[:action] = translated }
       @shared.clear
@@ -192,57 +227,85 @@ module Flexr
       names = match[1].split(",").map(&:strip)
       names = ["INITIAL", *@states.keys] if names.include?("*")
       names = names.map { |name| name == "INITIAL" ? :initial : name.to_sym }
-      [names, pattern.delete_prefix(match[0]).strip]
+      [names, pattern.delete_prefix(match[0])]
     end
 
     def expand_macros(pattern)
-      result = pattern.dup
+      atom = @flex ? FLEX_ATOM : REGEXP_ATOM
+      result = pattern
       10.times do
         before = result
-        @macros.sort_by { |name, _| -name.length }.each do |name, expression|
-          result = result.gsub("{#{name}}", "(?:#{expression})")
+        result = result.gsub(/#{atom}|\{([A-Za-z_][\w-]*)\}/m) do |part|
+          expression = @macros[::Regexp.last_match(1)]
+          next part unless expression
+
+          @flex && expression.match?(/\A\^|\$\z/) ? expression : "(?:#{expression})"
         end
         break if before == result
       end
-      warn_incomplete("unresolved flex macro in #{pattern}") if result.match?(/\{[A-Za-z_]\w*\}/)
+      warn_incomplete("unresolved flex macro in #{pattern}") if result.gsub(atom, "").match?(/\{[A-Za-z_][\w-]*\}/)
       result
     end
 
     def normalize_pattern(pattern)
-      return "" if pattern == ""
-
-      result = +""
-      index = 0
-      class_depth = 0
-      while index < pattern.length
-        if pattern[index] == '"' && class_depth.zero?
-          finish = index + 1
-          escaped = false
-          while finish < pattern.length
-            char = pattern[finish]
-            break if char == '"' && !escaped
-
-            escaped = char == "\\" && !escaped
-            escaped = false unless char == "\\"
-            finish += 1
-          end
-          if finish >= pattern.length
-            warn_incomplete("unterminated quoted flex pattern: #{pattern}")
-            return pattern.inspect
-          end
-          result << ::Regexp.escape(unescape_flex(pattern[(index + 1)...finish]))
-          index = finish + 1
-        else
-          class_depth += 1 if pattern[index] == "["
-          class_depth -= 1 if pattern[index] == "]" && class_depth.positive?
-          result << pattern[index]
-          index += 1
-        end
-      end
-      Importer.rule_pattern(result)
+      tokens = pattern.scan(FLEX_TOKEN)
+      warn_incomplete("unterminated quoted flex pattern: #{pattern}") if tokens.include?('"')
+      # In flex, $ needs a newline after the match and does not accept the end of input.
+      tokens = [*tokens[0...-1], "/", "\\n"] if tokens.last == "$"
+      anchored = tokens.first == "^"
+      tokens = tokens.drop(1) if anchored
+      slash = tokens.index("/") || tokens.length
+      head = flex_regexp(tokens[0...slash])
+      head = "(?:#{head})" if anchored && tokens[0...slash].include?("|")
+      body = "#{'^' if anchored}#{Importer.rule_pattern(head)}"
+      slash < tokens.length ? "#{body}/#{Importer.rule_pattern(flex_regexp(tokens.drop(slash + 1)))}" : body
     end
 
-    def translate_action(action)
+    def flex_regexp(tokens)
+      parts = []
+      tokens.each_with_index do |token, index|
+        parts << case token
+        when /\A"./m
+          literal = token[1...-1].gsub(/\\(?:[0-7]{1,3}|x\h{1,2}|.)/m) { |escape| flex_escape(escape) }
+          escaped = ::Regexp.escape(literal)
+          literal.length != 1 && tokens[index + 1]&.match?(/\A(?:[*+?]|\{\d)/) ? "(?:#{escaped})" : escaped
+        when /\A\[./m
+          operator = tokens[index - 1] if index.positive?
+          next parts << flex_class(token) unless ["{-}", "{+}"].include?(operator)
+
+          left = parts.pop
+          operator == "{+}" ? "[#{left}#{flex_class(token)}]" : "[#{left}&&[^#{flex_class(token)}]]"
+        when "{-}", "{+}" then next
+        when /\A\\/ then ::Regexp.escape(flex_escape(token))
+        when /\A\(\?/ then token.tr("s", "m")
+        when "^", "$" then "\\#{token}"
+        else token
+        end
+      end
+      parts.join
+    end
+
+    def flex_class(token)
+      negated = token.start_with?("[^")
+      body = token[(negated ? 2 : 1)...-1].gsub(/\[:\^?\w+:\]|\\(?:[0-7]{1,3}|x\h{1,2}|.)|[\[\]&]/m) do |part|
+        next part if part.start_with?("[:")
+
+        character = part.start_with?("\\") ? flex_escape(part) : part
+        character.match?(/[\[\]&^\\-]/) ? "\\#{character}" : ::Regexp.escape(character)
+      end
+      "[#{'^' if negated}#{body}]"
+    end
+
+    def flex_escape(escape)
+      case (name = escape[1..])
+      when /\A[0-7]+\z/ then (name.oct & 0xff).chr(Encoding::UTF_8)
+      when /\Ax\h/ then name[1..].hex.chr(Encoding::UTF_8)
+      else { "a" => "\a", "b" => "\b", "f" => "\f", "n" => "\n", "r" => "\r", "t" => "\t", "v" => "\v" }.fetch(name, name)
+      end
+    end
+
+    def translate_action(action, eof: false)
+      action = action.to_s.gsub(C_TOKEN) { |token| token.start_with?("/") ? " " : token } if @flex
       value = action.to_s.strip
       return ["skip", true] if value.empty? || value == ";"
 
@@ -251,35 +314,62 @@ module Flexr
       else
         value
       end
+      translated = translate_c(body, eof: eof)
+      complete = if @flex
+        translated.match?(TRANSLATED_ACTION)
+      else
+        translated.match?(/\A\s*(?:emit\b|skip\b|echo\b|more\b|less\b|begin_state\b|[A-Za-z_]\w*\s*=|#|\z)/)
+      end
+      unless complete
+        source = body.strip.gsub(/\s*\n\s*/, " ")
+        warn_incomplete("FLEXR-TODO: manual action translation required: #{source}")
+        return ["raise #{"FLEXR-TODO: translate imported action: #{source}".inspect}", false]
+      end
+      action = translated.lines.map { |line| line.strip.delete_suffix(";") }.reject(&:empty?).join("; ")
+      [action.empty? ? "skip" : action, true]
+    end
+
+    def translate_c(body, eof:)
       translated = body.dup
       translated.gsub!(/\byytext\b/, "text")
       translated.gsub!(/\byyleng\b/, "text.bytesize")
-      translated.gsub!(/\byylineno\b/, "lineno")
+      translated.gsub!(/\byylineno\b(?!\s*\+\+)/, "lineno")
       translated.gsub!(/\bBEGIN(?:\s*\(\s*(\w+)\s*\)|\s+(\w+))/) do
-        state = ::Regexp.last_match(1) || ::Regexp.last_match(2)
-        "begin_state :#{%w[INITIAL 0].include?(state) ? 'initial' : state}"
+        "begin_state #{state_expression(::Regexp.last_match(1) || ::Regexp.last_match(2))}"
       end
+      translated.gsub!(/\byy_push_state\s*\(\s*(\w+)\s*\)/) { "push_state #{state_expression(::Regexp.last_match(1))}" }
+      translated.gsub!(/\byy_pop_state\s*\(\s*\)/, "pop_state")
       translated.gsub!(/\byyless\s*\(\s*([^)]*)\)/, 'less(\1)')
       translated.gsub!(/\byymore\s*\(\s*\)/, "more")
       translated.gsub!(/\bECHO\b/, "echo")
-
-      returns = translated.scan(/\breturn\s+([^;]+);?/)
-      translated.gsub!(/\breturn\s+([^;]+);?\s*/) { "emit #{token_expression(::Regexp.last_match(1))}\n" }
-      translated.gsub!(/\breturn\s*;/, "skip\n")
-
-      complete = true
-      unless translated.match?(/\A\s*(?:emit\b|skip\b|echo\b|more\b|less\b|begin_state\b|[A-Za-z_]\w*\s*=|#|\z)/)
-        warn_incomplete("FLEXR-TODO: manual action translation required: #{body.strip}")
-        translated = "# FLEXR-TODO: translate imported action: #{body.strip.inspect}\n  skip"
-        complete = false
+      if @flex
+        translated.gsub!(LINE_COUNTER) do
+          @warnings << "dropped line counter #{::Regexp.last_match(1) || ::Regexp.last_match(2)}; the lexer tracks lineno"
+          ""
+        end
+        translated.gsub!(/\b(?:return\s*\(?\s*0\s*\)?|yyterminate\s*\(\s*\))\s*(?:;|\z)/, "") if eof
+        translated.gsub!(/\byylval(?:(?:\.|->)\w+)*\s*=\s*(#{C_EXPRESSION});\s*return\b\s*(#{C_EXPRESSION});?\s*/) do |source|
+          type, value = ::Regexp.last_match.values_at(2, 1)
+          (value = c_value(value)) ? "emit #{token_expression(type)}, #{value}\n" : source
+        end
       end
-      if returns.any? && translated.scan(/\bemit\b/).empty?
-        warn_incomplete("FLEXR-TODO: could not translate flex return action: #{body.strip}")
-        translated = "# FLEXR-TODO: translate imported action: #{body.strip.inspect}\n  skip"
-        complete = false
+      translated.gsub!(/\breturn\b\s*(#{C_EXPRESSION});?\s*/) { "emit #{token_expression(::Regexp.last_match(1))}\n" }
+      translated.gsub(/\breturn\s*;/, "skip\n")
+    end
+
+    def state_expression(name)
+      ":#{%w[INITIAL 0].include?(name) ? 'initial' : name}"
+    end
+
+    # The Ruby value of a C expression that converts the matched text.
+    def c_value(expression)
+      case expression.strip
+      when /\A(?:x?strdup\s*\(\s*text\s*\)|text|-?\d+)\z/ then expression[/text|-?\d+/]
+      when /\A(?:atoi|atol|atoll)\s*\(\s*text\s*\)\z/ then "text.to_i"
+      when /\Astrto(?:l|ll|ul|ull)\s*\(\s*text\s*,\s*(?:NULL|0)\s*,\s*(8|10|16)\s*\)\z/
+        ::Regexp.last_match(1) == "10" ? "text.to_i" : "text.to_i(#{::Regexp.last_match(1)})"
+      when /\A(?:atof\s*\(\s*text|strtod\s*\(\s*text\s*,\s*(?:NULL|0))\s*\)\z/ then "text.to_f"
       end
-      action = translated.lines.map { |line| line.strip.delete_suffix(";") }.reject(&:empty?).join("; ")
-      [action.empty? ? "skip" : action, complete]
     end
 
     def render
@@ -300,7 +390,13 @@ module Flexr
 
     def token_expression(value)
       value = value.strip
-      value.match?(/\A[A-Za-z_]\w*\z/) ? ":#{value}" : value
+      value = value[1...-1].strip if @flex && value.match?(/\A\([^()]*\)\z/)
+      return ":#{value}" if value.match?(/\A[A-Za-z_]\w*\z/)
+      return value unless @flex
+      return "text[0]" if value.match?(/\A(?:\*\s*text|text\s*\[\s*0\s*\])\z/)
+
+      # Ruby reads escapes such as \n only between double quotes.
+      value.match?(/\A'\\[abfnrtv]'\z/) ? "\"#{value[1...-1]}\"" : value
     end
 
     def add_comment_block(text, label)
@@ -315,8 +411,8 @@ module Flexr
     end
 
     def parse_flex_options(text)
-      text.split(/[\s,]+/).reject(&:empty?).each do |option|
-        next if IGNORED_FLEX_OPTIONS.include?(option)
+      text.scan(/[^\s,="]+(?:\s*=\s*(?:"[^"]*"|[^\s,]+))?/).each do |option|
+        next if IGNORED_FLEX_OPTIONS.include?(option[/\A[^\s=]+/])
         next @caseless = true if %w[caseless case-insensitive].include?(option)
 
         warn_incomplete("unsupported flex option #{option}")
@@ -463,36 +559,17 @@ module Flexr
     end
 
     def split_rule_line(line)
-      source = line.strip
+      source = line.lstrip
       return [nil, nil] if source.empty?
 
-      quote = nil
-      class_depth = 0
-      escaped = false
-      source.each_char.with_index do |char, index|
-        if quote
-          quote = nil if char == quote && !escaped
-        elsif char == '"' && class_depth.zero?
-          quote = char
-        elsif char == "["
-          class_depth += 1
-        elsif char == "]" && class_depth.positive?
-          class_depth -= 1
-        elsif char.match?(/\s/) && class_depth.zero?
-          return [source[0...index], source[index..].strip]
-        end
-        escaped = char == "\\" && !escaped
-        escaped = false unless char == "\\"
-      end
-      [source, nil]
+      pattern = source[/\A(?:#{@flex ? FLEX_ATOM : REGEXP_ATOM}|\S)+/m]
+      action = source.delete_prefix(pattern).strip
+      [pattern, (action unless action.empty?)]
     end
 
     def brace_delta(text)
-      text.count("{") - text.count("}")
-    end
-
-    def unescape_flex(text)
-      text.gsub(/\\([\\"])/, '\\1')
+      code = text.gsub(C_TOKEN, "")
+      code.count("{") - code.count("}")
     end
 
     def normalize_rexical_line(line)

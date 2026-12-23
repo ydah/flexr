@@ -9,19 +9,44 @@ flexr lexer.flexr -o lexer.rb
 ```
 
 Common rules and actions are translated, including `return`, `BEGIN`,
-`yyless`, `yymore`, `ECHO`, and `|`. State lists and `<STATE>{` blocks keep
-their meaning. The importer preserves header and footer text as
+`yyless`, `yymore`, `ECHO`, `yy_push_state`, `yy_pop_state`, and `|`. State
+lists and `<STATE>{` blocks keep their meaning. The importer preserves header and footer text as
 Ruby comments where possible. Run the result through `flexr check` before
 loading it.
 
+Patterns keep their flex meaning, including quoted text, trailing context such
+as `ab/cd`, and the class operators `{-}` and `{+}`. The importer writes a final
+`$` as `/\n`, because flex does not match `$` at the end of input without a
+newline.
+
+An assignment to `yylval` followed by `return` becomes the token value:
+
+| flex action | Rule-file action |
+| --- | --- |
+| `yylval.n = atoi(yytext); return INT;` | `emit :INT, text.to_i` |
+| `yylval.n = strtol(yytext, NULL, 16); return INT;` | `emit :INT, text.to_i(16)` |
+| `yylval.d = atof(yytext); return FLOAT;` | `emit :FLOAT, text.to_f` |
+| `yylval.s = strdup(yytext); return ID;` | `emit :ID, text` |
+
+Flexr tracks lines, so the importer drops a counter such as `++lineno;` and
+prints a warning. Text that no rule matches is an error in Flexr. In flex the
+default rule prints it, unless `%option nodefault` is set.
+
 `%option caseless` (or `case-insensitive`) is kept. Options that describe
 Flexr's normal behavior or only tune the generated C, such as `yylineno`,
-`noyywrap`, `nounput`, and `noinput`, need no translation. Any other option,
+`noyywrap`, `nodefault`, `stack`, and `prefix`, need no translation. Any other option,
 such as `reentrant`, makes the import incomplete.
 
-Untranslated C actions are emitted as `FLEXR-TODO`; the command returns status 1
-and does not create or overwrite the requested output file. Complete the Ruby
-action manually and repeat the check. Also review rule overlaps: flexr uses
+Other C actions are reported as `FLEXR-TODO`; the command returns status 1
+and does not create or overwrite the requested output file. Add `--draft` to
+write the file anyway:
+
+```sh
+flexr import scanner.l --draft -o lexer.flexr
+```
+
+An untranslated action in the draft raises an error that quotes the C code.
+Replace each one with Ruby and run `flexr check`. Also review rule overlaps: flexr uses
 longest-match semantics, which can differ from a flex specification that relies
 on rule order.
 
@@ -35,7 +60,6 @@ The importer does not translate `REJECT`. For this flex rule:
 
 ```text
 warning: FLEXR-TODO: manual action translation required: if (is_unit(yytext)) return SIZE; REJECT;
-warning: FLEXR-TODO: could not translate flex return action: if (is_unit(yytext)) return SIZE; REJECT;
 ```
 
 Rewrite the action with `reject!`, and call `reject!` before the action emits

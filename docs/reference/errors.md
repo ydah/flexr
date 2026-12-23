@@ -95,6 +95,8 @@ the last matched piece consumes the input and no new scan starts.
 ## Import failures
 
 `flexr import` reports untranslated actions as `FLEXR-TODO`, returns status 1,
-and never writes incomplete output. This is intentionally stricter than a
+and does not write incomplete output. This is intentionally stricter than a
 best-effort migration because a partially translated lexer can silently change
-language behavior.
+language behavior. Pass `--draft` to write the result for manual completion.
+Each untranslated action in a draft raises when its rule matches, and the
+command still returns status 1.
