@@ -16,6 +16,7 @@ module Flexr
         action.is_a?(Array) && action.first == :emit
       end
 
+      remove_method :priority
       def priority
         self[:priority] || 0
       end

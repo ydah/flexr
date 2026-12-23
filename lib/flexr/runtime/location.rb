@@ -19,6 +19,7 @@ module Flexr
               column_begin: column_begin, line_end: line_end, column_end: column_end)
       end
 
+      remove_method(*(%i[column_begin column_end] & instance_methods(false)))
       def column_begin
         @column_values.first
       end

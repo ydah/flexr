@@ -324,4 +324,27 @@ RSpec.describe "load boundaries" do
       expect(status).to be_success, stderr
     end
   end
+
+  it "loads the gem and standalone lexers without Ruby warnings" do
+    Dir.mktmpdir do |directory|
+      gem_lexer = 'require "flexr"; Class.new(Flexr::Lexer) { rule("a", emit: :A) }.new("a").tokens'
+      commands = [["-Ilib", "-e", gem_lexer]]
+      features = ["%option reject", "%option input_stack", "%option delegation", "%option dynamic_delimiters",
+                  "%indentation newline: :NL, indent: :IN, dedent: :OUT", "%keywords ID \"if\"", "%backend firstmatch",
+                  "%backend direct", "%token_kind struct"]
+      features.each_with_index do |declaration, index|
+        spec = File.join(directory, "lexer#{index}.flexr")
+        File.write(spec, "#{declaration}\n%%\n[a-z]+  emit :ID\n[0-9]+/\"x\"  emit :NUMBER\n[ ]+  [channel: :space] emit :SPACE\n" \
+                         "%%\nclass Quiet < Flexr::Lexer\nend\n")
+        output = "#{spec}.rb"
+        Flexr::Generator.new(spec, output: output, options: { standalone: true }).generate
+        commands << ["-r", output, "-e", "Quiet.new('if 1x').tokens"]
+      end
+      environment = { "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }
+      commands.each do |command|
+        _output, errors, status = Open3.capture3(environment, RbConfig.ruby, "-w", *command)
+        expect([status.success?, errors]).to eq([true, ""]), "#{command.join(' ')}\n#{errors}"
+      end
+    end
+  end
 end

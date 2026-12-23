@@ -2,7 +2,7 @@
 
 require_relative "generated_runtime"
 require_relative "runtime/lazy_compilation"
-require_relative "runtime/input_buffer"
+Flexr::Runtime.const_get(:Buffer)
 require_relative "runtime/checkpoint"
 require_relative "runtime/delegation"
 require_relative "runtime/delimiters"

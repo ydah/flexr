@@ -652,7 +652,7 @@ module Flexr
 
     def read_runtime_sources(sources)
       sources.map do |relative|
-        File.binread(File.expand_path(relative, __dir__)).gsub(/\r\n?/, "\n")
+        File.binread(File.expand_path(relative, __dir__)).gsub(/\r\n?/, "\n").delete_prefix("# frozen_string_literal: true\n\n")
       end.join("\n")
     end
 
