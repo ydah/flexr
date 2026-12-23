@@ -13,7 +13,7 @@ module Flexr
 
       # Only recognize operations whose effects are known. Copy all other actions verbatim.
       def steps(source)
-        steps = source.split(";").map do |statement|
+        steps = source.split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
           case statement.strip
           when /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
             [:emit, ::Regexp.last_match(1).to_sym]

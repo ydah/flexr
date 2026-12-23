@@ -22,8 +22,8 @@ also accepts Rexical `.rex` files and `--from oedipus_lex` for Oedipus Lex.
 ### Lex-style rule files
 
 In a rule file, put named patterns and exclusive state declarations
-before the first `%%`, a pattern and a one-line Ruby action on each rule
-line, and the lexer class and its helper methods after the second `%%`.
+before the first `%%`, a pattern and a Ruby action for each rule, and the
+lexer class and its helper methods after the second `%%`.
 For example, save this as `labels.l` and run
 `flexr generate labels.l -o labels.rb`.
 
@@ -47,11 +47,42 @@ in an action with `begin_state :NAME`, and prefix its rules with `<NAME>`.
 Use `<NAME><<EOF>>` for its end-of-input action. Flexr applies its usual
 longest-match policy and breaks ties by priority, then rule order.
 
+To write an action on several lines, end the rule line with `{`. The action
+ends at a `}` on its own line with the same indentation as the rule. Braces
+at any other indentation belong to the Ruby code. An action of `|` uses the
+action of the next rule.
+
+```text
+%x comment
+%%
+"if"      |
+"unless"  emit :CONDITION
+[a-z]+    {
+  name = text.upcase
+  emit :NAME, name unless name.empty?
+}
+"/*"      { begin_state :comment }
+<comment>{
+  "*/"        begin_state :initial
+  [^*]+|"*"   skip
+}
+<*>[ \n]+   skip
+%%
+class Conditions < Flexr::Lexer
+end
+```
+
+List several states as `<initial,comment>`, or write `<*>` for the initial
+state and every declared state. `<comment>{` applies its states to each rule
+up to a line with `}`. A rule inside the block can add more states with its
+own prefix. An inclusive state (`%s`) already uses the initial state's rules,
+so listing both adds the rule once.
+
 Declare settings above the first `%%`. Keep helpers in the Ruby class.
 Use the [Ruby DSL](dsl.md) directly at runtime for dynamic rule declarations.
 The generator accepts only rule files. For example, migrate a Ruby
 `rule(/[a-z]+/, emit: :WORD)` declaration to `[a-z]+  emit :WORD` in
-the rules section. Move multi-line action bodies into helper methods.
+the rules section.
 
 | Declaration | Meaning |
 |---|---|
@@ -275,8 +306,8 @@ accepts these constructs.
   are compiled into tables.
 - Lexical states, shortest-match states, priorities, token channels, and
   declarative keyword remapping.
-- One-line actions combining `emit`, `skip`, `push`, `pop`, and `begin_state`.
-  Separate operations with semicolons. EOF actions can emit a token or skip.
+- Actions combining `emit`, `skip`, `push`, `pop`, and `begin_state`.
+  Separate operations with semicolons or line breaks. EOF actions can emit a token or skip.
 
 Portable values include text, literal values, and the supported operations
 `text.to_f`, `text.upcase`, and `text.byteslice` with literal indices or

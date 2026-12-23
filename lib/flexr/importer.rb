@@ -32,7 +32,7 @@ module Flexr
       @states = {}
       @rules = []
       @eof_rules = []
-      @last_action = nil
+      @shared = []
     end
 
     def run
@@ -108,11 +108,20 @@ module Flexr
       lines = text.each_line.to_a
       index = 0
       pending_pattern = nil
+      @scopes = []
 
       while index < lines.length
         line = lines[index]
         index += 1
         next if line.strip.empty? || line.lstrip.start_with?("/*")
+
+        if (scope = line.strip[/\A<[^<>]+>(?=\{\z)/])
+          @scopes << extract_states(scope).first
+          next
+        elsif line.strip == "}" && @scopes.any?
+          @scopes.pop
+          next
+        end
 
         pattern, action = split_rule_line(line)
         if pattern && action
@@ -133,6 +142,10 @@ module Flexr
         add_rule(pattern, action)
       end
       warn_incomplete("rule has no action: #{pending_pattern}") if pending_pattern
+      return if @shared.empty?
+
+      warn_incomplete("no rule follows an action of |")
+      @shared.each { |shared| shared[:action] = "skip" }
     end
 
     def collect_action(action, lines, index)
@@ -149,31 +162,26 @@ module Flexr
     end
 
     def add_rule(pattern, action)
-      if pattern.strip == "<<EOF>>"
-        action_expression, complete = translate_action(action)
-        @complete = false unless complete
-        @eof_rules << [[], action_expression]
-        return
-      end
-
-      states, pattern = extract_states(pattern)
+      states, pattern = extract_states(pattern.strip)
+      rule = { states: (@scopes.flatten + states).uniq }
       if pattern == "<<EOF>>"
-        action_expression, complete = translate_action(action)
-        @complete = false unless complete
-        @eof_rules << [states, action_expression]
-        return
+        @eof_rules << rule
+      else
+        expanded = expand_macros(pattern)
+        rule.update(pattern: normalize_pattern(expanded), raw_pattern: expanded)
+        @rules << rule
       end
+      @shared << rule
+      return if action.strip == "|"
 
-      expanded = expand_macros(pattern)
-      expression = normalize_pattern(expanded)
-      action_expression, complete = translate_action(action)
+      translated, complete = translate_action(action)
       @complete = false unless complete
-      @rules << { states: states, pattern: expression, raw_pattern: expanded, action: action_expression }
-      @last_action = action_expression
+      @shared.each { |shared| shared[:action] = translated }
+      @shared.clear
     end
 
     def extract_states(pattern)
-      match = pattern.match(/\A<([^>]+)>/)
+      match = pattern.match(/\A<([^<>]+)>/)
       return [[], pattern] unless match
 
       names = match[1].split(",").map(&:strip)
@@ -232,7 +240,6 @@ module Flexr
     def translate_action(action)
       value = action.to_s.strip
       return ["skip", true] if value.empty? || value == ";"
-      return [@last_action || "skip", !@last_action.nil?] if value == "|"
 
       body = if value.start_with?("{") && value.end_with?("}")
         value[1...-1]
@@ -243,7 +250,10 @@ module Flexr
       translated.gsub!(/\byytext\b/, "text")
       translated.gsub!(/\byyleng\b/, "text.bytesize")
       translated.gsub!(/\byylineno\b/, "lineno")
-      translated.gsub!(/\bBEGIN\s*\(\s*([A-Za-z_]\w*)\s*\)/, 'begin_state :\1')
+      translated.gsub!(/\bBEGIN(?:\s*\(\s*(\w+)\s*\)|\s+(\w+))/) do
+        state = ::Regexp.last_match(1) || ::Regexp.last_match(2)
+        "begin_state :#{%w[INITIAL 0].include?(state) ? 'initial' : state}"
+      end
       translated.gsub!(/\byyless\s*\(\s*([^)]*)\)/, 'less(\1)')
       translated.gsub!(/\byymore\s*\(\s*\)/, "more")
       translated.gsub!(/\bECHO\b/, "echo")
@@ -263,7 +273,7 @@ module Flexr
         translated = "# FLEXR-TODO: translate imported action: #{body.strip.inspect}\n  skip"
         complete = false
       end
-      action = translated.lines.map(&:strip).reject(&:empty?).join("; ")
+      action = translated.lines.map { |line| line.strip.delete_suffix(";") }.reject(&:empty?).join("; ")
       [action.empty? ? "skip" : action, complete]
     end
 
@@ -272,17 +282,14 @@ module Flexr
       lines << "%emits #{@declared_tokens.join(' ')}" if @declared_tokens&.any?
       @states.each { |name, inclusive| lines << "#{inclusive ? '%s' : '%x'} #{name}" }
       lines << "%%"
-      @rules.each { |rule| lines.concat(render_rule(rule[:states], rule[:pattern], rule[:action])) }
-      @eof_rules.each { |states, action| lines.concat(render_rule(states, "<<EOF>>", action)) }
+      @rules.each { |rule| lines << render_rule(rule[:states], rule[:pattern], rule[:action]) }
+      @eof_rules.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
       lines.push("%%", "class Lexer < Flexr::Lexer", "end", "").join("\n")
     end
 
     def render_rule(states, pattern, action)
-      states = [:initial] if states.empty?
-      states.map do |state|
-        prefix = "<#{state}>" unless state == :initial
-        "#{prefix}#{pattern}  #{action}"
-      end
+      prefix = "<#{states.join(',')}>" unless [[], [:initial]].include?(states)
+      "#{prefix}#{pattern}  #{action}"
     end
 
     def token_expression(value)

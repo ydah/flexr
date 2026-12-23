@@ -44,6 +44,8 @@ module Flexr
         @constants = []
         @states = { initial: { inclusive: true } }
         @rows = []
+        @scopes = []
+        @shared = []
         @config = { backend: :table, token_kind: :array, encoding: Encoding::UTF_8, declared_tokens: [], options: {}, eof_rules: {} }
         @rules = []
         @directives = []
@@ -64,6 +66,8 @@ module Flexr
           define(line, first)
         end
         section { |line| rule(line) }
+        fail_at("expected } to close the state block", @scopes.last.last) unless @scopes.empty?
+        fail_at("expected a rule after |", @shared.last[1]) unless @shared.empty?
         inject_rules(@lines.join)
       end
 
@@ -133,8 +137,10 @@ module Flexr
 
       def section
         until @lines.empty?
-          line = next_line.strip
+          text = next_line
+          line = text.strip
           return if line == "%%"
+          @indent = text[/\A[ \t]*/]
           yield line unless line.empty? || line.start_with?("#")
         end
         fail_at("expected %% section separator")
@@ -257,12 +263,19 @@ module Flexr
       end
 
       def rule(line)
+        return @scopes.pop if line == "}" && !@scopes.empty?
+
         scanner = StringScanner.new(line)
-        state = scanner.scan(/<(#{STATE})>/) ? scanner[1].to_sym : :initial
-        fail_at("unknown state #{state}") unless @states.key?(state)
+        states = @scopes.flat_map(&:first) | state_list(scanner)
+        return @scopes << [states, @line] if line.start_with?("<") && scanner.rest == "{"
+
+        states = active_states(states)
+        first = @line
         if scanner.scan("<<EOF>>")
-          fail_at("duplicate EOF action for #{state}") if @eof_lines.key?(state)
-          @eof_lines[state] = @line
+          states.each do |state|
+            fail_at("duplicate EOF action for #{state}") if @eof_lines.key?(state)
+            @eof_lines[state] = @line
+          end
         else
           pattern = pattern_value(scanner)
           trailing = pattern_value(scanner) if scanner.scan("/")
@@ -275,7 +288,52 @@ module Flexr
           unknown = options.keys - %i[priority channel emits after_token not_after_token]
           fail_at("unknown rule option #{unknown.first}") unless unknown.empty?
         end
-        @rows << [state, @line, pattern, trailing, options, scanner.rest]
+        row = [states, first, pattern, trailing, options]
+        @rows << row
+        return @shared << row if scanner.rest == "|"
+
+        code = action_code(scanner.rest)
+        @shared.each { |shared| shared << code }
+        @shared.clear
+        row << code
+      end
+
+      def state_list(scanner)
+        return [] unless scanner.scan(/<(\*|#{STATE}(?:\s*,\s*#{STATE})*)>/)
+        return @states.keys if scanner[1] == "*"
+
+        scanner[1].split(/\s*,\s*/).map(&:to_sym).each do |state|
+          fail_at("unknown state #{state}") unless @states.key?(state)
+        end
+      end
+
+      # Inclusive states already use the rules of the initial state.
+      def active_states(states)
+        return [:initial] if states.empty?
+        return states unless states.include?(:initial)
+
+        states.reject { |state| state != :initial && @states[state][:inclusive] }
+      end
+
+      # A block ends at a closing brace with the indentation of its rule, so its Ruby needs no parsing.
+      def action_code(code)
+        return code unless code.start_with?("{")
+
+        if code == "{"
+          first = @line
+          body = +""
+          loop do
+            fail_at("expected } at the indentation of the rule to close its action", first) if @lines.empty?
+            line = next_line
+            break if line.rstrip == "#{@indent}}"
+            body << line << "\n"
+          end
+          code = body.strip.include?("\n") ? "\n#{body.chomp}" : body.strip
+        else
+          fail_at("expected } at the end of the line, or a line break after {") unless code.end_with?("}")
+          code = code[1...-1].strip
+        end
+        code.empty? ? "skip" : code
       end
 
       def pattern_value(scanner)
@@ -413,7 +471,7 @@ module Flexr
           attributes[:location] = span
           @edits << [*span, ""]
         end
-        @rows.each do |state, line, *row|
+        @rows.flat_map { |states, *row| states.map { |state| [state, *row] } }.each do |state, line, *row|
           if state != :initial
             span = append_line("state #{state.inspect}, inclusive: #{@states[state][:inclusive]} do", indent, line)
             @edits << [*span, ""]
@@ -493,8 +551,7 @@ module Flexr
 
       def append_line(row, indent, line)
         start = @ruby.bytesize + indent.bytesize
-        text = row.lines.map { |part| indent + part }.join << "\n"
-        append(text, @offsets[line - 1], @offsets[line] - 1)
+        append("#{indent}#{row}\n", @offsets[line - 1], @offsets[line] - 1)
         [start, @ruby.bytesize - 1]
       end
 

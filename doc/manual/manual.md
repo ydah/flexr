@@ -160,7 +160,7 @@ Declarations apply to the whole lexer. A name followed by a pattern defines a re
 
 ### Rules
 
-A rule gives a pattern, optional attributes and a Ruby action. Use a state prefix to restrict when the rule applies.
+A rule gives a pattern, optional attributes and a Ruby action. Use a state prefix to restrict when the rule applies. `<A,B>` lists states, `<*>` selects every state and `<A>{` applies a prefix to the rules up to the closing `}`.
 
 ```text
 "if"        [priority: 2] emit :IF
@@ -173,7 +173,7 @@ A channel lets tools retain comments without exposing them to a parser that read
 
 ### Actions
 
-An action runs once for the selected match. `text` contains the matched bytes. `emit :ID` returns the type with its original text, `emit :NUMBER, text.to_i` supplies a different value and `skip` consumes the match silently.
+An action runs once for the selected match. To use several lines, end the rule line with `{` and close the action with a `}` at the rule's indentation. An action of `|` uses the next rule's action. `text` contains the matched bytes. `emit :ID` returns the type with its original text, `emit :NUMBER, text.to_i` supplies a different value and `skip` consumes the match silently.
 
 Use `more` to include a match in the next token. `less(n)` returns the suffix after the first `n` bytes for scanning again. Check that the next scan can make progress. See [action context](https://ydah.github.io/flexr/reference/action-context/) for the full interface.
 

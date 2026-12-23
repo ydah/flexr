@@ -89,6 +89,49 @@ RSpec.describe Flexr::CLI do
     FileUtils.rm_f(path)
   end
 
+  it "imports shared actions, state blocks and transitions to INITIAL with their flex meaning" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, <<~LEX)
+        %x BODY
+        %%
+        [0-9]+   return NUMBER;
+        "a"      |
+        "b"      return LETTER;
+        "<"      BEGIN BODY;
+        <BODY>{
+          ">"    {
+            BEGIN(INITIAL);
+            return CLOSE;
+          }
+          [a-z]  return TEXT;
+        }
+        <*>"@"   return AT;
+        "."      |
+        <<EOF>>  return STOP;
+      LEX
+
+      status, _output, errors = run_cli("import", path, "-o", output_path)
+      expect([status, errors]).to eq([0, ""])
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect(lexer.new("1ab<a@>a@.").tokens).to eq([
+        [:NUMBER, "1"], [:LETTER, "a"], [:LETTER, "b"], [:TEXT, "a"], [:AT, "@"], [:CLOSE, ">"],
+        [:LETTER, "a"], [:AT, "@"], [:STOP, "."], [:STOP, ""]
+      ])
+    end
+  end
+
+  it "reports an imported shared action without a following rule" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      File.write(path, "%%\n\"a\"  |\n%%\n")
+      status, _output, errors = run_cli("import", path)
+      expect(status).to eq(1)
+      expect(errors).to include("no rule follows an action of |")
+    end
+  end
+
   it "writes a complete import to the requested output path" do
     path = File.join(Dir.tmpdir, "flexr-complete-import-#{Process.pid}.l")
     output_path = "#{path}.flexr"

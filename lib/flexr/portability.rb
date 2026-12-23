@@ -160,7 +160,7 @@ module Flexr
 
         steps << step
         return steps if scanner.skip(/\s*;?\s*\}\z/)
-        return unless scanner.skip(/\s*;\s*/)
+        return unless scanner.skip(/\s*[;\n]\s*/)
       end
     end
 

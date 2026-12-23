@@ -9,7 +9,8 @@ flexr lexer.flexr -o lexer.rb
 ```
 
 Common rules and actions are translated, including `return`, `BEGIN`,
-`yyless`, `yymore`, and `ECHO`. The importer preserves header and footer text as
+`yyless`, `yymore`, `ECHO`, and `|`. State lists and `<STATE>{` blocks keep
+their meaning. The importer preserves header and footer text as
 Ruby comments where possible. Run the result through `flexr check` before
 loading it.
 

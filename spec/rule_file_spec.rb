@@ -133,6 +133,100 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "runs action blocks, shared actions, state lists and state blocks alike in every mode" do
+    rules = <<~'RULES'
+      %x comment
+      %s tag
+      %%
+      "if"      |
+      "unless"  emit :CONDITION
+      [a-z]+    {
+        # a brace } in a comment, and "}" in a string
+        note = <<~TEXT
+          kept
+            as is }
+        TEXT
+        emit :WORD, [text.upcase, note]
+      }
+      "<"       {
+        begin_state :tag
+        emit :OPEN
+      }
+      "/*"      { begin_state :comment }
+      <tag>{
+        ">"     { begin_state :initial; emit :CLOSE }
+        [0-9]+  {
+          emit :NUMBER, text.to_i
+        }
+      }
+      <comment>{
+        "*/"    begin_state :initial
+        <<EOF>> {
+          emit :UNTERMINATED
+        }
+        [^*@]+|"*"  {}
+      }
+      <initial,tag>[ ]+  skip
+      <*>"@"    emit :AT
+      %%
+      class Blocks < Flexr::Lexer
+      end
+    RULES
+    expected = [[:CONDITION, "if"], [:CONDITION, "unless"], [:WORD, ["AB", "kept\n  as is }\n"]], [:OPEN, "<"],
+                [:NUMBER, 12], [:AT, "@"], [:CLOSE, ">"], [:AT, "@"], [:AT, "@"], [:UNTERMINATED, ""]]
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "blocks.flexr")
+      File.write(path, rules)
+      sources = [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate,
+                 Flexr::Generator.new(path, options: { backend: :direct }).generate]
+      sources.each do |ruby|
+        lexer = Flexr::Source.load_ruby(ruby)::Blocks
+        expect(lexer.new("if unless ab < 12 @ > /* x @ */ @ /* z").tokens).to eq(expected)
+      end
+      expect(Flexr::Source.read(path).rules.map(&:states).last(2)).to eq([[:initial], [:comment]])
+    end
+  end
+
+  it "reads the effects of a block of portable operations" do
+    rules = <<~'RULES'
+      %x string
+      %%
+      "'"  {
+        begin_state :string
+
+        emit :OPEN
+      }
+      <string>"'"  { begin_state :initial; emit :CLOSE }
+      %%
+      class Quotes < Flexr::Lexer
+      end
+    RULES
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "quotes.flexr")
+      File.write(path, rules)
+      expect(Flexr::Source.read(path).rules.map(&:action_steps)).to eq([
+        [[:begin_state, :string], [:emit, :OPEN]], [[:begin_state, :initial], [:emit, :CLOSE]]
+      ])
+      errors = StringIO.new
+      expect(Flexr::CLI.run(["check", path, "--portable"], out: StringIO.new, err: errors)).to eq(0), errors.string
+    end
+  end
+
+  {
+    "an unclosed action" => ["a  {\n  emit :A\n", 3, "expected } at the indentation of the rule"],
+    "Ruby after an opening brace" => ["a  { emit :A\n}\n", 3, "expected } at the end of the line"],
+    "an unclosed state block" => ["<other>{\na  skip\n", 3, "expected } to close the state block"],
+    "a shared action without a following rule" => ["b  skip\na  |\n", 4, "expected a rule after |"],
+    "an unknown state in a list" => ["<initial,missing>a  skip\n", 3, "unknown state missing"]
+  }.each do |problem, (rules, line, message)|
+    it "locates #{problem}" do
+      source = "%x other\n%%\n#{rules}%%\nclass Broken < Flexr::Lexer\nend\n"
+      expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|
+        expect(error.message).to include("broken.flexr:#{line}: #{message}")
+      }
+    end
+  end
+
   it "reports unknown patterns and states without replacing the output" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "lexer.flexr")
