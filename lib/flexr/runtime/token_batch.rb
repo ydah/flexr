@@ -4,23 +4,54 @@ module Flexr
   module Runtime
     module TokenBatch
       STRING_METHODS = %i[byteslice getbyte to_f to_i].freeze
-      private_constant :STRING_METHODS
+      # Shorter inputs do not repay the checks for replaced methods.
+      RUNTIME_BATCH_BYTES = 256
+      private_constant :STRING_METHODS, :RUNTIME_BATCH_BYTES
 
       def tokens(channels: :default)
-        if channels == :default && defined?(__flexr_generated_token_batch)
+        return super unless channels == :default
+
+        if defined?(__flexr_generated_token_batch)
           batch = __flexr_generated_token_batch
           return batch if batch
+        elsif (batch = __flexr_runtime_token_batch)
+          while (token = next_token)
+            batch << token
+          end
+          return batch
         end
-
         super
       end
+
+      def __flexr_runtime_token_batch
+        source = @__flexr_stable_scan_source
+        return unless source && @position.zero? && @stable_input_end >= RUNTIME_BATCH_BYTES && @valid_utf8_input &&
+          @state == :initial && !@generated_scanner && !scan_steps_guarded? && !@token_limit_required &&
+          !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
+          source.instance_of?(String) && source.singleton_methods.empty? && TokenBatch.default_hooks?(self)
+
+        @interpreter ||= Interpreter.new(self)
+        return unless @interpreter.respond_to?(:token_batch)
+
+        result, position, last_start, text = @interpreter.token_batch(@filename)
+        return if !position || position.zero?
+
+        @position = @match_end = position
+        @match_start = @text_start = last_start
+        @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
+        @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+        @bol = source.getbyte(position - 1) == 0x0a
+        @matched = text
+        result
+      end
+      private :__flexr_runtime_token_batch
 
       def self.default_hooks?(lexer)
         return false unless defined?(BATCH_HOOK_SOURCES)
 
-        singleton = lexer.singleton_class
-        return false unless singleton.ancestors[1].equal?(lexer.class) && singleton.instance_methods(false).empty? &&
-          singleton.private_instance_methods(false).empty? && Boundary.standard_lexer?(lexer.class)
+        # Calling singleton_class would give every lexer its own class and defeat YJIT's inline caches.
+        # Private singleton methods that matter fail the owner checks below.
+        return false unless lexer.singleton_methods.empty? && Boundary.standard_lexer?(lexer.class)
         buffer = lexer.buffer
         return false unless buffer.instance_of?(Buffer) && buffer.method(:byteslice).source_location == BUFFER_BYTESLICE
         return false unless Array.instance_method(:<<).source_location.nil?

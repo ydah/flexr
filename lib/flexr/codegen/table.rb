@@ -462,15 +462,7 @@ module Flexr
         emission = lambda do |value|
           next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
 
-          <<~RUBY.lines(chomp: true).map { |line| "  #{line}" }
-            result << Flexr::Runtime::Token.__flexr_build(
-              type: FLEXR_BATCH_TYPES[winner], value: #{value},
-              location: Flexr::Runtime::Location.__flexr_build(
-                filename: filename, byte_begin: position, byte_end: ending,
-                line_begin: line, column_begin: column, line_end: line_end, column_end: column_end
-              )
-            )
-          RUBY
+          Runtime::ScanKernel.struct_token("FLEXR_BATCH_TYPES[winner]", value).map { |line| "  #{line}" }
         end
         cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
           match = "when #{ids.join(', ')}"
@@ -522,17 +514,7 @@ module Flexr
             filename = -filename if filename.is_a?(String) && !filename.frozen?
             breaks = source.ascii_only? ? "\\n" : FLEXR_BATCH_BREAKS
           RUBY
-          locate = <<~RUBY.gsub(/^(?!\A)/, "    ")
-            if ending > plain
-              plain = source.byteindex(breaks, position) || limit
-            end
-            if ending <= plain
-              line_end = line
-              column_end = column + ending - position
-            else
-              line_end, column_end = location_after(position, ending, line: line, column: column)
-            end
-          RUBY
+          locate = Runtime::ScanKernel.token_end.join("\n    ")
           advance = "line = line_end\n    column = column_end"
           save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
         end

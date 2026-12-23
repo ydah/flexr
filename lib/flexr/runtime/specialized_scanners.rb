@@ -41,6 +41,9 @@ module Flexr
       end
 
       module SingleMachine
+        NOT_PLAIN = /[^\x00-\x09\x0b-\x7f]/
+        private_constant :NOT_PLAIN
+
         def initialize(lexer)
           super
           machine = @compiled.machines.fetch(:initial)
@@ -53,6 +56,39 @@ module Flexr
 
           position = @lexer.byte_pos
           scan_fixed_source(@fixed_machine, position, @scan_source) if @lexer.valid_utf8_at?(position)
+        end
+
+        # Tokens from the start of the input up to the first match that needs
+        # next_token, and the progress of ScanKernel.collection_source.
+        def token_batch(filename)
+          types = token_types
+          return unless @fixed_machine && types.any?
+
+          struct = @config.token_kind == :struct
+          unless respond_to?(:collect_tokens)
+            source = ScanKernel.collection_source(SpecializedScanners.layout(@fixed_machine.dfa), struct: struct)
+            self.class.class_eval(source, __FILE__, __LINE__)
+          end
+          source = @scan_source
+          result = []
+          progress = [0, nil, nil]
+          if struct
+            breaks = @config.encoding == Encoding::UTF_8 && !source.ascii_only? ? NOT_PLAIN : "\n"
+            progress.push(1, 1, 0, filename.is_a?(String) ? -filename : filename, breaks)
+          end
+          nil while collect_tokens(source, types, result, progress)
+          [result, *progress]
+        end
+
+        private
+
+        # Types by rule index. A skipped rule has nil, and a rule that needs next_token has false.
+        def token_types
+          self.class::SHARED_TABLES[:types] ||= @rules.map do |rule|
+            next false if rule.channel || !(rule.emit? || rule.skip?)
+
+            rule.action[1] if rule.emit?
+          end.freeze
         end
       end
 

@@ -9,12 +9,14 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Removed Ruby specification evaluation (`--eval`) and the Ruby-only `flexr fix` command. The generator no longer depends on Prism, the parser gem, or Ripper. Install `syntrix` 0.1.1 or later for `--target-ruby`, `--isolate-runtime`, or Ruby sections with an `__END__` marker.
 - Rule files accept [actions on several lines](docs/reference/cli.md#lex-style-rule-files), `|` to share the next rule's action, state lists such as `<string,comment>` and `<*>`, and `<comment>{` blocks.
 - Rule files accept `%option caseless` to ignore case in every pattern. `flexr import` translates it and no longer rejects flex files over `noyywrap` and other options that need no translation.
-- An invalid value in a rule-file declaration, such as `%backend tabel`, now reports its line and exits with status 1. The CLI printed its usage text and exited with status 2.
+- An invalid value in a rule-file declaration, such as `%backend fast`, now reports its line and exits with status 1. The CLI printed its usage text and exited with status 2.
 - `flexr check` and `flexr generate` warn with [`FLEXR-W028`](docs/reference/diagnostics.md#warnings) when a rule-file action enters a state that is not declared.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.
 - `token_kind :struct` creates tokens faster and with a third fewer objects. Locations always store their columns, so `case location in {column_begin:}` works without `option :eager_columns`, which now has no effect.
 - `tokens` on a generated lexer with `token_kind :struct` scans whole inputs in one loop, as it already did for `:array`. The JSON example runs about 1.6 times as fast with YJIT and 1.9 times as fast without it.
+- `tokens` on a lexer class that is not generated collects tokens in one loop until the first rule with a block. A class whose rules only emit or skip runs about 4 times as fast with `:array` tokens and 1.5 to 2 times as fast with `:struct` tokens on inputs of 256 bytes or more.
+- `tokens` on a generated lexer whose rules mix `emit` with other Ruby code runs about 1.3 times as fast with YJIT.
 - `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
 - Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.
 

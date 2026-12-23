@@ -337,6 +337,56 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "batches runtime tokens up to the first rule that needs next_token" do
+    cursor = %i[@position @match_start @match_end @text_start @text_line @text_column @line @column @bol]
+    collect = lambda do |lexer|
+      tokens = []
+      while (token = lexer.next_token)
+        tokens << token
+      end
+      tokens
+    end
+    %i[array struct].each do |kind|
+      klass = Class.new(Flexr::Lexer) do
+        token_kind kind
+        rule(/[ \n]+/, skip: true)
+        rule(/é\n?/, skip: true)
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/"[^"]*"/, emit: :STRING)
+        rule(/[A-Z]+/) { emit :UPPER, text.downcase }
+        on_eof { emit :EOF, nil }
+      end
+      ascii = "ab \"x\ny\" cd\n" * 40
+      ["#{ascii}AB cd", "ab é\n\"字\n句\" é cd\n" * 40, "#{ascii}!ab"].each do |input|
+        batched, separate = Array.new(2) { klass.new(input, filename: +"input.rb", error_mode: :token) }
+
+        expect(klass.new(input).send(:__flexr_runtime_token_batch).size).to be >= 80
+        expect(batched.tokens).to eq(collect.call(separate))
+        expect(cursor.map { |name| batched.instance_variable_get(name) })
+          .to eq(cursor.map { |name| separate.instance_variable_get(name) })
+      end
+      expect { klass.new("#{ascii}!").tokens }
+        .to raise_error(Flexr::LexError) { |error| expect([error.byte_pos, error.line]).to eq([ascii.bytesize, 81]) }
+
+      hooked = klass.new(ascii)
+      types = []
+      hooked.define_singleton_method(:emit) do |type, value = text|
+        types << type
+        super(type, value)
+      end
+      hooked.tokens
+      expect(types.size).to eq(121)
+    end
+  end
+
+  it "keeps lexers in one class while checking them for replaced methods" do
+    klass = Class.new(Flexr::Lexer) { rule(/[a-z ]/, emit: :CHAR) }
+    lexer = klass.new("ab " * 100)
+    lexer.tokens
+
+    expect(ObjectSpace.each_object(klass.singleton_class).to_a).to eq([klass])
+  end
+
   it "batches uppercase conversions without losing the original text" do
     specification = source.sub("text.to_i", "text.upcase").sub("[0-9]+", "[0-9][a-z]+")
     with_lexer(specification) do |lexer|

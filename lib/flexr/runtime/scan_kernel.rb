@@ -85,7 +85,7 @@ module Flexr
       # Longest match over a fixed byte source.
       def loop_source(layout:, backup: false, lazy: nil, winners: false, defer: true, track_tags: false,
                       profile_loops: false, captures: false, lexer: "", match: "@__flexr_generated_match",
-                      result: "best", indent: "")
+                      result: "best", indent: "", tail: nil)
         after = []
         if profile_loops
           after.push("if profile_loops && (strategy = profile_loops[current])",
@@ -96,7 +96,7 @@ module Flexr
         accept = ["next unless acceptance"]
         if defer
           accept.push("winner = acceptance", "winner_end = cursor")
-          tail = ["return unless winner", "rule = #{winners ? 'winner' : 'rules.fetch(winner.rule_index)'}",
+          tail ||= ["return unless winner", "rule = #{winners ? 'winner' : 'rules.fetch(winner.rule_index)'}",
                   *record(match: match, start: "position", finish: "winner_end", assign: "="), "return best"]
         else
           accept.concat(first_acceptance(match: match, captures: captures, track_tags: track_tags))
@@ -106,6 +106,47 @@ module Flexr
                           after_transition: track_tags ? ["running_tags&.advance(byte, cursor)"] : [],
                           after_advance: after, accept: accept)
         (lines + tail).map { |line| "#{indent}#{line}" }
+      end
+
+      # Track lines and columns across tokens. No newline or multibyte
+      # character starts between position and plain.
+      def token_end(locate: "location_after(")
+        ["plain = source.byteindex(breaks, position) || limit if ending > plain", "if ending <= plain",
+         "  line_end = line", "  column_end = column + ending - position", "else",
+         "  line_end, column_end = #{locate}position, ending, line: line, column: column)", "end"]
+      end
+
+      def struct_token(type, value)
+        ["result << Flexr::Runtime::Token.__flexr_build(", "  type: #{type}, value: #{value},",
+         "  location: Flexr::Runtime::Location.__flexr_build(",
+         "    filename: filename, byte_begin: position, byte_end: ending,",
+         "    line_begin: line, column_begin: column, line_end: line_end, column_end: column_end", "  )", ")"]
+      end
+
+      # Collect tokens of rules that only emit or skip, for at most 256 bytes a
+      # call so the JIT compiles the loop during a large input. Returns false at
+      # the first match of another rule, without a match, and at the end.
+      def collection_source(layout, struct:)
+        lazy = layout == :lazy
+        type = "types[winner.rule_index]"
+        lines = ["def collect_tokens(source, types, result, progress)",
+                 "  dfa = @fixed_machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
+                 *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(@fixed_machine, #{lazy})",
+                 "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
+                 "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop",
+                 "    current = start", "    cursor = position", "    winner = nil"]
+        lines.concat(loop_source(layout: lazy ? :rows : layout, backup: true, indent: "    ", lexer: "@lexer.", tail: [],
+                                 lazy: ("backup_memo_states_for(@fixed_machine, true)" if lazy)))
+        emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
+        body = ["break unless winner", "type = #{type}", "break if type == false", "ending = winner_end"]
+        body.concat(token_end(locate: "@lexer.__send__(:location_after, ")) if struct
+        body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
+                  "last_start = position", "position = ending")
+        body.push("line = line_end", "column = column_end") if struct
+        lines.concat(indent(indent(body)))
+        lines.push("  end", "  progress[0] = position", "  progress[1] = last_start", "  progress[2] = text")
+        lines.push("  progress[3] = line", "  progress[4] = column", "  progress[5] = plain") if struct
+        lines.push("  position >= stop && position < limit", "end").join("\n")
       end
 
       BUFFER_CONDITION = "cursor < (source ? source.bytesize : buffer.bytesize) || buffer.ensure_available?(cursor + 1)"

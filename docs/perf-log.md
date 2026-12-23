@@ -1368,3 +1368,28 @@ and range of five alternating processes, and a load average above 40.
 Rules with other Ruby actions leave the loop at their first match, so a lexer
 that starts with one keeps its previous speed. The remaining cost is the
 creation of about seven objects per token.
+
+## Whole-input scanning for runtime lexers (2026-12-23)
+
+`tokens` on a class that uses the DSL directly now collects tokens in a loop
+that the runtime generates for the class. The loop stops at the first match of
+a rule with a block, and `next_token` continues from there. The lexer below has
+three `emit:` rules and one `skip:` rule. The table compares `e70ebed` with this
+change on Ruby 4.0.10: median and range of five alternating processes, in CPU
+nanoseconds per token, at a load average near 18.
+
+| Input | Tokens | Before, YJIT | After, YJIT | Before, interpreter | After, interpreter |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 300 KB | `:array` | 404 (400–409) | 97 (96–100) | 1,860 (1,828–1,980) | 457 (453–461) |
+| 300 KB | `:struct` | 1,125 (1,112–1,233) | 742 (684–758) | 2,662 (2,579–2,844) | 1,215 (1,189–1,241) |
+| 300 bytes | `:array` | 420 (420–425) | 163 (160–166) | 1,922 (1,901–1,938) | 587 (578–588) |
+
+Inputs under 256 bytes skip the loop, because checking the lexer for replaced
+methods costs more than it saves. The JSON example has rules with blocks near
+the start of its input, and its runtime speed did not change.
+
+The check used `singleton_class`, which gave every lexer its own class. YJIT
+could then not reuse its inline caches in later `next_token` calls. The first
+version of this change ran the JSON example at 0.70× for that reason. The check
+no longer creates the class, which also raised generated `tokens` for rules
+that mix `emit` with other Ruby code from 434 (426–440) to 326 (322–330) ns.
