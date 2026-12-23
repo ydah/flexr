@@ -58,12 +58,22 @@ RSpec.describe "regexp control and meta escapes" do
     JSON.parse(output)
   end
 
+  # Ruby 4.1 keeps the first reading, but the lexer may still run on a Ruby that does not.
+  def ambiguous_control_sources(sources, options, inputs)
+    return single_ractor_recompilation_changes(sources, options, inputs) if RUBY_VERSION < "4.1"
+
+    sources.grep(/\\(?:c|C-)(?:\?|\\[0-7x])/).reject do |source|
+      regexp = ruby_regexp(source, options)
+      regexp.is_a?(RegexpError) || regexp.fixed_encoding?
+    end.to_h { |source| [source, nil] }
+  end
+
   {
     "UTF-8" => [0, Encoding::UTF_8, utf8_inputs],
     "binary" => [Regexp::NOENCODING, Encoding::BINARY, binary_inputs]
   }.each do |label, (options, encoding, inputs)|
     it "matches and rejects exactly as Regexp.new does in #{label} sources, inside and outside classes" do
-      ambiguous_sources = single_ractor_recompilation_changes(sources, options, inputs)
+      ambiguous_sources = ambiguous_control_sources(sources, options, inputs)
       counts = Hash.new(0)
       sources.each do |source|
         regexp = ruby_regexp(source, options)
@@ -168,7 +178,7 @@ RSpec.describe "regexp control and meta escapes" do
     expect(/\c?/.source).to eq('\x7F')
     expect(flexr_matches(/\c?/, Encoding::UTF_8, utf8_inputs)).to eq(["\x7f"])
     ambiguous = single_ractor_recompilation_changes(['\c?'], 0, ["\x1f", "\x7f"])
-    expect(ambiguous.fetch('\c?')).to eq([[true, false], [false, true]])
+    expect(ambiguous).to eq(RUBY_VERSION < "4.1" ? { '\c?' => [[true, false], [false, true]] } : {})
 
     expect_e014 = lambda do |&block|
       expect(&block).to raise_error(Flexr::UnsupportedRegexpError) { |error|

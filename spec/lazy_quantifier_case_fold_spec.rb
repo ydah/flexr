@@ -134,10 +134,16 @@ RSpec.describe "lazy quantifiers under case-insensitive matching" do
   end
 
   it "lists the same multi-character folds as the host Ruby" do
+    vendored = Flexr::Unicode::VERSION
+    newer_host = Gem::Version.new(RbConfig::CONFIG.fetch("UNICODE_VERSION")) > Gem::Version.new(vendored)
+    assigned = newer_host ? Regexp.new("\\p{Age=#{vendored.delete_suffix('.0')}}") : //
     host = (0..0x10FFFF).each_with_object({}) do |point, folds|
       next if point.between?(0xD800, 0xDFFF)
 
-      folded = [point].pack("U").downcase(:fold).codepoints
+      character = [point].pack("U")
+      next unless assigned.match?(character)
+
+      folded = character.downcase(:fold).codepoints
       folds[point] = folded if folded.length > 1
     end
     expect(Flexr::Unicode::CaseFold::FULL).to eq(host)
