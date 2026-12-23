@@ -51,6 +51,27 @@ RSpec.describe "state diagnostic locations" do
       .to eq(generated_warnings.map(&:to_h))
   end
 
+  it "locates actions that enter undefined states" do
+    typo = "a  { push_state :coment }"
+    block = "b  {\n  # push :other\n  value = text\n  self.state = :missing\n  emit :B, value\n}"
+    eof = "<<EOF>>  { begin_state(:gone); skip }"
+    write_spec("%x comment\n%%\n#{typo}\n#{block}\nc  { push :comment; begin_state :initial }\n" \
+               "d  { emit :D, stack.push(:other) }\n<comment>e  pop\n#{eof}")
+
+    status, diagnostics = check
+    warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W028" }
+
+    expect(status).to eq(0)
+    expect(warnings.map { |item| [item.fetch("message"), item["location"]] }).to eq([
+      ["action enters undefined state :coment", span(typo)],
+      ["action enters undefined state :missing", span("b  {")],
+      ["action enters undefined state :gone", span(eof)]
+    ])
+    expect(check("--warn-as-error").first).to eq(1)
+    expect { Flexr::Generator.new(@path, options: { warn_as_error: true }).generate }
+      .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
+  end
+
   it "renders the empty state's declaration through the CLI" do
     write_spec("%x empty\n%%\na  skip")
     output = StringIO.new

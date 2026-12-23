@@ -9,6 +9,9 @@ module Flexr
         begin_state: :begin_state, :state= => :begin_state
       }.freeze
 
+      ENTERED_STATE = /(?:\A|[;{\n])\s*(?:(?:self\.)?(?:push_state|push|begin_state)(?:[ \t]+|\([ \t]*)|self\.state[ \t]*=[ \t]*):([a-zA-Z_]\w*)/
+      private_constant :ENTERED_STATE
+
       module_function
 
       # Only recognize operations whose effects are known. Copy all other actions verbatim.
@@ -24,6 +27,18 @@ module Flexr
           end
         end
         steps if steps.all?
+      end
+
+      # Warns instead of failing: Ruby text cannot show whether the statement runs.
+      def undefined_state_diagnostics(parsed)
+        actions = parsed.rules.select(&:bind_action).map { |rule| [rule.action_source, rule.span] }
+        (actions + parsed.eof_action_sources.values).flat_map do |source, span|
+          entered = source.scan(ENTERED_STATE).flatten.uniq
+          entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
+            Diagnostics.warning("FLEXR-W028", "action enters undefined state :#{name}", location: span,
+                                                                                        help: "declare the state with %x or %s, or correct its name")
+          end
+        end
       end
 
       def for_rule(rule)

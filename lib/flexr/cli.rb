@@ -472,7 +472,7 @@ module Flexr
     def check(spec, options, out)
       parsed = read_spec(spec)
       compiled = compile(parsed, overrides: options.overrides)
-      diagnostics = Array(compiled.diagnostics).dup
+      diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed)
       if options.grammar
         require_relative "grammar"
         diagnostics.concat(Grammar.diagnostics(parsed, options.grammar))
