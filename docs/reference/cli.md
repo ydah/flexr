@@ -95,8 +95,16 @@ the rules section.
 | `%x comment` or `%s nested` | Declare an exclusive or inclusive state. |
 | `%shortest comment` | Select shortest matches in a declared state. |
 | `%option unicode` | Enable a boolean runtime option. |
+| `%option caseless` | Ignore case in every pattern, including quoted text, definitions, and trailing context. |
 | `%option max_backreference_expansion: 32` | Limit backreference expansion. |
 | `%indentation newline: :NL, indent: :IN, dedent: :OUT` | Emit layout tokens. |
+
+`%option caseless` compiles each pattern as Ruby does with the `i` option, so
+`"select"` also matches `SELECT`, and token text keeps its original spelling.
+UTF-8 patterns use Unicode case folding: `k` also matches the Kelvin sign.
+Write `(?-i:...)` around a part that must match exactly. `%keywords` compares
+exact spellings, so generation rejects it together with `caseless`. Write rules
+such as `"select"  emit :SELECT` instead.
 
 Place rule options between the pattern and the action, as in
 `"if"  [priority: 2] emit :IF`. Supported keys are `priority`, `channel`,

@@ -153,10 +153,11 @@ RSpec.describe Flexr::CLI do
     FileUtils.rm_f(output_path)
   end
 
-  it "keeps flex yylineno imports complete because Flexr tracks lines by default" do
+  it "imports flex options that Flexr satisfies and translates caseless" do
     path = File.join(Dir.tmpdir, "flexr-yylineno-import-#{Process.pid}.l")
     File.write(path, <<~LEX)
-      %option yylineno
+      %option yylineno noyywrap nounput noinput
+      %option case-insensitive
       %%
       .    { value = lineno; return TOKEN; }
     LEX
@@ -164,7 +165,7 @@ RSpec.describe Flexr::CLI do
     status, output, errors = run_cli("import", path)
 
     expect(status).to eq(0)
-    expect(output).to include("value = lineno", "emit :TOKEN")
+    expect(output).to include("%option caseless", "value = lineno", "emit :TOKEN")
     expect(errors).to be_empty
   ensure
     FileUtils.rm_f(path)
@@ -173,7 +174,7 @@ RSpec.describe Flexr::CLI do
   it "keeps unknown flex options explicit and incomplete" do
     path = File.join(Dir.tmpdir, "flexr-unknown-option-import-#{Process.pid}.l")
     File.write(path, <<~LEX)
-      %option yylineno noyywrap
+      %option yylineno reentrant
       %%
       .    ;
     LEX
@@ -181,7 +182,7 @@ RSpec.describe Flexr::CLI do
     status, _output, errors = run_cli("import", path)
 
     expect(status).to eq(1)
-    expect(errors).to include("unsupported flex option noyywrap")
+    expect(errors).to include("unsupported flex option reentrant")
   ensure
     FileUtils.rm_f(path)
   end

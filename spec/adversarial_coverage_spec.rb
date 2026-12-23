@@ -432,7 +432,7 @@ RSpec.describe "adversarial boundary coverage" do
       %s INCLUSIVE
       %token A B EOF
       %option yylineno
-      %option noyywrap
+      %option bison-bridge
       DIGIT [0-9]
       # declaration comment
       %%
@@ -449,7 +449,7 @@ RSpec.describe "adversarial boundary coverage" do
     result = Flexr::Importer.import(flex_path)
     expect(result.complete?).to be(false)
     expect(result.source).to include("begin_state :STRING", "text.bytesize", "less(1)", "more", "echo", "<<EOF>>", "%s INCLUSIVE")
-    expect(result.warnings).to include("unsupported flex option noyywrap")
+    expect(result.warnings).to include("unsupported flex option bison-bridge")
 
     rex_path = File.join(Dir.tmpdir, "flexr-importer-coverage-#{Process.pid}.rex")
     File.write(rex_path, <<~REX)

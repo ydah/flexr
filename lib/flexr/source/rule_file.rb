@@ -64,6 +64,14 @@ module Flexr
             line = line.chop + next_line.lstrip
           end
           define(line, first)
+        rescue ArgumentError => e
+          fail_at(e.message, first)
+        rescue CompileError => e
+          e.diagnostic.location ||= [file_offset(@offsets[first - 1]), file_offset(@offsets[@line] - 1)] if e.diagnostic
+          raise
+        end
+        if @caseless && (keywords = @directives.find { |_, _, entry| entry })
+          fail_at("%keywords matches exact spellings; with %option caseless, write rules such as \"if\"  emit :IF", keywords.first)
         end
         section { |line| rule(line) }
         fail_at("expected } to close the state block", @scopes.last.last) unless @scopes.empty?
@@ -164,9 +172,8 @@ module Flexr
           fail_at("unexpected text in definition #{name}") unless scanner.eos?
           pattern = regex_source(parts)
           @patterns[name] = pattern
-          literals = literal_alternatives(parts)
-          value = literals ? "#{literals.inspect}.freeze" : regex_ruby(pattern)
-          @constants << [first, "#{name} = #{value}"]
+          compile_pattern(pattern)
+          @constants << [first, name, literal_alternatives(parts), pattern]
         end
       end
 
@@ -186,6 +193,10 @@ module Flexr
             @directives << [line, "option max_backreference_expansion: #{limit}"]
             return
           end
+          @caseless ||= words.include?("caseless")
+          words -= ["caseless"]
+          return if words.empty?
+
           options = words.map { |word| Configuration.option!(word.to_sym) }
           options.each { |option| @config[:options][option] = true }
           row = "option #{options.map(&:inspect).join(', ')}"
@@ -338,17 +349,18 @@ module Flexr
 
       def pattern_value(scanner)
         parts = pattern_parts(scanner)
-        return parts.first.last if parts.one? && parts.first.first == :literal
+        return parts.first.last if !@caseless && parts.one? && parts.first.first == :literal
 
         compile_pattern(regex_source(parts))
       end
 
       def compile_pattern(source)
+        fold = @caseless ? ::Regexp::IGNORECASE : 0
         flags = @config[:encoding] == Encoding::BINARY ? ::Regexp::NOENCODING : 0
         begin
-          ::Regexp.new(source, flags)
+          ::Regexp.new(source, flags | fold)
         rescue RegexpError => e
-          return Pattern.build(regexp: source) if e.message.include?("invalid pattern in look-behind")
+          return Pattern.build(regexp: @caseless ? "(?i:#{source})" : source) if e.message.include?("invalid pattern in look-behind")
           fail_at(e.message) unless flags.zero? && e.message.include?("multibyte")
           flags = ::Regexp::NOENCODING
           retry
@@ -403,10 +415,6 @@ module Flexr
         parts.map { |kind, text| kind == :literal ? ::Regexp.escape(text) : text }.join
       end
 
-      def regex_ruby(pattern)
-        pattern_ruby(compile_pattern(pattern))
-      end
-
       def pattern_ruby(pattern)
         case pattern
         when String then pattern.dump
@@ -447,7 +455,10 @@ module Flexr
         @states[:initial][:location] = [offset - header[0].bytesize, offset]
         append("\n", @offsets.last + prefix.bytesize, @offsets.last + prefix.bytesize)
         indent = "#{header[1]}  "
-        @constants.each { |line, row| append_line(row, indent, line) }
+        @constants.each do |line, name, literals, pattern|
+          value = literals && !@caseless ? "#{literals.inspect}.freeze" : pattern_ruby(compile_pattern(pattern))
+          append_line("#{name} = #{value}", indent, line)
+        end
         insertion = @ruby.bytesize + indent.bytesize
         @directives.each do |line, row, keyword_entry|
           span = append_line(row, indent, line)
@@ -547,6 +558,9 @@ module Flexr
           priority: Configuration.rule_priority!(options.fetch(:priority, 0)), channel: (channel unless %i[default skip].include?(channel)),
           emits: Configuration.rule_emits!(options[:emits], location: span), after_token: after, not_after_token: before,
           action_steps: (ActionEffects.steps(code) if bind), bol_only: false, rejects: code.include?("reject!"))
+      rescue CompileError => e
+        e.diagnostic.location ||= span if e.diagnostic
+        raise
       end
 
       def append_line(row, indent, line)

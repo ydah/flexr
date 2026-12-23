@@ -212,6 +212,60 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "ignores case in every pattern with %option caseless, wherever it is declared" do
+    rules = <<~RULES
+      WORD  [a-z]+
+      KIND  "int"|"text"
+      %option caseless
+      %%
+      "select"       emit :SELECT
+      {KIND}         emit :KIND
+      {WORD}/"END"   emit :PREFIX
+      {WORD}         emit :WORD
+      (?-i:X)[0-9]+  emit :EXACT
+      "é"            emit :ACCENT
+      [0-9 ]         skip
+      %%
+      class Caseless < Flexr::Lexer
+      end
+    RULES
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "caseless.flexr")
+      File.write(path, rules)
+      sources = [Flexr::Source.ruby_source(path)] +
+        [{}, { standalone: true }, { backend: :direct }].map { |options| Flexr::Generator.new(path, options: options).generate }
+      sources.each do |source|
+        tokens = Flexr::Source.load_ruby(source)::Caseless.new("SeLeCt InT Fooend X12 x1 É").tokens
+        expect(tokens).to eq([[:SELECT, "SeLeCt"], [:KIND, "InT"], [:PREFIX, "Foo"], [:WORD, "end"], [:EXACT, "X12"],
+                              [:WORD, "x"], [:ACCENT, "É"]])
+      end
+    end
+  end
+
+  {
+    "%option unicdoe" => "unsupported option: :unicdoe",
+    "%backend tabel" => "unsupported backend: :tabel",
+    "%encoding nope" => "unknown encoding name - nope",
+    "%encoding EUC-JP" => "flexr supports UTF-8 and BINARY only",
+    "%option max_backreference_expansion: 0" => "max_backreference_expansion must be an Integer"
+  }.each do |declaration, message|
+    it "locates the invalid declaration #{declaration}" do
+      source = "%x other\n#{declaration}\n%%\na  skip\n%%\nclass Broken < Flexr::Lexer\nend\n"
+      expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|
+        expect(error.message).to include(message)
+        expect(error.diagnostic.location).to eq([9, 9 + declaration.bytesize])
+      }
+    end
+  end
+
+  it "rejects exact keyword spellings with %option caseless" do
+    source = "%keywords ID \"if\"\n%option caseless\n%%\n[a-z]+  emit :ID\n%%\nclass Broken < Flexr::Lexer\nend\n"
+    expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|
+      expect(error.message).to include("broken.flexr:1: %keywords matches exact spellings")
+      expect(error.diagnostic.location).to eq([0, 17])
+    }
+  end
+
   {
     "an unclosed action" => ["a  {\n  emit :A\n", 3, "expected } at the indentation of the rule"],
     "Ruby after an opening brace" => ["a  { emit :A\n}\n", 3, "expected } at the end of the line"],

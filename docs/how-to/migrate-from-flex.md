@@ -14,6 +14,11 @@ their meaning. The importer preserves header and footer text as
 Ruby comments where possible. Run the result through `flexr check` before
 loading it.
 
+`%option caseless` (or `case-insensitive`) is kept. Options that describe
+Flexr's normal behavior or only tune the generated C, such as `yylineno`,
+`noyywrap`, `nounput`, and `noinput`, need no translation. Any other option,
+such as `reentrant`, makes the import incomplete.
+
 Untranslated C actions are emitted as `FLEXR-TODO`; the command returns status 1
 and does not create or overwrite the requested output file. Complete the Ruby
 action manually and repeat the check. Also review rule overlaps: flexr uses

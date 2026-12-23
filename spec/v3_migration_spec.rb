@@ -32,7 +32,7 @@ RSpec.describe "v3 migration checks" do
 
       status, _, errors = check(path, "--target", "3.0")
 
-      expect(status).to eq(2)
+      expect(status).to eq(1)
       expect(errors).to include("option :experimental was removed in flexr 3.0", "migration-v3.md")
     end
     expect { Class.new(Flexr::Lexer) { option :experimental } }
