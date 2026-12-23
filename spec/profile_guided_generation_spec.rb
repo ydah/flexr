@@ -198,7 +198,7 @@ RSpec.describe "profile-guided generation" do
       token = trace.enable { ProfileFixtureLexer.new(source).tokens }.fetch(0)
       abort "wrong verified scan" unless [token.type, token.value, token.location.byte_end] == [:PAIRS, "éxéxé".b, 8] && scans == 1
     RUBY
-    _out, err, status = Open3.capture3({"RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems", "-e", runner, output)
+    _out, err, status = Open3.capture3({"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems", "-e", runner, output)
     expect(status).to be_success, err
   end
 
@@ -270,7 +270,7 @@ RSpec.describe "profile-guided generation" do
       actual = ProfileFixtureLexer.new(ARGV.fetch(1).freeze).tokens.map(&:type)
       abort "unexpected tokens: #{actual.inspect}" unless actual == %i[WORD BANG ACCENT]
     RUBY
-    environment = {"RUBYOPT" => nil, "RUBYLIB" => nil}
+    environment = {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}
     _stdout, stderr, status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-e", script, output, value)
 
     expect(status).to be_success, stderr

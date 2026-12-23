@@ -74,7 +74,7 @@ RSpec.describe "vendored UTF-8 property automata" do
         load ARGV.fetch(0)
         abort "wrong tokens" unless PropertyLexer.new("日本語23").tokens == [[:WORD, "日本語23"]]
       RUBY
-      _, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems",
+      _, stderr, status = Open3.capture3({ "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems",
                                         "-e", program, output)
       expect(status).to be_success, stderr
     end

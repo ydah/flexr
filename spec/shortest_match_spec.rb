@@ -181,7 +181,7 @@ RSpec.describe "shortest-match states" do
       variants.each do |path, standalone|
         command = [RbConfig.ruby]
         command << "-Ilib" unless standalone
-        environment = standalone ? {"RUBYOPT" => nil, "RUBYLIB" => nil} : {}
+        environment = standalone ? {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil} : {}
         stdout, stderr, status = Open3.capture3(environment, *command, "-e", runner, path)
         expect(status).to be_success, stderr
         expect(JSON.parse(stdout)).to eq(expected), File.basename(path)

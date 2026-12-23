@@ -137,7 +137,7 @@ RSpec.describe "Ruby source transformations" do
       RULES
       require "syntrix"
       syntrix = File.dirname($LOADED_FEATURES.find { |file| file.end_with?("/syntrix.rb") })
-      env = {"RUBYOPT" => nil, "RUBYLIB" => nil}
+      env = {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}
       _, error, status = Open3.capture3(env, RbConfig.ruby, "--disable-gems", "-Ilib", "-I#{syntrix}", "-e", script, path)
       expect(status).to be_success, error
     end

@@ -290,7 +290,7 @@ RSpec.describe "lexer delegation" do
       variants.each do |path, mode|
         command = [RbConfig.ruby]
         command.push("-Ilib") unless mode == :standalone
-        env = mode == :standalone ? { "RUBYOPT" => nil, "RUBYLIB" => nil } : {}
+        env = mode == :standalone ? { "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil } : {}
         stdout, stderr, status = Open3.capture3(env, *command, runner, path, stdin_data: input, binmode: true)
         expect(status).to be_success, stderr
         expect(JSON.parse(stdout)).to eq(expected)

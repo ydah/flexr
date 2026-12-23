@@ -163,7 +163,7 @@ RSpec.describe Flexr::Lexer, ".tape" do
           abort "standalone tape location differs in a Ractor" unless location == expected[1].location.to_h
         end
       RUNNER
-      _output, error, status = Open3.capture3({"RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems",
+      _output, error, status = Open3.capture3({"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}, RbConfig.ruby, "--disable-gems",
                                             "-e", runner, artifact)
       expect(status).to be_success, error
     end

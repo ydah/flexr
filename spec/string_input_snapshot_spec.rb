@@ -111,7 +111,7 @@ RSpec.describe "lexer string input snapshots" do
           end
         RUBY
         command = [RbConfig.ruby, standalone ? "--disable-gems" : "-Ilib", runner, output]
-        _, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, *command)
+        _, stderr, status = Open3.capture3({ "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }, *command)
         expect(status).to be_success, stderr
       end
     end

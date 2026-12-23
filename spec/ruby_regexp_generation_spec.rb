@@ -31,7 +31,7 @@ RSpec.describe "standalone Ruby regexp generation" do
                                              "--standalone", "--ruby-regexp", "--target-ruby", "2.5", "-o", artifact)
       expect(status.success?).to be(true), "#{output}\n#{stderr}"
 
-      environment = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+      environment = { "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }
       stdout, stderr, status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-r", artifact, "-e", <<~SCRIPT)
         lexer = OrderedLexer.new("abh:>word!a>")
         p lexer.tokens

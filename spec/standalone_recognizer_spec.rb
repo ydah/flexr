@@ -75,7 +75,7 @@ RSpec.describe "standalone recognizer generation" do
       results = (0..text.bytesize).map { |offset| Grammar::Lexer::Recognizer.match(text, offset) }
       print results.inspect
     RUBY
-    environment = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+    environment = { "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }
     out, err, child = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-e", script, output, stdin_data: input)
     expect(child).to be_success, err
     expect(out).to eq(expected.inspect)

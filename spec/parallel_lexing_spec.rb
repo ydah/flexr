@@ -148,7 +148,7 @@ RSpec.describe "parallel lexing" do
         File.binwrite(specification, source)
         Flexr::Generator.new(specification, output: artifact, options: {backend: backend, standalone: standalone}).generate
         command = [RbConfig.ruby, *(standalone ? ["--disable-gems"] : %w[-Ilib -rflexr])]
-        environment = standalone ? {"RUBYOPT" => nil, "RUBYLIB" => nil} : {}
+        environment = standalone ? {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil} : {}
         _output, error, status = Open3.capture3(environment, *command, "-e", runner, artifact, parallel_ruby ? "3" : "0")
 
         expect(status).to be_success, error

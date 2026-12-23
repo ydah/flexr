@@ -9,7 +9,7 @@ begin
 rescue LoadError => error
   raise unless error.path == "flexr/generated_runtime"
 
-  require "flexr"
+  require "flexr" unless defined?(Flexr::Generated)
 end
 module GraphqlExample
   class Lexer < Flexr::Lexer

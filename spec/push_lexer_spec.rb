@@ -294,7 +294,7 @@ RSpec.describe "push lexing" do
           Flexr::Generator.new(source, output: artifact, options: {backend: backend, standalone: standalone}).generate
         end
         command = [RbConfig.ruby, *(standalone ? ["--disable-gems"] : %w[-Ilib -rflexr])]
-        environment = standalone ? {"RUBYOPT" => nil, "RUBYLIB" => nil} : {}
+        environment = standalone ? {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil} : {}
         output, error, status = Open3.capture3(environment, *command, "-e", parity_runner, artifact)
 
         expect(status).to be_success, error

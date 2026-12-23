@@ -238,7 +238,7 @@ module Flexr
           rescue LoadError => error
             raise unless error.path == "flexr/generated_runtime"
 
-            require "flexr"
+            require "flexr" unless defined?(Flexr::Generated)
           end
         RUBY
         edits << [*parsed.declarative_require_span, loader]

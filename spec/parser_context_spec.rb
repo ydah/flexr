@@ -47,7 +47,7 @@ RSpec.describe "parser-state token selection" do
 
       command = [RbConfig.ruby]
       command << "-Ilib" unless standalone
-      environment = standalone ? {"RUBYOPT" => nil, "RUBYLIB" => nil} : {}
+      environment = standalone ? {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil} : {}
       runner = "require \"json\"\nrequire \"stringio\"\nload ARGV.fetch(0)\n#{script}"
       output, error, status = Open3.capture3(environment, *command, "-e", runner, artifact)
       expect(status).to be_success, error

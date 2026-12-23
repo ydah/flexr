@@ -182,7 +182,7 @@ RSpec.describe "longest-match backup" do
         ordinary = GuardedBackupFixture.new("xxxxxxxxb")
         abort "wrong ordinary tokens" unless ordinary.tokens == [[:LONG, "xxxxxxxxb"]]
       RUBY
-      _, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "-Ilib", "-e", runner, output)
+      _, stderr, status = Open3.capture3({ "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "-Ilib", "-e", runner, output)
       expect(status).to be_success, stderr
     end
   end
@@ -256,7 +256,7 @@ RSpec.describe "longest-match backup" do
           abort "lost anchored token" unless anchored.tokens == [[:A, "a"], [:error, bad.byteslice(1, 1)]]
         RUBY
         command = [RbConfig.ruby, standalone ? "--disable-gems" : "-Ilib", "-e", runner, output]
-        _, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, *command)
+        _, stderr, status = Open3.capture3({ "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }, *command)
         expect(status).to be_success, stderr
       end
     end

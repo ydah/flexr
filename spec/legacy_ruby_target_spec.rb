@@ -53,7 +53,7 @@ RSpec.describe "legacy Ruby targets" do
         tokens = LegacyTargetLexer.new(text, filename: "input.txt").tokens
         puts JSON.generate(tokens.map { |token| [token.type, token.value, token.location.to_h] })
       RUBY
-      environment = {"RUBYOPT" => nil, "RUBYLIB" => nil}
+      environment = {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}
       stdout, stderr, child_status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-e", script, output, input)
 
       expect(child_status).to be_success, stderr
@@ -78,7 +78,7 @@ RSpec.describe "legacy Ruby targets" do
       require "flexr"
       Flexr::Generator.new(ARGV.first, options: { standalone: true, target_ruby: "2.5" }).generate
     RUBY
-    env = { "RUBYLIB" => nil, "RUBYOPT" => nil }
+    env = { "BUNDLER_SETUP" => nil, "RUBYLIB" => nil, "RUBYOPT" => nil }
     _, error, status = Open3.capture3(env, RbConfig.ruby, "--disable-gems", "-I#{root}", "-I#{syntrix}", "-e", script, path)
     expect(status).to be_success, error
   end
@@ -88,7 +88,7 @@ RSpec.describe "legacy Ruby targets" do
     path = File.join(@directory, "lexer.flexr")
     File.write(path, source)
     File.write(output, "existing")
-    env = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+    env = { "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }
     _, error, status = Open3.capture3(env, RbConfig.ruby, "--disable-gems", "-Ilib", "-I#{@directory}", "exe/flexr",
       "generate", path, "-o", output, "--standalone", "--target-ruby", "2.5", "--format", "json")
     expect(status.exitstatus).to eq(1), error
@@ -101,7 +101,7 @@ RSpec.describe "legacy Ruby targets" do
     File.write(path, source)
     env = Bundler.unbundled_env.merge(
       "GEM_HOME" => @directory, "GEM_PATH" => @directory,
-      "RUBYGEMS_GEMDEPS" => nil, "RUBYLIB" => nil, "RUBYOPT" => nil
+      "RUBYGEMS_GEMDEPS" => nil, "BUNDLER_SETUP" => nil, "RUBYLIB" => nil, "RUBYOPT" => nil
     )
     isolated = {unsetenv_others: true}
     probe = 'abort "syntrix is installed" unless Gem::Specification.find_all_by_name("syntrix").empty?'
@@ -233,7 +233,7 @@ RSpec.describe "legacy Ruby targets" do
       tokens = LegacyTargetLexer.new("éλ", cancellation: -> { false }).tokens
       puts JSON.generate(tokens)
     RUBY
-    environment = {"RUBYOPT" => nil, "RUBYLIB" => nil}
+    environment = {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}
     stdout, stderr, child_status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-e", script, output)
 
     expect(child_status).to be_success, stderr
@@ -259,7 +259,7 @@ RSpec.describe "legacy Ruby targets" do
       tokens = lexer.feed("é") + lexer.feed("λ!") + lexer.finish
       puts JSON.generate(tokens.map(&:value))
     RUBY
-    environment = {"RUBYOPT" => nil, "RUBYLIB" => nil}
+    environment = {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil}
     stdout, stderr, child_status = Open3.capture3(environment, RbConfig.ruby, "--disable-gems", "-e", script, output)
 
     expect(child_status).to be_success, stderr

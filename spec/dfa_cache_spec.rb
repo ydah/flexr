@@ -34,7 +34,7 @@ RSpec.describe "compiled DFA cache" do
       lexer = Class.new(Flexr::Lexer) { rule(/\p{L}+/) { emit :IDENTIFIER } }
       abort "wrong token" unless lexer.new("日本語").tokens == [[:IDENTIFIER, "日本語"]]
     RUBY
-    _, stderr, status = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "-Ilib", "-e", program, @directory)
+    _, stderr, status = Open3.capture3({ "BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "-Ilib", "-e", program, @directory)
     expect(status).to be_success, stderr
   end
 

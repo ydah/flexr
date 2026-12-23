@@ -9,7 +9,7 @@ begin
 rescue LoadError => error
   raise unless error.path == "flexr/generated_runtime"
 
-  require "flexr"
+  require "flexr" unless defined?(Flexr::Generated)
 end
 module Flexr
   module Regexp
@@ -474,7 +474,7 @@ module Flexr
   end
 end
 
-# spec-digest: sha256:3843a213516cee794b0ef774e3a67527d8c90878c0f691d28aadcac45c4059f9
+# spec-digest: sha256:6da16da11e90a375cbbb156ffac02c6bc27113bb1b85ac91e09e03e138db0d41
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

@@ -9,7 +9,7 @@ begin
 rescue LoadError => error
   raise unless error.path == "flexr/generated_runtime"
 
-  require "flexr"
+  require "flexr" unless defined?(Flexr::Generated)
 end
 module GeneratedFixture
   class Lexer < Flexr::Lexer
@@ -404,7 +404,7 @@ module GeneratedFixture
   end
 end
 
-# spec-digest: sha256:7cfcfc45f9fb2c3fdf35f324cb5049162c149823247f6bc4c4e8ab675ca09bef
+# spec-digest: sha256:b3b7b669b43a9ea431e8a0055ac578c07980ea040f3c362cc8bb8955cd1a62d1
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0
