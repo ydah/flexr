@@ -1328,3 +1328,25 @@ quantifiers account for 426 of the 435 remaining rejections.
 Run `bundle exec rake corpus:regexp` at the merge commit of #199 to reproduce
 the last column. The [corpus notes](../benchmark/corpora/README.md#regexp-acceptance)
 describe the pinned inputs and which entries the driver excludes.
+
+## Struct token construction (2026-12-23)
+
+The comparison used `6be3e56` and the change that stores columns as ordinary
+`Location` members, with Ruby 4.0.10 and YJIT on macOS arm64. Each cell is the
+median and range of five alternating processes. Each process reports the
+fastest of five passes in process CPU time. Other work kept the host's load
+average above 35, so compare the two columns and not the absolute times.
+
+| `token_kind :struct`, `tokens` | Before (ns per token) | After (ns per token) | Speedup |
+| --- | ---: | ---: | ---: |
+| JSON example, runtime | 1,895 (1,829–2,058) | 1,239 (1,132–1,362) | 1.53× |
+| JSON example, generated | 1,687 (1,497–1,803) | 1,108 (1,090–1,348) | 1.52× |
+| Rules with Ruby actions, runtime | 2,089 (1,836–2,140) | 1,574 (1,367–1,678) | 1.33× |
+| Rules with Ruby actions, generated | 1,985 (1,643–2,225) | 1,211 (1,123–1,390) | 1.64× |
+
+Allocations fell from about 12 to 8 objects per token. A profile of the old
+version spent 33% of its samples in garbage collection, 25% in `Location.new`,
+and 16% in `Token.new`. The Ruby `initialize` methods rebuilt the keyword Hash,
+and each location kept its columns in a separate frozen Array. Lexers now call
+the constructor that `Data` defines. `token_kind :array` allocates the same
+number of objects as before, and its times stayed within the run-to-run range.

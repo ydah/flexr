@@ -7,8 +7,9 @@ module Flexr
     Token = Data.define(:type, :value, :location) do
       include Record
 
-      def initialize(type: nil, value: nil, location: nil)
-        super
+      class << self
+        alias_method :__flexr_build, :new
+        prepend Record::Construction
       end
 
       def channel = :default

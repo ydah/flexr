@@ -3,36 +3,20 @@
 require "objspace"
 
 RSpec.describe Flexr::Runtime::Location do
-  def lexer_class(eager: false)
+  def lexer_class
     Class.new(Flexr::Lexer) do
       token_kind :struct
-      option :eager_columns if eager
       rule(/./) { emit :CHAR }
     end
   end
 
-  it "defers column computation by default" do
-    location = lexer_class.new("あ").next_token.location
-
-    expect(location.deconstruct_keys(nil)[:column_begin]).to be_nil
-    expect(location.column_begin).to eq(1)
-    expect(location.column_end).to eq(2)
-    expect(location.deconstruct_keys(nil)[:column_begin]).to be_nil
-  end
-
-  it "computes columns eagerly when requested" do
-    location = lexer_class(eager: true).new("あ").next_token.location
-
-    expect(location[:column_begin]).to eq(1)
-    expect(location[:column_end]).to eq(2)
-  end
-
-  it "does not retain the lexer through a lazy location" do
+  it "stores columns with the other members" do
     lexer = lexer_class.new("あ")
     location = lexer.next_token.location
 
+    expect(location.deconstruct_keys(%i[column_begin column_end])).to eq(column_begin: 1, column_end: 2)
+    expect(location.inspect).to include("column_begin=1", "column_end=2")
     expect(ObjectSpace.reachable_objects_from(location)).not_to include(lexer)
-    expect(location.instance_variable_get(:@column_values)).to eq([1, 2])
   end
 
   it "shares one frozen copy of a mutable filename across locations" do

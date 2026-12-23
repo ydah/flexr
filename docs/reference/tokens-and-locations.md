@@ -17,8 +17,6 @@ option name is retained. Attribute readers and read-only indexing by member
 name or index remain available; field writers and `[]=` are removed. Replace
 values with `token.with(value: replacement)` or `location.with(...)`.
 Immutability is shallow: custom token values can still be mutable.
-Lazy columns use a frozen pair without mutating the record or retaining the
-lexer; `to_h` returns the resolved columns.
 
 ## Token tapes
 
@@ -102,11 +100,10 @@ that change values, and synthesized tokens can alter the reconstructed text.
 | `column_begin` / `column_end` | One-based character columns for UTF-8, byte columns for binary input |
 
 Line and column positions are tracked incrementally while input is consumed,
-so creating locations does not rescan the input prefix. Column members are
-filled lazily by default; `option :eager_columns` fills them while the location
-is created. The end line and column identify the position after the token's
-last byte, so a token ending at the start of the next line may have an end
-column of 1.
+so creating locations does not rescan the input prefix. Every member, including
+the columns, is available to pattern matching. The end line and column identify
+the position after the token's last byte, so a token ending at the start of the
+next line may have an end column of 1.
 
 `more` extends the location from the first match to the final match. Trailing
 context is not part of the location because it is not consumed.

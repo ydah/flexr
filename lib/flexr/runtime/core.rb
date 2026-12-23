@@ -55,99 +55,100 @@ module Flexr
       @buffer.source
     end
 
+    # Leaves through break: with a method-level rescue, Ruby 4.1 throws an object for every return.
     def next_token(expect: nil)
-      if expect.nil? && @generated_loop
-        token = __flexr_generated_next_token
-        return token unless false.equal?(token)
-      end
-
-      unless expect.nil?
-        # Parsers pass the same frozen Array for a state, so its set is built once.
-        expected = @__flexr_expected if expect.frozen? && expect.equal?(@__flexr_expect)
-        unless expected
-          expected = @__flexr_expected = Configuration.expected_tokens!(expect).to_h { |type| [type, true] }
-          @__flexr_expect = expect
+      token = expect.nil? && @generated_loop && __flexr_generated_next_token
+      if false.equal?(token)
+        unless expect.nil?
+          # Parsers pass the same frozen Array for a state, so its set is built once.
+          expected = @__flexr_expected if expect.frozen? && expect.equal?(@__flexr_expect)
+          unless expected
+            expected = @__flexr_expected = Configuration.expected_tokens!(expect).to_h { |type| [type, true] }
+            @__flexr_expect = expect
+          end
         end
-      end
 
-      until @halted
-        activate_pending_inputs if @__flexr_pending_inputs
-        consume_step! if scan_steps_guarded?
+        until @halted
+          activate_pending_inputs if @__flexr_pending_inputs
+          consume_step! if scan_steps_guarded?
 
-        if eof? && @pending.nil?
-          eof_action = self.class.__flexr_spec.eof_rules[@state]
-          if eof_action && !@eof_fired_states[@state]
-            @eof_fired_states[@state] = true
-            @match_start = @position
-            @match_end = @position
-            @text_start = @position
+          if eof? && @pending.nil?
+            eof_action = self.class.__flexr_spec.eof_rules[@state]
+            if eof_action && !@eof_fired_states[@state]
+              @eof_fired_states[@state] = true
+              @match_start = @position
+              @match_end = @position
+              @text_start = @position
+              @text_line = @line
+              @text_column = @column
+              @matched = nil
+              instance_exec(&eof_action)
+              token = @pending
+              @pending = nil
+              break token if token
+              next
+            end
+            if @__flexr_input_frames
+              break if defer_input_resume?
+
+              resume_suspended_input
+              next
+            end
+            break
+          end
+
+          match = if @generated_scanner && !expected
+            scan_one
+          else
+            (@interpreter ||= Runtime::Interpreter.new(self)).scan(expected)
+          end
+          unless match
+            unless eof?
+              token = handle_unmatched_byte(expected)
+              next unless token
+
+              break token
+            end
+            break
+          end
+          @match_start = match.start_pos
+          @match_end = match.end_pos
+          scan_state = @state
+          if @more_start
+            @text_start = @more_start
+            @text_line = @more_line
+            @text_column = @more_column
+          else
+            @text_start = @match_start
             @text_line = @line
             @text_column = @column
-            @matched = nil
-            instance_exec(&eof_action)
-            token = @pending
-            @pending = nil
-            return token if token
-            next
           end
-          if @__flexr_input_frames
-            return nil if defer_input_resume?
-
-            resume_suspended_input
-            next
+          @matched = nil
+          @more_requested = false
+          @position = match.end_pos
+          empty_match = match.end_pos == match.start_pos
+          @active_rule = match.rule
+          begin
+            if match.capture
+              execute_with_captures(match)
+            else
+              execute(match.rule)
+            end
+            finalize_more
+            ensure_progress!(match, scan_state, empty_match: empty_match) unless
+              @position > match.start_pos && @non_progress_signatures.empty?
+            ensure_token_size! if @token_limit_required
+            update_position
+            discard_consumed_input! unless @retain_input
+          ensure
+            @active_rule = nil
           end
-          return nil
+          token = @pending
+          @pending = nil
+          break token if token
         end
-
-        match = if @generated_scanner && !expected
-          scan_one
-        else
-          (@interpreter ||= Runtime::Interpreter.new(self)).scan(expected)
-        end
-        unless match
-          unless eof?
-            token = handle_unmatched_byte(expected)
-            next unless token
-
-            return token
-          end
-          return nil
-        end
-        @match_start = match.start_pos
-        @match_end = match.end_pos
-        scan_state = @state
-        if @more_start
-          @text_start = @more_start
-          @text_line = @more_line
-          @text_column = @more_column
-        else
-          @text_start = @match_start
-          @text_line = @line
-          @text_column = @column
-        end
-        @matched = nil
-        @more_requested = false
-        @position = match.end_pos
-        empty_match = match.end_pos == match.start_pos
-        @active_rule = match.rule
-        begin
-          if match.capture
-            execute_with_captures(match)
-          else
-            execute(match.rule)
-          end
-          finalize_more
-          ensure_progress!(match, scan_state, empty_match: empty_match) unless
-            @position > match.start_pos && @non_progress_signatures.empty?
-          ensure_token_size! if @token_limit_required
-          update_position
-          discard_consumed_input! unless @retain_input
-        ensure
-          @active_rule = nil
-        end
-        token = @pending
-        @pending = nil
-        return token if token
+      else
+        token
       end
     rescue StopIteration => e
       e.result
@@ -290,7 +291,7 @@ module Flexr
     def emit(type, value = text)
       @pending = case @token_kind
       when :struct
-        Runtime::Token.new(type: type, value: value, location: last_location)
+        Runtime::Token.__flexr_build(type: type, value: value, location: last_location)
       else
         [type, value]
       end
@@ -400,11 +401,11 @@ module Flexr
       else
         line_end, column_end = location_after(@text_start, @match_end, line: line_begin, column: column_begin)
       end
-      Runtime::Location.new(
-        filename: @filename, byte_begin: @text_start, byte_end: @match_end,
-        line_begin: line_begin, line_end: line_end,
-        column_values: [column_begin, column_end].freeze,
-        eager_columns: self.class.__flexr_config.options[:eager_columns] == true
+      filename = @filename
+      filename = -filename if filename.is_a?(String) && !filename.frozen?
+      Runtime::Location.__flexr_build(
+        filename: filename, byte_begin: @text_start, byte_end: @match_end, line_begin: line_begin,
+        column_begin: column_begin, line_end: line_end, column_end: column_end
       )
     end
 

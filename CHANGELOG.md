@@ -10,6 +10,9 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Rule files accept [actions on several lines](docs/reference/cli.md#lex-style-rule-files), `|` to share the next rule's action, state lists such as `<string,comment>` and `<*>`, and `<comment>{` blocks.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.
+- `token_kind :struct` creates tokens faster and with a third fewer objects. Locations always store their columns, so `case location in {column_begin:}` works without `option :eager_columns`, which now has no effect.
+- `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
+- Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.
 
 ## [3.2.0](https://github.com/ydah/flexr/compare/v3.1.0...v3.2.0) - 2026-12-13
 

@@ -51,7 +51,7 @@ RSpec.describe "scanner allocations" do
     allocated = GC.stat(:total_allocated_objects) - before
 
     expect(tokens.last.location.column_end).to eq(10_001)
-    expect(allocated).to be < tokens.length * 12
+    expect(allocated).to be < tokens.length * 8.5
   end
 
   it "returns the result of an exhausted action enumerator" do

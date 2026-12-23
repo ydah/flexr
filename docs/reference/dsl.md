@@ -306,7 +306,8 @@ model is valid.
 ## `option(*values, max_backreference_expansion: nil)`
 
 Adds boolean options to the specification. Stable options include
-`:unicode`, `:eager_columns`, and `:allow_empty_match`. `:experimental` was removed
+`:unicode` and `:allow_empty_match`. `:eager_columns` is accepted and has no
+effect, because locations always hold their columns. `:experimental` was removed
 in v3.0 and raises `ArgumentError` (see the [v3 migration guide](../migration-v3.md)).
 `:standalone` is build metadata used by standalone generation. `:input_stack`
 includes support for external callers of `push_input` in a standalone lexer.

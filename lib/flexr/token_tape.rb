@@ -59,7 +59,7 @@ module Flexr
         first = byte_begin(index)
         last = byte_end(index)
         position_index = @position_index[0] ||= PositionIndex.new(@source, @utf8)
-        position_index.token_location(first, last, @filename, eager_columns: @eager_columns)
+        position_index.token_location(first, last, @filename)
       end
     end
 
@@ -96,7 +96,6 @@ module Flexr
       @source = source.frozen? ? source : source.dup.freeze
       @filename = filename.is_a?(String) ? filename.dup.freeze : filename
       @token_kind = config.token_kind
-      @eager_columns = config.options[:eager_columns] == true
       @utf8 = config.encoding == Encoding::UTF_8
       @values = values.freeze
       @sources = sources.freeze
@@ -130,11 +129,11 @@ module Flexr
         source.each_byte.with_index { |byte, index| @continuations << index if (byte & 0xc0) == 0x80 }
       end
 
-      def token_location(first, last, filename, eager_columns:)
+      def token_location(first, last, filename)
         line_begin, column_begin = location(first)
         line_end, column_end = location(last)
-        Runtime::Location.new(filename: filename, byte_begin: first, byte_end: last, line_begin: line_begin,
-                              line_end: line_end, column_values: [column_begin, column_end], eager_columns: eager_columns)
+        Runtime::Location.__flexr_build(filename: filename, byte_begin: first, byte_end: last, line_begin: line_begin,
+                                        column_begin: column_begin, line_end: line_end, column_end: column_end)
       end
 
       private
@@ -325,7 +324,6 @@ module Flexr
         @type_ids = @types.each_with_index.to_h.freeze
         @structured = config.token_kind == :struct
         @utf8 = config.encoding == Encoding::UTF_8
-        @eager_columns = config.options[:eager_columns] == true
       end
 
       def append_to(tokens, rows, offset)
@@ -336,8 +334,8 @@ module Flexr
           last = rows[offset + 2]
           value = @source.byteslice(first, last - first)
           tokens << if positions
-            location = positions.token_location(first, last, @filename, eager_columns: @eager_columns)
-            Runtime::Token.new(type: type, value: value, location: location)
+            location = positions.token_location(first, last, @filename)
+            Runtime::Token.__flexr_build(type: type, value: value, location: location)
           else
             [type, value]
           end

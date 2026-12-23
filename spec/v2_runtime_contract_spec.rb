@@ -5,7 +5,7 @@ require "open3"
 
 RSpec.describe "v2 runtime contracts" do
   it "uses immutable Data records with read-only indexing and replacement" do
-    location = Flexr::Runtime::Location.new(byte_begin: 0, byte_end: 1, column_values: [1, 2])
+    location = Flexr::Runtime::Location.new(byte_begin: 0, byte_end: 1, column_begin: 1, column_end: 2)
     token = Flexr::Runtime::Token.new(type: :A, value: "a", location: location)
     expect(token).to be_a(Data)
     expect(location).to be_a(Data)
@@ -20,10 +20,38 @@ RSpec.describe "v2 runtime contracts" do
     expect(location.with).to eq(location)
     expect(location.with(byte_begin: 9).column_end).to eq(2)
     expect(location.with(column_begin: nil).column_begin).to be_nil
-    other_columns = Flexr::Runtime::Location.new(byte_begin: 0, byte_end: 1, column_values: [3, 4])
+    other_columns = Flexr::Runtime::Location.new(byte_begin: 0, byte_end: 1, column_begin: 3, column_end: 4)
     expect(other_columns).not_to eq(location)
     expect(location.with.hash).to eq(location.hash)
     expect(Ractor.shareable?(location)).to be(true)
+  end
+
+  it "accepts records with omitted members, positional members and subclasses" do
+    token = Flexr::Runtime::Token
+    location = Flexr::Runtime::Location
+    expect([token.new, token.new(type: :A), token.new(:A), token[:A, "a"]].map(&:to_h)).to eq([
+      { type: nil, value: nil, location: nil }, { type: :A, value: nil, location: nil },
+      { type: :A, value: nil, location: nil }, { type: :A, value: "a", location: nil }
+    ])
+    expect(location.new(byte_begin: 1).to_h.compact).to eq(byte_begin: 1)
+    filename = +"input.rb"
+    named = [location.new(filename: filename), location.new(filename), location.new.with(filename: filename)]
+    filename << ".bak"
+    expect(named.map(&:filename)).to eq(["input.rb"] * 3).and all(be_frozen)
+    expect { token.new(kind: :A) }.to raise_error(ArgumentError, /unknown keyword/)
+    expect { token.new(1, 2, 3, 4) }.to raise_error(ArgumentError)
+
+    plain = Class.new(token)
+    tagged = Class.new(token) do
+      attr_reader :tag
+
+      def initialize(tag:, **fields)
+        @tag = tag
+        super(**fields)
+      end
+    end
+    expect(plain.new(type: :A).to_h).to eq(type: :A, value: nil, location: nil)
+    expect(tagged.new(type: :A, tag: 1)).to have_attributes(type: :A, value: nil, tag: 1)
   end
 
   it "rejects unknown error modes before inspecting input" do
