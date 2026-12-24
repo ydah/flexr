@@ -14,6 +14,17 @@ bundle exec rake test:differential test:random_rules fuzz
 bundle exec rake bench:regression
 ```
 
+Build the native extension and run its tests. They also check the Flexr
+versions that `native/flexr-native.gemspec` accepts, which a major version
+must update:
+
+```sh
+mkdir -p tmp/native-build
+(cd tmp/native-build && ruby ../../native/ext/flexr_native/extconf.rb && make)
+bundle exec ruby -Ilib -Inative/lib -Itmp/native-build -e 'Dir["native/test/*_test.rb"].sort.each { |path| require_relative path }'
+RUBYLIB="$PWD/lib:$PWD/native/lib:$PWD/tmp/native-build" bundle exec rspec spec/certificate_native_spec.rb
+```
+
 `dot:verify` is required when Graphviz is available. It parses the generated DOT
 output as SVG and should be run before a release that changes CLI visualization.
 
