@@ -474,7 +474,7 @@ module Flexr
       ordered = spec.dup.tap { |copy| copy.rules = rules.map(&:dup) } if spec.backend == :firstmatch
       compiled = Automaton::Compiler.new(spec, construction: construction).compile
       compiled.diagnostics = Automaton::Compiler.new(ordered, retain_firstmatch_order: true).compile.diagnostics if ordered
-      @resolved_backend = resolve_backend(spec.backend, compiled)
+      @resolved_backend = resolve_backend(spec.backend, compiled, standalone: standalone?(parsed))
       parsed.rules.each do |rule|
         compiled_rule = spec.rules.fetch(rule.index)
         rule.pattern_conditions = compiled_rule.pattern_conditions
@@ -491,9 +491,11 @@ module Flexr
       @resolved_backend || resolve_backend(@options.fetch(:backend, parsed.config[:backend]).to_sym, nil)
     end
 
-    def resolve_backend(requested, compiled)
+    def resolve_backend(requested, compiled, standalone: false)
       return requested unless requested == :auto
       return :table unless compiled
+      # Standalone table lexers have no fast loop.
+      return :direct if standalone
 
       Automaton::BackendCostModel.choose(compiled)
     end

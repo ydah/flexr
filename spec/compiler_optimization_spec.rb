@@ -80,6 +80,8 @@ RSpec.describe "compiler and generated runtime optimizations" do
 
         expect([pattern, generated[/^# backend: (\w+)/, 1]]).to eq([pattern, backend])
         expect(generated).to include("def __flexr_generated_next_token")
+        expect(Flexr::Generator.new(path, options: { standalone: true }).generate)
+          .to include("# backend: direct\n", "def __flexr_generated_next_token")
       end
     end
   end
