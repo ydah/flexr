@@ -16,6 +16,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr import --draft` writes an incomplete import, in which each untranslated action raises an error that quotes the C code.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - `flexr import` reads the `.rex` format of the [rexical gem](docs/how-to/migrate-from-rexical.md): sections, macros, states, options, and actions such as `{ self.state = :STR; [:open, text] }`. It could not import any of the samples that rexical ships. It also reports more rules that longest match would change.
+- Patterns accept [atomic groups and possessive quantifiers](docs/reference/regexp.md#atomic-groups) that match like plain ones, such as `/"(?:[^"\\]++|\\.)*+"/`. Others still report `FLEXR-E014`.
 - `flexr check --format github` [shows each diagnostic on its line in a pull request](docs/reference/cli.md#exit-statuses) when it runs in GitHub Actions.
 - `flexr check` and `flexr generate` report `firstmatch` rules that an earlier rule always hides, such as `==` after `=`. [`FLEXR-W010`](docs/reference/diagnostics.md) now names only the pairs whose order can change a token. It named every pair of rules.
 - [`FLEXR-W001`](docs/reference/diagnostics.md) no longer calls a rule unreachable when it wins only where an earlier rule fails its line end or trailing context. It also reports rules that can never satisfy their own.
@@ -31,6 +32,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - A `backend :firstmatch` lexer scans at the same speed for any input length. It read the rest of the input again for every rule it tried, so a 5 KB String took about 2.7 ms per token. It now takes about 14 µs. With `max_token_size`, a rule that does not match no longer raises `TokenTooLargeError`.
 - A generated lexer with `^`, `$`, `\b`, lookaround, or trailing context scans the tokens of its other rules in the fast loop. With `^foo` or `;$` beside four simple rules, `next_token` runs about 1.7 times as fast with YJIT.
 - A lexer with `retain_input: false` scans about 1.4 to 1.5 times as fast with YJIT.
+- A generated lexer with large tables, such as one that uses `\p{Lu}`, runs about 1.4 times as fast with YJIT.
 - A token directly before a stray UTF-8 continuation byte keeps its full text in every lexer. A rule with `^`, `$`, `\b`, lookaround, or trailing context made the lexer drop the last character from such a token, and the JavaScript target disagreed with Ruby.
 - `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
 - Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.

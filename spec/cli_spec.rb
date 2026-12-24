@@ -442,7 +442,7 @@ RSpec.describe Flexr::CLI do
     path = File.join(Dir.tmpdir, "flexr-cli-diagnostic-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)
       %%
-      (?>a)b  emit :A
+      (?>a|ab)c  emit :A
       %%
       class InvalidCliLexer < Flexr::Lexer
       end
@@ -452,7 +452,7 @@ RSpec.describe Flexr::CLI do
 
     expect(status).to eq(1)
     expect(output).to be_empty
-    expect(errors).to include("FLEXR-E014", "atomic groups")
+    expect(errors).to include("FLEXR-E014", "atomic group")
   ensure
     FileUtils.rm_f(path)
   end

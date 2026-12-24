@@ -183,7 +183,7 @@ visits at least 16 states and more than doubles the larger operand. The
 
 ### Regexp rewrite help
 
-For possessive quantifiers and for lazy `??` and `{n,m}?`, `FLEXR-E014`
+For lazy `??` and `{n,m}?`, `FLEXR-E014`
 shows a negated character class for unescaped, single-line quoted text:
 
 ```text
@@ -191,11 +191,10 @@ error[FLEXR-E014]: lazy or possessive quantifier is not supported by flexr
   help: for unescaped single-line quoted text, use a negated character class: rule(/"[^"\n]*"/); keep the action; removing lazy or possessive modifiers can change matches
 ```
 
-For this form of quoted text, `/"[^"\n]*+"/` can be rewritten as
-`/"[^"\n]*"/`. Excluding the closing quote makes the match stop
+For this form of quoted text, excluding the closing quote makes the match stop
 at the first delimiter, so adjacent strings remain separate tokens. Escaped
 quotes and multiline strings need a different pattern. Simply dropping a lazy
-or possessive modifier can change which inputs match or how much text is consumed.
+modifier can change which inputs match or how much text is consumed.
 
 Flexr compiles `*?` and `+?` in the
 [supported lazy form](regexp.md#lazy-quantifiers). For any other `*?` or
@@ -232,12 +231,10 @@ Lazy quantifiers in pattern values and `followed_by:` show the lowering as
 pattern algebra, such as `pattern('"') + (pattern(/.*"/) & upto('"'))`
 for `/".*?"/`.
 
-For atomic groups, the same quoted-text rule can replace `/"(?>[^"\n]*)"/`.
-The repeated character class cannot consume the closing quote, so this example
-does not need backtracking to find it. The diagnostic warns against removing
-atomic groups in general: [Ruby's atomic grouping](https://docs.ruby-lang.org/en/4.0/Regexp.html)
-can change whether the rest of a pattern matches. The example still excludes
-escaped quotes and line feeds.
+Flexr accepts an atomic group or possessive quantifier that
+[matches like a plain one](regexp.md#atomic-groups). For any other, such as
+`/(?>a|ab)c/`, the help shows an accepted form. Replacing the group with `(?:...)`
+can change whether the rest of a pattern matches.
 
 flexr expands a backreference such as `rule(/(a|b)\1/)` itself when the
 capture has the [supported shape](regexp.md#backreferences). When a capture

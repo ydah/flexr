@@ -117,7 +117,7 @@ RSpec.describe "state diagnostic locations" do
   end
 
   it "preserves rule locations when machine compilation fails within a state" do
-    statement = "<word>(?>a)b  skip"
+    statement = "<word>(?>a|ab)c  skip"
     write_spec("%option allow_empty_match\n%x word\n%%\n#{statement}")
 
     status, diagnostics = check

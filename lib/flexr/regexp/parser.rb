@@ -24,7 +24,8 @@ module Flexr
                   "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix " \
                   "on one character, followed only by terminators of one length"
       LazyRepeat = Struct.new(:child, :minimum, :loc, keyword_init: true)
-      private_constant :LazyRepeat
+      ATOMIC_HELP = "flexr accepts (?>X), X*+, X++, and X?+ when X stops at a character that cannot follow it, " \
+                    'as in rule(/"(?>[^"\\n]*)"/); if X may also stop earlier, use (?:X); keep the action'
 
       attr_reader :source
 
@@ -47,6 +48,7 @@ module Flexr
         @literals = {}.compare_by_identity
         @folded = {}.compare_by_identity
         @lazy_repeats = 0
+        @atomic_groups = {}.compare_by_identity
         offset = 0
         @byte_offsets = [0]
         source.each_char do |character|
@@ -58,13 +60,37 @@ module Flexr
       def parse
         node = parse_expression
         raise_syntax("unexpected `#{current}`") unless eof?
+        verify_atomic_groups(node) unless @atomic_groups.empty?
         node = lower_lazy_repeat(node) if @lazy_repeats.positive?
         node = expand_references(node) unless @references.empty?
         validate_anchor_positions(node)
         node
       end
 
+      # Whether the text of an atomic group at the end depends on longest match.
+      def longest_only? = @longest_only
+
       private
+
+      # Standalone lexers embed only the parser, for regexps that the generator has verified.
+      def verify_atomic_groups(node)
+        return unless defined?(AtomicGroups)
+
+        groups = AtomicGroups.new(node, @atomic_groups) do |leaf|
+          leaf.is_a?(AST::CharClass) ? materialize_class_ranges(leaf.ranges, negated: leaf.negated) : [[leaf.lo, leaf.hi]]
+        end
+        unproven = groups.unproven
+        raise unsupported("#{@atomic_groups.fetch(unproven)} that may not match like a plain group", ATOMIC_HELP) if unproven
+
+        @longest_only = groups.ends_pattern?
+      end
+
+      def possessive(node)
+        return node unless consume?("+")
+
+        @atomic_groups[node] = "possessive quantifier"
+        node
+      end
 
       def parse_expression
         starting = @index
@@ -93,18 +119,21 @@ module Flexr
         if consume?("*")
           return lazy_repeat(atom, 0, starting) if consume?("?")
 
+          node = possessive(AST::Repeat.new(child: atom, minimum: 0, maximum: nil, loc: span(starting)))
           reject_postfix_quantifier
-          return AST::Repeat.new(child: atom, minimum: 0, maximum: nil, loc: span(starting))
+          return node
         end
         if consume?("+")
           return lazy_repeat(atom, 1, starting) if consume?("?")
 
+          node = possessive(AST::Repeat.new(child: atom, minimum: 1, maximum: nil, loc: span(starting)))
           reject_postfix_quantifier
-          return AST::Repeat.new(child: atom, minimum: 1, maximum: nil, loc: span(starting))
+          return node
         end
         if consume?("?")
+          node = possessive(AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting)))
           reject_postfix_quantifier
-          return AST::Repeat.new(child: atom, minimum: 0, maximum: 1, loc: span(starting))
+          return node
         end
 
         return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
@@ -207,6 +236,7 @@ module Flexr
         return AST::Lookbehind.new(child: node, negative: prefix == :negative_lookbehind, loc: span(starting)) if
           %i[positive_lookbehind negative_lookbehind].include?(prefix)
 
+        @atomic_groups[node] = "atomic group" if prefix == :atomic
         node = AST::NamedCapture.new(opening: prefix, child: node) if prefix.is_a?(String)
         if group
           group.node = node
@@ -246,10 +276,7 @@ module Flexr
         return :negative_lookahead if consume?("!")
         return :positive_lookbehind if consume?("<=")
         return :negative_lookbehind if consume?("<!")
-        if consume?(">")
-          raise unsupported("atomic groups",
-                            'for unescaped single-line quoted text, a DFA-compatible rewrite is rule(/"[^"\n]*"/); keep the action; removing atomic groups can change matches')
-        end
+        return :atomic if consume?(">")
         return named_capture_prefix("<", ">") if consume?("<")
         return named_capture_prefix("'", "'") if consume?("'")
         if peek_prefix?("(")

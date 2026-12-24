@@ -168,8 +168,8 @@ RSpec.describe "regexp engine contracts" do
     end
   end
 
-  it "shows a delimited-text rewrite for possessive quantifiers and lazy optional or bounded repeats" do
-    [/"[^"\n]*+"/, /"a??"/, /"a{0,9}?"/].each do |pattern|
+  it "shows a delimited-text rewrite for lazy optional or bounded repeats" do
+    [/"a??"/, /"a{0,9}?"/].each do |pattern|
       expect { Flexr.parse_pattern(pattern) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")
         expect(error.diagnostic.help).to include('rule(/"[^"\n]*"/)', "unescaped single-line quoted text",
@@ -178,12 +178,68 @@ RSpec.describe "regexp engine contracts" do
     end
   end
 
-  it "shows a delimited-text rewrite for atomic groups with a limit on its use" do
-    expect { Flexr.parse_pattern(/"(?>[^"\n]*)"/) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
-      expect(error.diagnostic.code).to eq("FLEXR-E014")
-      expect(error.diagnostic.help).to include('rule(/"[^"\n]*"/)', "unescaped single-line quoted text",
-                                               "keep the action", "removing atomic groups can change matches")
+  it "accepts atomic groups and possessive quantifiers that match like plain ones" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/"(?:[^"\\]++|\\.)*+"/) { emit :STRING }
+      rule(/(?>0|[1-9][0-9]*+)(?:\.[0-9]++)?+/) { emit :NUMBER }
+      rule(/#[^\n]*+$/) { emit :COMMENT }
+      rule(/(?>(?<name>[a-z]++))=/) { emit :KEY, captures[:name] }
+      rule(/\s++/, skip: true)
     end
+
+    expect(lexer.new("\"a\\\"b\" 10.25 key=0 # x\n").tokens).to eq(
+      [[:STRING, '"a\"b"'], [:NUMBER, "10.25"], [:KEY, "key"], [:NUMBER, "0"], [:COMMENT, "# x"]]
+    )
+  end
+
+  it "accepts only atomic groups whose tokens match Ruby" do
+    atoms = %w[a b ab (?>a+) (?>a+|b) (?>a|ab) (?>ab|a) (?>a|b) [ab]++ [ab]*+ a?+ b++ (?:a++|b)* (?>(?:a|b)+) (?:a++){2} (?=a)]
+    inputs = (1..5).flat_map { |length| %w[a b].repeated_permutation(length).map(&:join) }
+    accepted = 0
+    atoms.repeated_permutation(2) do |atomic|
+      regexp = Regexp.new(atomic.join)
+      next unless atomic.join.match?(/\(\?>|[+*?]\+/)
+
+      dfa = begin
+        Flexr.compile_pattern(regexp, options: { allow_empty_match: true })
+      rescue Flexr::UnsupportedRegexpError
+        next
+      end
+      accepted += 1
+      plain = Regexp.new(regexp.source.gsub("(?>", "(?:").gsub(/([+*?])\+/, '\1'))
+      inputs.each do |input|
+        lengths = (0..input.length).select { |length| dfa.accept?(input[0, length]) }
+        longest = (0..input.length).select { |length| /\A(?:#{plain})(?<=\A.{#{length}})/.match?(input) }.max
+        first = /\A(?:#{regexp})/.match(input)&.end(0)
+        # Every pattern here is greedy, so Ruby's first match is the longest unless an atomic group changes it.
+        expect([regexp, input, first]).to eq([regexp, input, longest]) unless regexp.source.include?("(?=")
+        expect([regexp, input, lengths.max]).to eq([regexp, input, longest]) unless regexp.source.include?("(?=")
+      end
+    end
+    expect(accepted).to be > 60
+  end
+
+  it "rejects atomic groups that could match differently from plain groups" do
+    [/(?>a|ab)c/, /a++a/, /(?>a*)[ab]/, /(?>[a-z]+)\b/, /(?:(?>a+)){2}/].each do |pattern|
+      expect { Flexr.parse_pattern(pattern) }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
+        expect(error.diagnostic.code).to eq("FLEXR-E014")
+        expect(error.diagnostic.message).to match(/\A(?:atomic group|possessive quantifier) that may not match like a plain group/)
+        expect(error.diagnostic.help).to include('rule(/"(?>[^"\n]*)"/)', "use (?:X)")
+      end
+    end
+  end
+
+  it "requires longest match for text that ends in an atomic group" do
+    trailing = Class.new(Flexr::Lexer) { rule(/a++/, followed_by: /a/, emit: :A) }
+    shortest = Class.new(Flexr::Lexer) do
+      state(:initial, inclusive: true, match: :shortest) { rule(/a++/, emit: :A) }
+    end
+    value = Class.new(Flexr::Lexer) { rule(pattern(/a++/) + pattern(/a/), emit: :A) }
+
+    [trailing, shortest, value].each do |lexer|
+      expect { lexer.compile! }.to raise_error(Flexr::UnsupportedRegexpError, /at the end of a pattern/)
+    end
+    expect(Class.new(Flexr::Lexer) { rule(/a++b/, followed_by: /c/, emit: :A) }.new("aabc").next_token).to eq([:A, "aab"])
   end
 
   it "keeps the suggested quoted token at the first closing quote and rejects line breaks" do

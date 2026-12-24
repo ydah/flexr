@@ -37,6 +37,7 @@ module Flexr
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         @used_prebuilt_properties = false
         @regexp_asts = {}
+        @longest_only = {}.compare_by_identity
         @differences = {}
         @empty_absence_rules = {}
         @priorities = @spec.rules.to_h { |rule| [rule.index, rule.priority] }
@@ -225,6 +226,7 @@ module Flexr
           regexp = pattern_regexp(pattern.operands.first)
           ast = parse_regexp(regexp)
           reject_lazy_quantifier(ast, "pattern values")
+          reject_longest_only("a pattern value") if @longest_only.key?(ast)
           if Regexp::AST.anchors(ast).any? { |anchor| anchor.kind == :bol }
             diagnostic = Diagnostics.error("FLEXR-E009", "the beginning-of-line anchor is not allowed inside pattern values",
                                            help: "use an anchored regexp directly as a rule pattern")
@@ -233,8 +235,10 @@ module Flexr
           normalize_regexp(regexp, ast)
         when :regexp
           source = pattern.operands.first
-          ast = Regexp::Parser.new(source, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit).parse
+          parser = Regexp::Parser.new(source, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)
+          ast = parser.parse
           reject_lazy_quantifier(ast, "pattern values")
+          reject_longest_only("a pattern value") if parser.longest_only?
           Regexp::AST.anchors(ast).each { |anchor| anchor.kind = :line_start if anchor.kind == :bol }
           normalizer = Regexp::Normalizer.new(ast, encoding: @spec.encoding, prebuilt_properties: @prebuilt_properties)
           body = normalizer.normalize
@@ -521,6 +525,11 @@ module Flexr
             next unless regexp.is_a?(::Regexp)
 
             ast = parse_regexp(regexp)
+            if @longest_only.key?(ast)
+              reject_longest_only("a pattern with trailing context") if rule.trailing
+              reject_longest_only("a pattern in a shortest-match state") if
+                @spec.states.each_key.any? { |state| shortest_state?(state) && rules_for(state).include?(rule) }
+            end
             has_absence = Regexp::AST.absence?(ast)
             lazy_lowering = Regexp::AST.lazy_lowering(ast)
             if (has_absence || lazy_lowering) && @spec.backend == :firstmatch
@@ -754,8 +763,17 @@ module Flexr
 
       def parse_regexp(regexp)
         encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : @spec.encoding
-        @regexp_asts[regexp] ||= Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
-                                                  unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit).parse
+        @regexp_asts[regexp] ||= begin
+          parser = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
+                                      unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)
+          parser.parse.tap { |ast| @longest_only[ast] = true if parser.longest_only? }
+        end
+      end
+
+      def reject_longest_only(context)
+        diagnostic = Diagnostics.error("FLEXR-E014", "an atomic group or possessive quantifier at the end of #{context} is not supported by flexr",
+                                       help: "end the pattern with text that must follow the group, or use a plain group or quantifier")
+        raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
       def backreference_limit

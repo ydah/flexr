@@ -28,8 +28,8 @@ byte-oriented automaton. All matches start at the current lexer position.
 | Subexpression calls `\g<...>` | Unsupported | Inline non-recursive expressions; recursive calls need a parser or state stack |
 | `\X` | Supported | See [grapheme clusters](#grapheme-clusters) |
 | Lazy `*?` and `+?` before a final terminator | Supported | Rule patterns require a longest-match backend. See [lazy quantifiers](#lazy-quantifiers) |
-| Other lazy forms and possessive quantifiers | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
-| Atomic groups | Unsupported | Use the delimited-text example in `FLEXR-E014` where applicable; removing atomic groups can change matches |
+| Other lazy forms | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
+| Atomic groups `(?>X)` and possessive `X*+`, `X++`, `X?+` | Partial | Accepted when they match like plain groups. See [atomic groups](#atomic-groups) |
 | Named groups `(?<name>...)` and `(?'name'...)` | Supported | Read values from `captures` in rule actions |
 | Conditional groups | Unsupported | Use the finite alternatives shown by `FLEXR-E014` where applicable, or separate rules and state checks |
 | Absence groups `(?~X)` | Supported | Rule patterns require a longest-match backend. See [absence groups](#absence-groups) |
@@ -48,6 +48,34 @@ is explicitly enabled, in which case flexr advances to guarantee progress.
 In UTF-8, `\p{Word}` and `[[:word:]]` match Alphabetic, Mark, Decimal_Number,
 Connector_Punctuation, and Join_Control characters from the vendored UCD.
 In binary mode, `[[:word:]]` matches ASCII letters, digits, and underscore.
+
+## Atomic groups
+
+Ruby keeps the first match of `(?>X)` and never tries a shorter one. `X*+`,
+`X++`, and `X?+` mean `(?>X*)`, `(?>X+)`, and `(?>X?)`. A DFA has no order of
+attempts, so flexr accepts these forms only when it can show that the group
+matches like `(?:X)`:
+
+- The first match of `X` is its longest match, because each next character
+  allows only one way to continue. Alternatives can overlap when each matches
+  one character.
+- A character that can extend a match of `X` cannot start the text after the
+  group. A repeat of the group itself, as in `(?:[^"\\]++|\\.)*`, is allowed.
+
+```ruby
+rule(/"(?:[^"\\]++|\\.)*+"/)        # accepted
+rule(/(?>0|[1-9][0-9]*)(?:\.\d++)?/) # accepted
+rule(/a++a/)                         # FLEXR-E014: never matches in Ruby
+rule(/(?>a|ab)c/)                    # FLEXR-E014: does not match "abc" in Ruby
+```
+
+flexr also rejects some groups that would match alike, such as a group that
+contains lookahead or that is followed by `\b`. Use `(?:X)` if a shorter match of
+`X` is acceptable.
+
+When such a group can end the pattern, as in `/[a-z]++/`, only longest match keeps
+its text whole. flexr reports `FLEXR-E014` for it in rules with `followed_by:`, in
+[shortest-match states](dsl.md), and in pattern values.
 
 ## Lazy quantifiers
 

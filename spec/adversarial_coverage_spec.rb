@@ -47,7 +47,7 @@ RSpec.describe "adversarial boundary coverage" do
       end
 
       {
-        "(?>a)" => "DFA-compatible",
+        "(?>a|ab)c" => "flexr accepts (?>X)",
         "a*?" => "terminators of one length",
         "a??" => "negated character class",
         "\\1" => "state",

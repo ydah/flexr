@@ -32,7 +32,7 @@ RSpec.describe "compiler diagnostic locations" do
   {
     "FLEXR-E005" => "a*  skip",
     "FLEXR-E007" => "a{1001}  skip",
-    "FLEXR-E014" => "(?>a)b  skip"
+    "FLEXR-E014" => "(?>a|ab)c  skip"
   }.each do |code, statement|
     it "locates #{code} in both check output and generator errors" do
       write_spec("z  skip\n#{statement}")
@@ -50,7 +50,7 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates errors in trailing context and preserves their exception class" do
-    statement = "a/(?>b)c  skip"
+    statement = "a/(?>b|bc)d  skip"
     write_spec(statement)
 
     expect { Flexr::Generator.new(@path).generate }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
@@ -62,9 +62,9 @@ RSpec.describe "compiler diagnostic locations" do
   it "preserves regexp rewrite examples in check JSON and generator errors" do
     {
       'x.*?(?:end|n)' => 'rule(/x(?:(?!end|n).)*(?:end|n)/)',
-      '\"[^\"\n]*+\"' => 'rule(/"[^"\n]*"/)',
+      '\"a??\"' => 'rule(/"[^"\n]*"/)',
       '\q' => 'rule(/q/)',
-      '\"(?>[^\"\n]*)\"' => 'rule(/"[^"\n]*"/)',
+      '\"(?>.*)\"' => 'rule(/"(?>[^"\n]*)"/)',
       '(a|b)+\1' => 'rule(/(?:aa|bb)/)',
       '(a|b)+\k<1>' => 'rule(/(?:aa|bb)/)',
       '(?<word>a|b)+\k<word>' => 'rule(/(?:aa|bb)/)',
@@ -127,7 +127,7 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "locates regexp errors when empty matches bypass the initial validation" do
-    statement = "(?>a)b  skip"
+    statement = "(?>a|ab)c  skip"
     write_spec("%option allow_empty_match\n%%\n#{statement}")
 
     expect { Flexr::Generator.new(@path).generate }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
@@ -190,7 +190,7 @@ RSpec.describe "compiler diagnostic locations" do
   end
 
   it "renders compiler error source context through the CLI" do
-    write_spec("(?>a)b  skip")
+    write_spec("(?>a|ab)c  skip")
     output = StringIO.new
     errors = StringIO.new
 
@@ -199,8 +199,8 @@ RSpec.describe "compiler diagnostic locations" do
     expect(status).to eq(1)
     expect(output.string).to be_empty
     expect(errors.string).to include("error[FLEXR-E014]", "  --> #{@path}:3:1\n",
-                                    "3 | (?>a)b  skip\n", "  | ^",
-                                    "DFA-compatible rewrite")
+                                    "3 | (?>a|ab)c  skip\n", "  | ^",
+                                    "flexr accepts (?>X)")
   end
 
   it "leaves location absent when compiling a runtime rule without source metadata" do

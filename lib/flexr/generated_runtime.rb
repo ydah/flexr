@@ -51,6 +51,7 @@ module Flexr
 
   module Regexp
     autoload :AST, File.expand_path("regexp/ast", __dir__)
+    autoload :AtomicGroups, File.expand_path("regexp/atomic_groups", __dir__)
     autoload :CharClass, File.expand_path("regexp/char_class", __dir__)
     autoload :Matcher, File.expand_path("regexp/matcher", __dir__)
     autoload :Normalizer, File.expand_path("regexp/normalizer", __dir__)

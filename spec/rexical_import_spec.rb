@@ -89,7 +89,7 @@ RSpec.describe "Rexical import" do
         b     { self.state = :MISSING; [:B, text] }
         c     { self.state = nil; :C }
         d*    { [:D, text] }
-        (?>e) { [:E, text] }
+        (?>e|ef)g { [:E, text] }
         \bf   { [:F, text] }
       inner
         def convert(text)
@@ -100,7 +100,7 @@ RSpec.describe "Rexical import" do
     expect(result.complete?).to be(false)
     expect(result.warnings).to include(
       /option matcheos/, /translation required: \[:A, convert\(text\)\]/, /state MISSING has no rules/,
-      /translation required: self\.state = nil; :C/, %r{/d\*/ can match an empty string}, /atomic groups/,
+      /translation required: self\.state = nil; :C/, %r{/d\*/ can match an empty string}, /atomic group/,
       %r{/\\bf/ cannot see the text before}, /inner code is not imported/
     )
     expect(result.source).to include("# Imported rexical inner code:", "#   def convert(text)", "class Partial < Flexr::Lexer")
