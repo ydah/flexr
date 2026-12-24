@@ -34,6 +34,11 @@ Then:
    to [the changelog](../CHANGELOG.md), and update `lib/flexr/version.rb`.
    Describe only changes users can observe or need to act on. Omit
    documentation-only changes and internal work with no user-visible effect.
+   Link to `blob/vX.Y.Z/docs/...` URLs, because the section becomes the GitHub
+   Release. Regenerate `lib/flexr/regexp/tokenizer.rb` and
+   `spec/fixtures/generated.rb`, which record the version. For a major version,
+   also update the Flexr requirement in `lib/flexr/project_templates/*/Gemfile`
+   and `native/flexr-native.gemspec`, and the version in `native/README.md`.
 2. Verify the gemspec metadata URLs.
 3. Build and inspect the package with `gem build flexr.gemspec`.
 4. Confirm generated golden files and the Unicode snapshot are intentional.
