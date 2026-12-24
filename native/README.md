@@ -1,6 +1,6 @@
 # flexr-native
 
-`flexr-native` is an optional scanner for Flexr 3.x on CRuby 3.4 and later.
+`flexr-native` is an optional scanner for Flexr 4.x on CRuby 3.4 and later.
 Load it explicitly in an application with both gems installed.
 
 ```ruby
