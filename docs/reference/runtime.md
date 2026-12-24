@@ -63,7 +63,7 @@ The lexer takes a frozen snapshot of each mutable String at initialization
 or when `push_input` queues it. It reuses an already frozen String.
 Pass `freeze_input: false` to borrow the supplied mutable String. With
 `retain_input: false`, compaction can detach the retained window from that
-String. IO continues to read in chunks.
+String. [Streaming input](#streaming-input) describes how the lexer reads an IO.
 
 ## Consumption
 
@@ -321,7 +321,13 @@ class or another lexer instance.
 
 ## Streaming input
 
-IO input is read lazily in chunks. UTF-8 input is checked at codepoint
+The lexer reads a pipe, a socket, or another object that responds to `read` in
+chunks, as tokens need them. By default, it reads a regular `File` or a
+`StringIO` to the end on the first `next_token`, up to `max_buffer_size`, and
+then scans it as fast as a String. Pass `retain_input: false` to read these in
+chunks too. Once the lexer has read a whole IO, `input` returns a frozen String.
+
+UTF-8 input is checked at codepoint
 boundaries, while binary input is consumed byte by byte. Invalid UTF-8 becomes
 an unmatched-byte error rather than being silently normalized. With
 `retain_input: false`, bytes before the current token are released after each

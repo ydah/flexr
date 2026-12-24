@@ -43,9 +43,5 @@ module Flexr
       INPUT_STACK_FIELDS.each_with_index { |field, index| instance_variable_set(field, frame.fetch(index)) }
       clear_input_scanners
     end
-
-    def clear_input_scanners
-      @interpreter = @__flexr_whole_scanner = @__flexr_whole_utf8_scanner = @__flexr_generated_accel_scanner = nil
-    end
   end
 end

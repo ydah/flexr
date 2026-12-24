@@ -82,7 +82,7 @@ RSpec.describe "DFA residual diagnostics" do
       end
       rule("c", emit: :TAIL)
     end
-    trace = Flexr::Trace.new(lexer_class.new(StringIO.new("abc")), residuals: true)
+    trace = Flexr::Trace.new(lexer_class.new(pipe_with("abc")), residuals: true)
     expect(trace.run).to eq([[:WORD, "ab"], [:TAIL, "c"]])
     step = trace.steps.first
     expect(step.fetch(:bytes)).to eq([97, 98])

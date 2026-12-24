@@ -175,14 +175,15 @@ RSpec.describe "load boundaries" do
     RUBY
 
     run_generated(source, <<~RUBY)
-      require "stringio"
       require ARGV.fetch(0)
       abort "loaded StringScanner with the generated artifact" if defined?(StringScanner)
       abort "wrong first token" unless LoadBoundaryLexer.new("a").next_token == [:A, "a"]
       abort "loaded StringScanner on the DFA path" if defined?(StringScanner)
 
       text = "a" * 1024
-      input = StringIO.new(text + "bc")
+      input, writer = IO.pipe
+      writer << text << "bc"
+      writer.close
       scans = 0
       trace = TracePoint.new(:call, :c_call) do |event|
         scans += 1 if event.method_id == :skip && event.self.class.name == "StringScanner"

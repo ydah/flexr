@@ -12,13 +12,13 @@ RSpec.describe "acceleration contracts" do
     end
   end
 
-  it "uses StringScanner for auto IO input in the interpreter and preserves tokens" do
+  it "uses StringScanner for auto pipe input in the interpreter and preserves tokens" do
     auto = runtime_lexer(:auto)
     regexp = runtime_lexer(:regexp)
 
     allow(StringScanner).to receive(:new).and_call_original
 
-    expect(auto.new(StringIO.new(input)).tokens).to eq(regexp.new(input).tokens)
+    expect(auto.new(pipe_with(input)).tokens).to eq(regexp.new(input).tokens)
     expect(StringScanner).to have_received(:new).at_least(:once)
   end
 
@@ -58,7 +58,7 @@ RSpec.describe "acceleration contracts" do
     FileUtils.rm_f(output_path)
   end
 
-  it "uses StringScanner for auto IO input in generated lexers and preserves tokens" do
+  it "uses StringScanner for auto pipe input in generated lexers and preserves tokens" do
     source_path = File.join(Dir.tmpdir, "flexr-auto-accel-#{Process.pid}.flexr")
     output_path = "#{source_path}.generated.rb"
     File.write(source_path, <<~RUBY)
@@ -78,7 +78,7 @@ RSpec.describe "acceleration contracts" do
 
     allow(StringScanner).to receive(:new).and_call_original
 
-    expect(klass.new(StringIO.new(input)).tokens)
+    expect(klass.new(pipe_with(input)).tokens)
       .to eq(regexp.new(input).tokens)
     expect(StringScanner).to have_received(:new).at_least(:once)
   ensure

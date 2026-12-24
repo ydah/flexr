@@ -22,6 +22,7 @@ module Flexr
         @io = input.is_a?(String) ? nil : input
         raise ArgumentError, "input must be a String or IO" if @io && !@io.respond_to?(:read)
         @push_source = input if @io && input.is_a?(Push::Source)
+        @native_io = @short_read_ends = native_reader?
 
         @source = input.is_a?(String) ? input : String.new(encoding: encoding)
         @eof = @io.nil?
@@ -105,6 +106,15 @@ module Flexr
         @eof
       end
 
+      # Returns the frozen input of a retained IO once it is loaded. Files and StringIO never
+      # wait for data, so they load at once. A caller may still change exposed bytes.
+      def load_source
+        load_all = @native_io && (!@io.respond_to?(:stat) || @io.stat.file?)
+        @native_io = false
+        ensure_available?(bytesize + 1) until !load_all || @eof || bytesize >= max_buffer_size
+        @source.freeze if @eof && !@push_source && !@source_exposed
+      end
+
       def eof?(position)
         !ensure_available?(position + 1)
       end
@@ -167,6 +177,11 @@ module Flexr
 
       private
 
+      def native_reader?
+        type = [::IO, *(::StringIO if defined?(::StringIO))].find { |candidate| @io.is_a?(candidate) }
+        type && @io.method(:read).owner.equal?(type)
+      end
+
       def ensure_range(range, length)
         if length
           ensure_available?(range + length)
@@ -216,7 +231,11 @@ module Flexr
           raise BufferTooLargeError.new(filename: @filename, byte_pos: bytesize)
         end
 
-        @io.read([@chunk_size, capacity].min)
+        size = [@chunk_size, capacity].min
+        chunk = @io.read(size)
+        # IO#read(size) returns fewer bytes only at the end of the input.
+        @eof = true if @short_read_ends && chunk && chunk.bytesize < size
+        chunk
       end
 
       def compact_storage!

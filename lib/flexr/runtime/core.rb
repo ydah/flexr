@@ -70,6 +70,7 @@ module Flexr
 
         until @halted
           activate_pending_inputs if @__flexr_pending_inputs
+          adopt_loaded_input if !@stable_input_end && @retain_input
           consume_step! if scan_steps_guarded?
 
           if eof? && @pending.nil?
@@ -414,16 +415,7 @@ module Flexr
     def reset_input_cursor(input, encoding)
       @string_input = input.is_a?(String)
       input = @buffer.source if @string_input
-      @stable_input_end = @string_input && input.frozen? ? input.bytesize : nil
-      @__flexr_stable_scan_source = @stable_input_end && @retain_input && input
-      @valid_utf8_input = @stable_input_end && (encoding != Encoding::UTF_8 || input.ascii_only? || begin
-        bytes = input.encoding == Encoding::UTF_8 ? input : input.dup.force_encoding(Encoding::UTF_8)
-        bytes.valid_encoding?
-      end)
-      @__flexr_ascii_source = @stable_input_end && @retain_input && input.ascii_only? && input
-      @simple_location_input = @__flexr_ascii_source && !input.include?("\n")
-      @__flexr_newline_at = nil
-      @token_limit_required = !@stable_input_end || @stable_input_end > @max_token_size
+      measure_input(@string_input && input.frozen? ? input : nil, encoding)
       @position = @match_start = @match_end = @text_start = 0
       @line = @column = @text_line = @text_column = 1
       @state = :initial
@@ -434,6 +426,33 @@ module Flexr
       @more_requested = @halted = false
       @non_progress_signatures = {}
       @eof_fired_states = {}
+    end
+
+    # Fills the facts that let scans read a frozen input directly.
+    def measure_input(input, encoding)
+      @stable_input_end = input&.bytesize
+      @__flexr_stable_scan_source = @stable_input_end && @retain_input && input
+      @valid_utf8_input = @stable_input_end && (encoding != Encoding::UTF_8 || input.ascii_only? || begin
+        bytes = input.encoding == Encoding::UTF_8 ? input : input.dup.force_encoding(Encoding::UTF_8)
+        bytes.valid_encoding?
+      end)
+      @__flexr_ascii_source = @stable_input_end && @retain_input && input.ascii_only? && input
+      @simple_location_input = @__flexr_ascii_source && !input.include?("\n")
+      @__flexr_newline_at = nil
+      @token_limit_required = !@stable_input_end || @stable_input_end > @max_token_size
+    end
+
+    # An IO that has been read to its end scans like String input.
+    def adopt_loaded_input
+      return if @string_input || !(source = @buffer.load_source)
+
+      measure_input(source, self.class.__flexr_config.encoding)
+      @__flexr_generated_scan_state = nil
+      clear_input_scanners
+    end
+
+    def clear_input_scanners
+      @interpreter = @__flexr_whole_scanner = @__flexr_whole_utf8_scanner = @__flexr_generated_accel_scanner = nil
     end
 
     def execute(rule)

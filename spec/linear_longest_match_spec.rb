@@ -88,7 +88,7 @@ RSpec.describe "longest-match backup" do
   end
 
   it "stops using the failure table when the loaded stream bytes can be mutated" do
-    lexer = lexer_class.new(StringIO.new("aaaa"), chunk_size: 2)
+    lexer = lexer_class.new(pipe_with("aaaa"), chunk_size: 2)
 
     expect(lexer.next_token).to eq([:A, "a"])
     lexer.input[-1] = "b"

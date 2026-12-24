@@ -1425,3 +1425,24 @@ mixes 10 KB words with short tokens did not slow down without the skip.
 Replacing the conditions loop in generated lexers with the interpreter was
 measured and rejected. It shortened each artifact by about 40 lines, but error
 recovery on the JSON example ran at 0.82× and IO input with a `^` rule at 0.70×.
+
+## IO input loaded as a String (2026-12-24)
+
+Scans of an IO called the buffer for each byte and could not use the loops that
+read a frozen String. With `retain_input: true`, the lexer now loads a regular
+file or a StringIO on the first `next_token`, freezes it, and scans it as String
+input. A pipe still arrives in chunks and joins the same path once a read
+returns fewer bytes than requested.
+
+The table compares `e70ebed` with this change on the JSON example, a 150 KB
+input, and Ruby 4.0.10: median and range of five alternating processes, in CPU
+nanoseconds per `next_token` call, at a load average near 25.
+
+| Mode | Input | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Generated | StringIO | 1,333 (1,162–1,561) | 323 (279–335) | 2,587 (2,567–3,017) | 1,056 (997–1,179) |
+| Generated | String | 261 (254–269) | 257 (254–263) | 1,086 (1,038–1,151) | 1,130 (1,091–1,144) |
+| Runtime | StringIO | 1,433 (1,431–1,586) | 381 (377–397) | 5,107 (4,647–5,395) | 1,685 (1,657–1,999) |
+| Runtime | String | 416 (389–440) | 407 (393–422) | 1,600 (1,594–1,740) | 1,625 (1,609–1,781) |
+
+Pipes longer than one chunk and `retain_input: false` did not change measurably.
