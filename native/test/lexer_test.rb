@@ -32,9 +32,9 @@ class NativeLexerTest < Minitest::Test
     gemspec = Gem::Specification.load(File.join(ROOT, "native/flexr-native.gemspec"))
     dependency = gemspec.runtime_dependencies.find { |entry| entry.name == "flexr" }
 
-    refute dependency.match?("flexr", "2.3.0")
-    assert dependency.match?("flexr", "3.0.0")
-    refute dependency.match?("flexr", "4.0.0")
+    refute dependency.match?("flexr", "3.2.0")
+    assert dependency.match?("flexr", "4.0.0")
+    refute dependency.match?("flexr", "5.0.0")
   end
 
   def test_runtime_json_matches_ruby
