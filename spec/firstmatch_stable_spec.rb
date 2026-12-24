@@ -31,6 +31,23 @@ RSpec.describe "stable firstmatch backend" do
     end
   end
 
+  it "scans a long input without rereading the rest of it for each rule" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/\s+/) { skip }
+      rule(/if(?![a-z])/, emit: :IF)
+      rule(/(?<name>[a-zé]+)=/) { emit :KEY, captures[:name] }
+      rule(/[a-zé]+/, emit: :WORD)
+    end
+
+    # Rereading makes this input take minutes.
+    count = 5_000
+    expected = [[:IF, "if"], [:WORD, "iffé"], [:KEY, "é"], [:WORD, "x"]] * count
+    ["if iffé é=x\n", StringIO.new("if iffé é=x\n" * count)].zip([count, nil]).each do |input, repeat|
+      expect(lexer.new(repeat ? input * repeat : input).tokens).to eq(expected)
+    end
+  end
+
   it "does not count ordered instructions against the DFA state limit" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch

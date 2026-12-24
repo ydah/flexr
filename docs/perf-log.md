@@ -1446,3 +1446,27 @@ nanoseconds per `next_token` call, at a load average near 25.
 | Runtime | String | 416 (389–440) | 407 (393–422) | 1,600 (1,594–1,740) | 1,625 (1,609–1,781) |
 
 Pipes longer than one chunk and `retain_input: false` did not change measurably.
+
+## Constant-time `firstmatch` rules (2026-12-24)
+
+For each rule it tried, a `firstmatch` lexer copied the input after the current
+position, checked its UTF-8 characters in Ruby, and searched all of it with
+`Regexp#match`. When the rule failed, it parsed the pattern again to compute the
+bytes that could start a match. The time per token grew with the input length.
+
+Input that is fully loaded now goes through one StringScanner, which matches at
+the current position only. It treats `^`, `\b`, and lookbehind as the copy did.
+Pipes, invalid UTF-8, `\p{...}`, and rules with captures still use the copy, but
+the characters checked for one rule are not checked again for the next.
+
+The input has 1,120 tokens in 5,280 bytes from a lexer with six rules. The table
+compares `75084ce` with this change on Ruby 4.0.10: median and range of five
+alternating processes, in CPU microseconds per token, at a load average near 30.
+
+| Mode | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| Generated | 825 (816–845) | 15.8 (14.3–16.9) | 2,947 (2,886–2,999) | 13.2 (12.2–15.3) |
+| Runtime | 848 (818–883) | 15.4 (12.7–16.0) | 2,902 (2,821–3,043) | 12.2 (10.4–17.1) |
+
+Compilation dominates the YJIT time of so short an input. On 528,000 bytes the
+generated lexer takes 6.8 µs per token with YJIT and 13.7 µs without it.

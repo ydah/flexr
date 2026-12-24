@@ -404,19 +404,17 @@ module Flexr
       # streamed input stay in Runtime::Firstmatch.
       def firstmatch_source
         candidate = [
-          "condition = rule.pattern_conditions.fetch(pattern_index)", "next if condition.bol_only && !@lexer.beginning_of_line?",
-          "regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(::Regexp.escape(pattern.to_s))",
-          "context = rule.contextual_patterns&.[](pattern_index)", "literal = pattern.is_a?(String)", "match = if literal",
-          "  match_literal(regexp, pattern, buffer, position)", "elsif context && (!context.replay || !buffer.eof_loaded?)",
+          "next if condition.bol_only && !@lexer.beginning_of_line?",
+          "match = if literal", "  match_literal(regexp, literal, buffer, position)", "elsif context && (!context.replay || !buffer.eof_loaded?)",
           "  context.match(@lexer, rule, position)", "else",
-          "  streamed_match(regexp, buffer, position, reference: reference_pattern?(regexp), limit: :token, rule: rule)", "end",
+          "  streamed_match(regexp, buffer, position, reference: reference, limit: :token, rule: rule)", "end",
           "next unless match && ((context && !context.replay) || match.begin(0).zero?)",
           "next if expected && !expected_rule?(rule, expected, buffer, position, position + match[0].bytesize)",
           "[match, condition, literal]"
         ]
         body = [
           "next unless rule_active?(rule)", "next if expected && !expected_rule?(rule, expected, buffer, position)",
-          "matches = rule.patterns.each_with_index.filter_map do |pattern, pattern_index|", *indent(candidate), "end",
+          "matches = patterns.filter_map do |regexp, literal, condition, context, reference|", *indent(candidate), "end",
           "match, condition, literal = matches.max_by { |candidate| candidate[0][0].bytesize }", "next unless match",
           "cursor = position + match[0].bytesize", "next unless literal || @lexer.utf8_boundary?(cursor)",
           "next if condition.end_anchor && !condition.valid_end?(buffer.getbyte(cursor))", *trailing_end,
@@ -424,7 +422,7 @@ module Flexr
           *record(match: "@match", start: "position", total: "total_end", assign: "="),
           "best.capture = rule.capture_patterns&.[](condition.pattern_index) && match", "return best"
         ]
-        lines = ["def scan_firstmatch(position, expected)", "  buffer = @lexer.buffer", "  @rules.sort_by(&:index).each do |rule|",
+        lines = ["def scan_firstmatch(position, expected)", "  buffer = @lexer.buffer", "  firstmatch_candidates.each do |rule, patterns|",
                  *indent(indent(body)), "  end", "  nil", "end", "private :scan_firstmatch", ""]
         lines.join("\n")
       end

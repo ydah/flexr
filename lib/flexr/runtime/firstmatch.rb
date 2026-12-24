@@ -12,6 +12,17 @@ module Flexr
       # Defines scan_firstmatch. Standalone lexers embed the generated method instead of the kernel.
       ScanKernel.define(self, :firstmatch) if defined?(ScanKernel)
 
+      def firstmatch_candidates
+        @firstmatch_candidates ||= @rules.sort_by(&:index).map do |rule|
+          patterns = rule.patterns.each_with_index.map do |pattern, index|
+            regexp = regexp_pattern(pattern)
+            [regexp, (pattern if pattern.is_a?(String)), rule.pattern_conditions.fetch(index), rule.contextual_patterns&.[](index),
+             reference_pattern?(regexp)]
+          end
+          [rule, patterns]
+        end
+      end
+
       def match_literal(regexp, pattern, buffer, position)
         matches = pattern.each_byte.with_index.all? do |byte, offset|
           incoming = buffer.getbyte(position + offset)
@@ -24,19 +35,51 @@ module Flexr
         match_stream_pattern(regexp, subject, reference: false)
       end
 
+      # A match that StringScanner found, without the MatchData that only capturing rules read.
+      ScannedMatch = Struct.new(:text) do
+        def [](_group) = text
+        def begin(_group) = 0
+      end
+      private_constant :ScannedMatch
+
+      # Matches at the position only. Regexp#match would search, and check the encoding of, all remaining input.
+      def scan_loaded_source(scanner, pattern, position)
+        scanner.pos = position
+        ScannedMatch.new(scanner.matched) if scanner.match?(pattern)
+      rescue ArgumentError, RegexpError
+        nil
+      end
+
+      def source_scanner(buffer)
+        return @source_scanner if defined?(@source_scanner) && @scanner_buffer.equal?(buffer)
+
+        source = buffer.scan_source if buffer.eof_loaded?
+        return unless source
+
+        @scanner_buffer = buffer
+        source = source.b unless @lexer.utf8_input?
+        @source_scanner = (::StringScanner.new(source) if
+          (defined?(::StringScanner) || (defined?(StringScannerSupport) && StringScannerSupport.available?)) &&
+            [Encoding::UTF_8, Encoding::BINARY].include?(source.encoding) && source.valid_encoding?)
+      end
+
       def streamed_match(pattern, buffer, position, limit:, rule:, reference: false)
-        pattern = regexp_pattern(pattern)
-        minimum = minimum_match_bytes(pattern)
+        if !reference && (scanner = source_scanner(buffer))
+          match = scan_loaded_source(scanner, pattern, position)
+          return unless match
+
+          ensure_stream_limit!(limit, position, match[0].bytesize, rule)
+          return match unless rule.capture_patterns
+        end
         loop do
           subject, tail = stream_subject(buffer, position)
           match = match_stream_pattern(pattern, subject, reference: reference)
           ensure_stream_limit!(limit, position, match[0].bytesize, rule) if match
           return match if match && match[0].bytesize < subject.bytesize
-          return match if match && %i[eof invalid].include?(tail)
-          if !match && subject.bytesize >= minimum && tail != :incomplete
+          return match if %i[eof invalid].include?(tail)
+          if !match && tail != :incomplete && subject.bytesize >= minimum_match_bytes(pattern)
             first_byte = subject.getbyte(0)
             return nil unless first_byte && possible_first_byte?(pattern, first_byte)
-            return nil if %i[eof invalid].include?(tail)
           end
           ensure_stream_limit!(limit, position, subject.bytesize, rule) unless match
           @lexer.consume_step!
@@ -53,13 +96,16 @@ module Flexr
       def stream_subject(buffer, position)
         return [buffer.byteslice(position...buffer.bytesize).to_s.b, buffer.eof_loaded? ? :eof : :end] unless @lexer.utf8_input?
 
-        cursor = position
+        # Earlier rules and tokens have already checked the characters up to the cursor.
+        checked, from, cursor = @checked_utf8
+        from = cursor = position unless checked.equal?(buffer) && position.between?(from, cursor)
         while cursor < buffer.bytesize
           status, length = utf8_status(buffer, cursor)
           break unless status == :complete
 
           cursor += length
         end
+        @checked_utf8 = [buffer, from, cursor]
         tail = if cursor < buffer.bytesize
           utf8_status(buffer, cursor).first
         elsif buffer.eof_loaded?
@@ -151,20 +197,13 @@ module Flexr
         when Regexp::AST::Empty, Regexp::AST::Anchor, Regexp::AST::Fail then []
         when Regexp::AST::ByteRange then [[node.lo, node.hi]]
         when Regexp::AST::CodepointRange
-          ranges = [[node.lo, node.hi]]
-          return ranges if binary
-
-          ranges.flat_map { |lo, hi| Unicode::Utf8Splitter.split(lo, hi).map(&:first).map(&:first) }
-            .map { |value| [value, value] }
+          binary ? [[node.lo, node.hi]] : [utf8_first_bytes(node.lo, node.hi)]
         when Regexp::AST::CharClass
           ranges = node.ranges.flat_map do |range|
             range.first == Regexp::AST::Property ? property_ranges(range, ignorecase: range[3] == true) : [range]
           end
           ranges = complement_codepoint_ranges(ranges) if node.negated
-          return ranges if binary
-
-          ranges.flat_map { |lo, hi| Unicode::Utf8Splitter.split(lo, hi).map(&:first).map(&:first) }
-            .map { |value| [value, value] }
+          binary ? ranges : ranges.map { |lo, hi| utf8_first_bytes(lo, hi) }
         when Regexp::AST::Seq
           ranges = []
           node.children.each do |child|
@@ -180,6 +219,9 @@ module Flexr
           first_byte_fallback
         end
       end
+
+      # The first byte of a UTF-8 character grows with its codepoint.
+      def utf8_first_bytes(*codepoints) = codepoints.map { |codepoint| [codepoint].pack("U").getbyte(0) }
 
       def first_byte_fallback
         []
