@@ -1563,3 +1563,33 @@ With 1,400 keywords and Unicode identifiers (565,524 slots, one run of `tokens`)
 halved the artifact to 1.9 MB, and cut the time to the first token from 50 to 30 ms and the growth of
 resident memory from 35 to 26 MB. Runtime lexers showed no difference. `auto`
 now selects `direct` above the limit and keeps its cost model below it.
+
+## Conditions in the fast loop (2026-12-25)
+
+A generated lexer handed every match that passed a state with `^`, `$`, `\b`, or
+lookaround to `next_token`, and lexers with `\b` or lookbehind had no batch. Both loops
+now keep the longest match and check its conditions once. The batch also
+advances the left context itself instead of calling a method for each token.
+
+The table compares 4.0.0 with this change on Ruby 4.0.10: median and range of five
+alternating processes, in CPU nanoseconds per token of `tokens`, at a load average between 2 and
+6. The input is 2,000 lines of `foo e bar 123 + iffy;`. Each rule stands before four simple ones.
+
+| Rule | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| `foo\b` | 1,004 (995–1,026) | 145 (138–164) | 2,806 (2,753–2,866) | 672 (660–690) |
+| `(?<=;)foo` | 810 (785–821) | 125 (124–133) | 2,336 (2,309–2,350) | 590 (582–601) |
+| `^foo` | 323 (319–328) | 87 (86–89) | 968 (965–974) | 419 (414–429) |
+| `;$` | 335 (312–360) | 86 (84–90) | 994 (958–1,276) | 421 (414–474) |
+| `[a-z]+(?!:)` | 830 (817–1,010) | 150 (144–153) | 2,586 (2,550–2,619) | 585 (579–588) |
+| `[a-z]+/[ ;]` | 2,669 (2,584–2,716) | 2,566 (2,537–3,637) | 6,695 (6,694–7,475) | 6,700 (6,636–6,954) |
+| `foo` | 75 (74–149) | 75 (73–151) | 357 (352–384) | 356 (355–372) |
+
+Trailing context stays in the general scan, because a shorter text can win with it.
+
+Standalone lexers have no fast loop with `table`. With the last lexer, `direct` takes 284
+(283–287) instead of 394 (388–397) nanoseconds with YJIT and 1,257 (1,247–1,266) instead of 1,614
+(1,585–1,695) without it. The file grows from 164 to 168 KB. `auto` now selects `direct` for them.
+
+The native adapter no longer extends each lexer that has the generated loop. On JSON,
+`next_token` takes 218 (216–220) instead of 309 (304–313) nanoseconds with YJIT, and `tokens` stays at 52.

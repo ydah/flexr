@@ -18,8 +18,10 @@ module Flexr
         end
 
         def advance(input, state, starting, ending)
+          rows = transitions
+          classes = ec
           while starting < ending
-            state = transition(state, input.getbyte(starting))
+            state = rows[state][classes[input.getbyte(starting)]]
             starting += 1
           end
           state

@@ -461,17 +461,41 @@ module Flexr
       # With left context, the previous character selects the start state.
       def dfa_start = left_context? ? "__flexr_dfa_start(start, position)" : "start"
 
-      # Acceptances with a condition after their text, which need scan_one.
-      def scan_conditions
-        conditions = []
-        conditions << "entry.bol_only || entry.end_anchor" if
-          compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
-        conditions << "__flexr_rules.fetch(entry.rule_index).trailing" if compiled.rules.any?(&:trailing)
-        conditions
+      def conditional_ends? = compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+
+      # Trailing context can make a shorter text win, so its states need scan_one.
+      def trailing? = compiled.rules.any?(&:trailing)
+
+      # These loops skip the lookahead of shorter texts, so they need an input that cannot exceed its limit.
+      def lookahead_guard
+        " && @stable_input_end <= @max_lookahead_size" if compiled.machines.each_value.any? { |machine| machine.dfa.lookahead? }
+      end
+
+      # The winner of a state with conditions is its list of acceptances.
+      def resolve_condition(failure)
+        return [] unless conditional_ends?
+
+        ["unless winner.is_a?(::Integer)", "  winner = __flexr_generated_condition(winner, source, position, ending)",
+         "  #{failure} unless winner", "end"]
+      end
+
+      def condition_source
+        <<~RUBY.lines(chomp: true)
+          # The rule that wins where some acceptances have conditions, or nil where scan_one has to decide.
+          def __flexr_generated_condition(entries, source, position, ending)
+            entries.each do |entry|
+              next if entry.bol_only && !__flexr_beginning_of_line_at?(position, @position)
+
+              return entry.rule_index if entry.valid_end_at?(source, ending)
+            end
+            nil
+          end
+          private :__flexr_generated_condition
+        RUBY
       end
 
       def token_batch_source(indent, actions, layout, memoized, struct)
-        hand_back = memoized || scan_conditions.any?
+        hand_back = memoized || trailing?
         emission = lambda do |value|
           next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
 
@@ -531,6 +555,31 @@ module Flexr
           save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
         end
         dispatch = cases.map { |line| "    #{line}" }.join("\n")
+        commit = "@buffer.commit_left_context(position)" unless Runtime::Lookbehind.graphs(compiled).empty?
+        if left_context?
+          left = <<~RUBY.gsub(/^(?!\A)/, "  ")
+            starts = start.starts
+            if (graph = start.left_context)
+              left_rows = graph.transitions
+              left_classes = graph.ec
+              left = @buffer.left_state_at(graph, position)
+              left_end = position
+            end
+          RUBY
+          select_start = <<~RUBY.gsub(/^(?!\A)/, "    ")
+            if graph
+              while left_end < position
+                left = left_rows[left][left_classes[source.getbyte(left_end)]]
+                left_end += 1
+              end
+              current = starts[left]
+            elsif starts
+              current = starts[position.zero? ? 0 : (source.getbyte(position - 1) == 0x0a ? 1 : 2)]
+            else
+              current = start.start
+            end
+          RUBY
+        end
         <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           FLEXR_BATCH_OWNER = self#{breaks}
           FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] }.inspect}.freeze
@@ -542,7 +591,7 @@ module Flexr
           def __flexr_generated_token_batch
             source = @__flexr_stable_scan_source
             return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
-              @stable_input_end >= 128 &&
+              @stable_input_end >= 128#{lookahead_guard} &&
               @state == :initial && #{token_kinds} && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
               !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
               (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
@@ -571,6 +620,7 @@ module Flexr
                 @position = position
                 @bol = source.getbyte(position - 1) == 0x0a
                 @matched = text
+                #{commit}
               end
               credit += result.size - collected - 4
               token = next_token
@@ -591,16 +641,18 @@ module Flexr
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
             #{restore}
+            #{left}
             # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
             stop = position + 256
             stop = limit if stop > limit
             while position < stop
-              current = #{dfa_start}
+              #{select_start || 'current = start'}
               cursor = position
               winner = nil
           #{stable_loop(layout, hand_back, hand_back: ['winner = nil', 'break'])}
               break unless winner
 
+              #{resolve_condition('break').join("\n    ")}
               #{locate}
               text = nil
               case winner
@@ -623,11 +675,10 @@ module Flexr
 
       def stable_scan_source(indent, layout, memoized)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
-        # The states of these acceptances hand the attempt back.
-        conditions = scan_conditions
         winner = "entries.first&.rule_index"
-        winner = "entries.none? { |entry| #{conditions.join(' || ')} } && #{winner}" if conditions.any?
-        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+        winner = "(entries.first&.bol_only || entries.first&.end_anchor ? entries : #{winner})" if conditional_ends?
+        winner = "entries.none? { |entry| __flexr_rules.fetch(entry.rule_index).trailing } && #{winner}" if trailing?
+        source = <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           @__flexr_generated_tables = nil
           def self.__flexr_generated_tables
             return @__flexr_generated_tables if @__flexr_generated_tables
@@ -636,7 +687,7 @@ module Flexr
               dfa = machine.dfa
               winners = dfa.accepts.map { |entries| #{winner} }
               machine.backup_memo_states&.each_index do |state|
-                winners[state] = false if machine.backup_memo_states[state] && !winners[state]
+                winners[state] = false if machine.backup_memo_states[state] && !winners[state]#{'.is_a?(::Integer)' if conditional_ends?}
               end
               [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}].freeze
             end.freeze
@@ -652,7 +703,7 @@ module Flexr
             unless @__flexr_generated_checked_source.equal?(source)
               return false unless @valid_utf8_input && @error_mode == :raise && !@max_steps && !@cancellation &&
                 !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none) &&
-                source.instance_of?(String) && source.singleton_methods.empty?
+                source.instance_of?(String) && source.singleton_methods.empty?#{lookahead_guard}
 
               @__flexr_generated_checked_source = source
             end
@@ -669,9 +720,10 @@ module Flexr
               current = #{dfa_start}
               cursor = position
               winner = nil
-          #{stable_loop(layout, memoized || conditions.any?)}
+          #{stable_loop(layout, memoized || trailing?)}
               return false unless winner
 
+              #{resolve_condition('return false').join("\n    ")}
               winner = rules.fetch(winner)
               @match_start = @text_start = position
               @match_end = ending
@@ -701,6 +753,8 @@ module Flexr
           end
           private :__flexr_generated_next_token
         RUBY
+        source.concat(condition_source.map { |line| line.empty? ? line : indent + line }) if conditional_ends?
+        source
       end
 
       def scan_source(indent, memoized, probe: memoized)

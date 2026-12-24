@@ -3,6 +3,11 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+- Generated lexers with `\b`, lookaround, `^`, or `$` run `tokens` about 4 to 7 times as fast with YJIT. They now check these conditions in the fast loop, and lexers with `\b` or lookbehind collect tokens in batches. A word such as `foobar` no longer slows down because a rule `foo\b` starts the same way. Regenerate your lexers to get this.
+- `%backend auto` selects `direct` for standalone lexers, so their `tokens` takes about a quarter less time.
+
 ## [4.0.0](https://github.com/ydah/flexr/compare/v3.2.0...v4.0.0) - 2026-12-24
 
 ### Upgrade from 3.x

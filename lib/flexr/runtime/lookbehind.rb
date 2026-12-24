@@ -65,7 +65,7 @@ module Flexr
             return graph.advance(self, prefix.base_state, base_offset, ending)
           end
 
-          prefix.state = graph.advance(self, prefix.state, prefix.cursor, ending)
+          prefix.state = graph.advance(stable_source || self, prefix.state, prefix.cursor, ending)
           prefix.cursor = ending
           prefix.state
         end

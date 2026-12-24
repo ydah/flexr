@@ -357,6 +357,47 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "resolves conditions after a match without leaving the batch" do
+    rules = <<~'RULES'
+      foo\b  emit :FOO
+      (?<=;)bar  emit :BAR
+      ^[0-9]+  emit :LINE
+      ;$  emit :END
+      [a-z]+(?!:)  emit :WORD
+      é+\b  emit :ACCENT
+      (.|\n)  emit :ANY
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    input = "foo foobar food;bar 12;\n34 bar: ;foo;\n;\néé éa foo" * 10
+    reference = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", "%%\n#{rules}"))::SpecializedScannerFixture
+    expected = reference.new(input).tokens
+    expect(expected.map(&:first).uniq).to contain_exactly(:FOO, :BAR, :LINE, :END, :WORD, :ACCENT, :ANY)
+
+    %w[table direct].each do |backend|
+      with_lexer("%backend #{backend}\n%%\n#{rules}") do |lexer|
+        calls = 0
+        trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :next_token }
+        scanner = lexer.new(input)
+
+        expect(trace.enable { scanner.tokens }).to eq(expected)
+        # Only the ten "bar:" need the general scan, which shortens them to "ba".
+        expect(calls).to be <= 11
+        expect([scanner.byte_pos, scanner.line, scanner.text]).to eq([input.bytesize, 31, "foo"])
+      end
+    end
+  end
+
+  it "reports lookahead beyond its limit even when a longer text wins" do
+    with_lexer("%%\nx(?=yyyyy)  emit :X\n[a-z]+  emit :WORD\n[ ]+  skip\n%%\nclass SpecializedScannerFixture < Flexr::Lexer\nend\n") do |lexer|
+      input = "ab xyyyyy " * 20
+
+      expect(lexer.new(input).tokens.size).to eq(40)
+      expect { lexer.new(input, max_lookahead_size: 3).tokens }.to raise_error(Flexr::Runtime::LookaheadTooLargeError)
+    end
+  end
+
   it "batches struct tokens with the locations and cursor of separate next_token calls" do
     source = <<~'RULES'
       %token_kind struct

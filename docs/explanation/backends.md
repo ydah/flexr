@@ -18,8 +18,9 @@ leftmost-longest behavior.
 The stable selection policy. At compile time it compares estimated dense bytes,
 packed bytes, and lookup cost for each lexical-state machine. It selects `direct`
 if states × byte classes exceed 16,384 slots in total, as they do with `\p{L}`,
-because generated `table` lexers have no fast loop for such tables. The effective
-backend is recorded in the generated metadata.
+because generated `table` lexers have no fast loop for such tables. Standalone
+lexers always use `direct` for the same reason. The effective backend is recorded
+in the generated metadata.
 
 ## `firstmatch`
 
@@ -50,10 +51,13 @@ enters a state requiring backup memoization, it retries that match through
 the memoizing scanner. Streaming input, parser expectations, recovery,
 and resource guards retain their ordinary checks. For simple actions,
 `tokens` collects tokens in batches. It leaves each token with an opaque action
-or a condition such as `$` to `next_token`, so that user code runs exactly once,
-and then continues the batch. If fewer than about four tokens lie between such
-tokens, it stays with `next_token`. Lexers with lookbehind or `\b` do
-not use batches.
+to `next_token`, so that user code runs exactly once, and then continues the batch.
+If fewer than about four tokens lie between such tokens, it stays with `next_token`.
+
+Both loops check `^`, `$`, `\b`, and lookaround only at the last accepting state,
+because a longer match wins. They leave a match whose conditions all fail, and a
+match with trailing context, to the general scan. A lexer with lookahead uses the
+loops only if the whole input fits in `max_lookahead_size`.
 
 Explicit `accel :strscan` also derives complete-token expressions from the DFA.
 For each starting-byte branch, all accepting states must select the same rule.
