@@ -71,6 +71,19 @@ RSpec.describe "compiler and generated runtime optimizations" do
     expect(Flexr::Automaton::BackendCostModel.choose(compiled.call(sparse))).to eq(:table)
   end
 
+  it "selects direct dispatch for tables that are too large for the generated table loop" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      { "\\p{Greek}+" => "table", "\\p{L}+" => "direct" }.each do |pattern, backend|
+        File.write(path, "%backend auto\n%%\n#{pattern}  emit :WORD\n%%\nclass AutoBackendLexer < Flexr::Lexer\nend\n")
+        generated = Flexr::Generator.new(path).generate
+
+        expect([pattern, generated[/^# backend: (\w+)/, 1]]).to eq([pattern, backend])
+        expect(generated).to include("def __flexr_generated_next_token")
+      end
+    end
+  end
+
   it "selects auto backends using total cost across lexical states" do
     dense = dfa_for(Array.new(4) { |state| Array.new(16) { |class_id| (state + class_id + 1) % 4 } })
     sparse = dfa_for(Array.new(100) do |state|

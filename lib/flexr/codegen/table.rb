@@ -3,9 +3,6 @@
 module Flexr
   module Codegen
     class Table < Base
-      # Cap row materialization at 128 KiB of transition slots on 64-bit Ruby.
-      DENSE_SCAN_CELL_LIMIT = 16_384
-
       STABLE_LAYOUTS = {
         bytes: ["start, winners, transitions", "dfa.transitions.map { |row| row.values_at(*dfa.ec).freeze }.freeze"],
         rows: ["start, winners, transitions, ec", "dfa.transitions.to_a.freeze, dfa.ec"],
@@ -13,10 +10,6 @@ module Flexr
       }.freeze
 
       private_constant :STABLE_LAYOUTS
-
-      def self.small?(compiled)
-        compiled.machines.values.sum { |machine| machine.dfa.states * machine.dfa.class_count } <= DENSE_SCAN_CELL_LIMIT
-      end
 
       def generate(state: :initial)
         machine = compiled.machines.fetch(state)
@@ -47,7 +40,7 @@ module Flexr
         lines = []
         if stable_scan
           stable_layout = direct ? :direct : :rows
-          stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= DENSE_SCAN_CELL_LIMIT
+          stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= Automaton::BackendCostModel::DENSE_SCAN_CELL_LIMIT
           lines.concat(stable_scan_source(indent, stable_layout, memoized_body))
         end
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
@@ -65,7 +58,7 @@ module Flexr
         memoized = memoized_body || compiled.machines.values.any?(&:backup_recovery_states)
         recovery_only = memoized && !memoized_body
         # Packed and literal artifacts load the same tables, so only the table size selects dense rows.
-        small_table = Table.small?(compiled)
+        small_table = Automaton::BackendCostModel.small?(compiled)
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
         captures = compiled.rules.any?(&:capture_patterns)

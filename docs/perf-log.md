@@ -1541,3 +1541,25 @@ average between 7 and 18. The short lines are `foo e bar 123 + iffy;`. The wide 
 `[a-z]+/[ ;]` beside `[a-z]+` did not change measurably, because every word needs a
 hand-over. Neither did `foo\b`: lexers with `\b` or lookbehind track the text before each
 token and still have no batch.
+
+## Backend for large tables (2026-12-24)
+
+`auto` weighed dense and packed bytes and picked `table` for most Unicode
+lexers. Generated `table` lexers above 16,384 slots have neither the fast loop
+nor batches. The table shows the median of three processes on Ruby 4.0.10 with
+YJIT, in CPU nanoseconds per token of `tokens`, at a load average up to 54. The input
+is 2,000 lines of `foo e bar 123 + iffy;`.
+
+| Rules beside three simple ones | Slots | `table` | `direct` | Size, `table` | Size, `direct` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 120 keywords | 21,084 | 448 | 106 | 101 KB | 109 KB |
+| 480 keywords | 61,404 | 453 | 106 | 297 KB | 306 KB |
+| `\p{L}+` | 69,426 | 467 | 116 | 190 KB | 207 KB |
+| `[\p{L}_][\p{L}\p{N}_]*` | 74,008 | 461 | 109 | 390 KB | 220 KB |
+| `\p{Lu}\p{L}*` and `\p{L}+` | 113,014 | 513 | 128 | 517 KB | 325 KB |
+| `\p{Greek}+` | 4,218 | 89 | 98 | 29 KB | 32 KB |
+
+With 1,400 keywords and Unicode identifiers (565,524 slots, one run of `tokens`), `direct` also
+halved the artifact to 1.9 MB, and cut the time to the first token from 50 to 30 ms and the growth of
+resident memory from 35 to 26 MB. Runtime lexers showed no difference. `auto`
+now selects `direct` above the limit and keeps its cost model below it.

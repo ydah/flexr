@@ -16,7 +16,9 @@ leftmost-longest behavior.
 ## `auto`
 
 The stable selection policy. At compile time it compares estimated dense bytes,
-packed bytes, and lookup cost for each lexical-state machine. The effective
+packed bytes, and lookup cost for each lexical-state machine. It selects `direct`
+if states × byte classes exceed 16,384 slots in total, as they do with `\p{L}`,
+because generated `table` lexers have no fast loop for such tables. The effective
 backend is recorded in the generated metadata.
 
 ## `firstmatch`
