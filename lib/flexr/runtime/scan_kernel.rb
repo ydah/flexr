@@ -251,7 +251,7 @@ module Flexr
                   "winner = outcome", "winner_state = current", "winner_end = cursor"]
         tail = ["return unless winner",
                 "return consider_acceptances(machine, winner_state, winner_end, position, @lexer.buffer, nil) if winner.conditional",
-                "reusable_match(winner.rule, position, winner_end, winner_end) if @lexer.utf8_boundary?(winner_end)"]
+                "reusable_match(winner.rule, position, winner_end, winner_end)"]
         head = ["def scan_last_acceptance(machine, position, source, outcomes)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
                 "  current = @lexer.__flexr_dfa_start(dfa, position)", "  winner = nil"]
         [*fixed_scanner(layouts, head, accept: accept, tail: tail), ""].join("\n")

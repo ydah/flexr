@@ -115,7 +115,10 @@ module Flexr
         return true unless ensure_available?(position)
 
         following = getbyte(position)
-        following.nil? || (following & 0xc0) != 0x80
+        return true if following.nil? || (following & 0xc0) != 0x80
+
+        # A stray continuation byte may follow a complete character.
+        ([position - 3, base_offset].max...position).none? { |start| start + utf8_character_length(start) > position }
       end
 
       def valid_utf8_at?(position)

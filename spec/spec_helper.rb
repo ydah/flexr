@@ -16,6 +16,13 @@ module LexerFiles
     File.write(path, Flexr::Source.ruby_source(spec))
     path
   end
+
+  def pipe_with(text)
+    reader, writer = IO.pipe
+    writer.binmode << text
+    writer.close
+    reader
+  end
 end
 
 RSpec.configure do |config|

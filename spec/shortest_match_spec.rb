@@ -110,7 +110,7 @@ RSpec.describe "shortest-match states" do
     end.to raise_error(ArgumentError, /match/)
   end
 
-  it "rejects incomplete UTF-8 boundaries in both scanning and recognition" do
+  it "ends only at complete characters in both scanning and recognition" do
     lexer = Class.new(Flexr::Lexer) do
       state(:initial, inclusive: true, match: :shortest) do
         rule("a", emit: :BODY)
@@ -121,7 +121,11 @@ RSpec.describe "shortest-match states" do
     end
     recognizer = lexer.recognizer
 
-    ["a\x80".b, "bc\x80".b, "d\xFF".b, "ef\xFF".b].each do |input|
+    { "a\x80" => :BODY, "bc\x80" => :CONTEXT }.each do |input, type|
+      expect(lexer.new(input.b).next_token.first).to eq(type)
+      expect(recognizer.match(input.b, 0)).to eq([type, 1])
+    end
+    ["d\xFF".b, "ef\xFF".b].each do |input|
       expect { lexer.new(input).next_token }.to raise_error(Flexr::LexError)
       expect(recognizer.match(input, 0)).to be_nil
     end

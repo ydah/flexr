@@ -54,7 +54,6 @@ module Flexr
 
           walk(@dfa, input, offset) do |rule, ending|
             next if ending == offset && !@shortest_allows_empty
-            next unless shortest_boundary?(input, ending)
 
             trailer = @trailing[rule]
             next if trailer && !shortest_trailer?(trailer, input, ending)
@@ -67,12 +66,8 @@ module Flexr
 
         private
 
-        def shortest_boundary?(input, ending)
-          !@utf8 || !continuation?(input.getbyte(ending))
-        end
-
         def shortest_trailer?(dfa, input, start)
-          walk(dfa, input, start) { |_, ending| return true if shortest_boundary?(input, ending) }
+          walk(dfa, input, start) { return true }
           false
         end
       end
