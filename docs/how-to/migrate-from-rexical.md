@@ -6,6 +6,23 @@ Import a Rexical specification with:
 flexr import scanner.rex -o lexer.flexr
 ```
 
+The importer translates these parts of the file:
+
+| Rexical | flexr |
+|---|---|
+| `macro` | Expanded into each pattern as text, as Rexical does |
+| `option ignorecase` | `%option caseless` |
+| `:STR` and `:str` states | `%x STR` and `%s str` |
+| `self.state = :STR` and `self.state = nil` | `begin_state :STR` and `begin_state :initial` |
+| `[:word, text]` and `[:digit, text.to_i]` | `emit(:word, text)` and `emit(:digit, text.to_i)` |
+| No action, or an action that returns `nil` | `skip` |
+
+It reports an action with other Ruby code, a pattern that flexr does not
+support or that can match an empty string, and `inner` code. Such an import
+exits with status 1 and writes no file. Add `--draft` to write the rules that it
+could translate, with an action that raises in place of each one that it could
+not. The header, `inner` code, and footer become comments.
+
 Rexical uses first-match semantics while flexr uses longest-match semantics.
 The importer reports that semantic boundary and searches for concrete
 counterexamples when it finds overlapping rules. Treat every reported witness

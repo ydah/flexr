@@ -15,6 +15,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr import` translates `yylval` assignments such as `yylval.n = atoi(yytext); return INT;`, `yy_push_state`, `yy_pop_state`, and escaped characters such as `return '\n';`. It now reports C variable assignments and calls that it wrote as Ruby before.
 - `flexr import --draft` writes an incomplete import, in which each untranslated action raises an error that quotes the C code.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
+- `flexr import` reads the `.rex` format of the [rexical gem](docs/how-to/migrate-from-rexical.md): sections, macros, states, options, and actions such as `{ self.state = :STR; [:open, text] }`. It could not import any of the samples that rexical ships. It also reports more rules that longest match would change.
 - `flexr generate --check` [fails when a committed output file is missing or out of date](docs/how-to/generate-a-lexer.md#check-committed-files-in-ci) and writes nothing.
 - Nested character classes such as `[a-z[0-9]]`, a leading `]` as in `[]a]`, and `[^...]` with `&&` now match what Ruby matches. Flexr accepted them and matched other text. A class with the `i` flag no longer matches `k` and `s` because of `\W`.
 - A standalone lexer can load a separately generated child lexer without the flexr gem, as documented for `delegate`.

@@ -24,7 +24,8 @@ module Flexr
     TRANSLATED_STATEMENT = /emit\ #{EMITTED_TYPE}(?:,\ (?:#{EMITTED_VALUE}))?|skip|echo|more|pop_state|
                             less\((?:text\.bytesize|[\d\s+-])+\)|(?:begin|push)_state\ :\w+/x
     TRANSLATED_ACTION = /\A\s*(?:(?:#{TRANSLATED_STATEMENT})?\s*(?:[;\n]\s*|\z))*\z/
-    private_constant :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN, :C_EXPRESSION,
+    PATTERN_LITERAL = /[^\[\](){}|*+?.^$\\]/
+    private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN, :C_EXPRESSION,
                      :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
     def self.import(path, from: nil)
@@ -60,6 +61,8 @@ module Flexr
       when ".l", ".lex"
         parse_flex
       when ".rex"
+        require_relative "importer/rexical"
+        extend Rexical
         parse_rexical
       else
         raise UnsupportedFormatError, "import expects a flex .l or rexical .rex file"
@@ -80,24 +83,6 @@ module Flexr
       parse_declarations(declarations)
       parse_rules(rules)
       add_comment_block(footer, "footer") unless footer.strip.empty?
-    end
-
-    def parse_rexical
-      @flex = false
-      @warnings << "Rexical uses first-match semantics; imported rules will use flexr longest-match semantics"
-      @source.scan(/^\s*macro\s*\n(.*?)^\s*end\s*$/m) do |body|
-        body.first.each_line do |line|
-          name, expression = line.strip.split(/\s+/, 2)
-          @macros[name] = expression if name && expression
-        end
-      end
-      match = @source.match(/^\s*rule\s*\n(.*?)^\s*end\s*$/m)
-      raise CompileError, "rexical specification has no rule section" unless match
-
-      parse_rules(match[1].lines.map { |line| normalize_rexical_line(line) }.join)
-      warn_rexical_semantic_differences
-      header = @source.lines.take_while { |line| !line.match?(/^\s*(?:macro|rule)\b/) }.join
-      add_comment_block(header, "rexical header") unless header.strip.empty?
     end
 
     def parse_declarations(text)
@@ -380,7 +365,7 @@ module Flexr
       lines << "%%"
       @rules.each { |rule| lines << render_rule(rule[:states], rule[:pattern], rule[:action]) }
       @eof_rules.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
-      lines.push("%%", "class Lexer < Flexr::Lexer", "end", "").join("\n")
+      lines.push("%%", "class #{@class_name || 'Lexer'} < Flexr::Lexer", "end", "").join("\n")
     end
 
     def render_rule(states, pattern, action)
@@ -438,13 +423,14 @@ module Flexr
     end
 
     def rexical_rules_overlap?(first, second)
-      first_states = first[:states].empty? ? [:initial] : first[:states]
-      second_states = second[:states].empty? ? [:initial] : second[:states]
+      # A rule without a state also runs in every inclusive state.
+      unprefixed = [:initial, *@states.select { |_, inclusive| inclusive }.keys.map(&:to_sym)]
+      first_states, second_states = [first, second].map { |rule| rule[:states].empty? ? unprefixed : rule[:states] }
       first_states.intersect?(second_states)
     end
 
     def rexical_counterexample(first_pattern, second_pattern)
-      regexps = [first_pattern, second_pattern].map { |pattern| ::Regexp.new(pattern) }
+      regexps = [first_pattern, second_pattern].map { |pattern| ::Regexp.new(pattern, @caseless ? ::Regexp::IGNORECASE : 0) }
       if (automata = regexps.map { |regexp| rexical_dfa(regexp) }) && automata.all?
         candidate = rexical_dfa_counterexample(regexps, automata)
         return candidate if candidate
@@ -476,7 +462,7 @@ module Flexr
 
     def rexical_match_lengths(regexps, input)
       matches = regexps.map do |regexp|
-        regexp.match(input.dup.force_encoding(regexp.encoding))
+        regexp.match(input.dup.force_encoding(Encoding::UTF_8))
       end
       return unless matches.all? { |match| match&.begin(0)&.zero? && !match[0].empty? }
 
@@ -518,7 +504,7 @@ module Flexr
             (character unless %w[d D w W s S A Z b B p P G K].include?(character))
         end
       end
-      pattern.each_char.grep(/[A-Za-z0-9_]/) + escaped
+      pattern.each_char.grep(PATTERN_LITERAL) + escaped
     end
 
     def rexical_literal_fragments(pattern)
@@ -548,7 +534,7 @@ module Flexr
         elsif character == "["
           flush.call
           in_class = true
-        elsif character.match?(/[A-Za-z0-9_]/)
+        elsif character.match?(PATTERN_LITERAL)
           current << character
         else
           flush.call
