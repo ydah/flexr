@@ -96,6 +96,7 @@ module Flexr
       "--recognizer" => [%i[generate], "generation"],
       "--target-ruby" => [%i[generate], "generation"],
       "--rbs" => [%i[generate], "generation"],
+      "--check" => [%i[generate], "generation"],
       "--base" => [%i[diff], "diff"],
       "--target" => [%i[check generate], "check or generation"],
       "--targets" => [%i[skeleton], "the skeleton command"],
@@ -219,6 +220,8 @@ module Flexr
           options.set(:racc_grammar, required_argument!(args, argument))
         when "--rbs"
           options.set(:rbs, required_argument!(args, argument))
+        when "--check"
+          command_args[:check] = true
         when "--verify"
           command_args[:verify] = true
         when "--capabilities"
@@ -313,9 +316,12 @@ module Flexr
         else
           ArtifactWriter.default_generated_path(spec)
         end
-        Generator.new(spec, output: target,
-                      options: options.generator_options).generate
-        EXIT_OK
+        generator = Generator.new(spec, output: target, options: options.generator_options, check: command_args[:check])
+        generator.generate
+        generator.stale_outputs.each do |path|
+          err.puts "error: #{path} #{File.exist?(path) ? 'is out of date' : 'does not exist'}; run the same command without --check"
+        end
+        generator.stale_outputs.empty? ? EXIT_OK : EXIT_FAILURE
       end
     end
 
@@ -938,6 +944,7 @@ module Flexr
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
               --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
               --rbs PATH              write an RBS signature for the lexer (generate only)
+              --check                 fail if a generated file is missing or out of date; write nothing (generate only)
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input

@@ -173,6 +173,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `--lrama-grammar PATH` | Lrama grammar file | Generation and static check |
 | `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
 | `--rbs PATH` | Output path for an RBS signature of the lexer class | Static generation |
+| `--check` | [Compare the output files instead of writing them](../how-to/generate-a-lexer.md#check-committed-files-in-ci) | Generation |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
 | `--table-format VALUE` | `packed` (default), `literal` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. |
@@ -231,6 +232,7 @@ Options:
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
       --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
       --rbs PATH              write an RBS signature for the lexer (generate only)
+      --check                 fail if a generated file is missing or out of date; write nothing (generate only)
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input

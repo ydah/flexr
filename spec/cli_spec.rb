@@ -49,6 +49,35 @@ RSpec.describe Flexr::CLI do
     FileUtils.rm_f(output_path) if output_path
   end
 
+  it "checks generated files without writing them" do
+    Dir.mktmpdir do |directory|
+      spec, output, signature = %w[lexer.flexr lexer.rb lexer.rbs].map { |name| File.join(directory, name) }
+      File.write(spec, "%%\na  emit :A\n%%\nclass CheckedLexer < Flexr::Lexer\nend\n")
+      command = ["generate", spec, "-o", output, "--rbs", signature]
+      check = lambda do
+        errors = StringIO.new
+        [Flexr::CLI.run([*command, "--check"], out: StringIO.new, err: errors), errors.string]
+      end
+
+      expect(check.call).to eq([1, [output, signature].map do |path|
+        "error: #{path} does not exist; run the same command without --check\n"
+      end.join])
+      expect(Dir.children(directory)).to eq(["lexer.flexr"])
+
+      expect(Flexr::CLI.run(command, out: StringIO.new, err: StringIO.new)).to eq(0)
+      expect(check.call).to eq([0, ""])
+      File.binwrite(output, File.binread(output).gsub("\n", "\r\n"))
+      expect(check.call).to eq([0, ""])
+
+      File.write(spec, File.read(spec).sub("emit :A", "emit :B"))
+      before = File.binread(output)
+      expect(check.call).to eq([1, [output, signature].map do |path|
+        "error: #{path} is out of date; run the same command without --check\n"
+      end.join])
+      expect(File.binread(output)).to eq(before)
+    end
+  end
+
   it "returns usage failure for unknown flags" do
     status, _output, errors = run_cli("check", spec_path, "--not-a-real-flag")
 

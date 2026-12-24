@@ -114,5 +114,24 @@ Commit generated files to spare consumers a generation step, or
 generate them in the build when the source is the only artifact you distribute.
 The opening comment names the Flexr version and the source file to edit.
 The payload digest, Unicode version, backend, and other generation settings
-appear at the end of the Ruby code, before any `__END__` data. Use the digest
-and `generated:verify` in CI to detect stale committed output.
+appear at the end of the Ruby code, before any `__END__` data.
+
+## Check committed files in CI
+
+Add `--check` to the command that generates your files:
+
+```sh
+flexr generate lib/lexer.flexr -o lib/lexer.rb --rbs sig/lexer.rbs --check
+```
+
+The command writes nothing. It exits with status 1 and names each output file
+that is missing or differs from what it would write:
+
+```text
+error: lib/lexer.rb is out of date; run the same command without --check
+```
+
+Keep the options and the specification path the same as when you generate, and
+run the command from the same directory. The output depends on them and on the
+Flexr version, so pin the version in `Gemfile.lock`. A file that Git checked
+out with CRLF line endings still matches.

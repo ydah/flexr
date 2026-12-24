@@ -22,6 +22,11 @@ module Flexr
       :written
     end
 
+    # Git may check the file out with CRLF line endings.
+    def current?(path, content)
+      File.file?(path) && File.binread(path).gsub("\r\n", "\n") == content.b
+    end
+
     def ensure_distinct!(source_path, output_path)
       same_path = File.expand_path(source_path) == File.expand_path(output_path)
       same_file = File.exist?(source_path) && File.exist?(output_path) && File.identical?(source_path, output_path)

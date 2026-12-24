@@ -56,7 +56,12 @@ module Flexr
     REQUIRED_RULE_COLUMNS = %i[index patterns pattern_conditions trailing action states bol_only end_anchor].freeze
     private_constant :RULE_COLUMNS, :REQUIRED_RULE_COLUMNS
 
-    def initialize(path, output: nil, eval_mode: false, options: {})
+    # Output files that are missing or out of date. Only +check: true+ fills it, and writes nothing.
+    attr_reader :stale_outputs
+
+    def initialize(path, output: nil, eval_mode: false, options: {}, check: false)
+      @check = check
+      @stale_outputs = []
       @path = path
       @output = output
       @eval_mode = eval_mode
@@ -88,7 +93,7 @@ module Flexr
         generate_static(parsed)
       end
       result = @legacy_ruby.artifact(result, path: @path) if @legacy_ruby
-      ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      write(@output, result) if @output
       write_signature(parsed) if @options[:rbs]
       result
     rescue CompileError => e
@@ -98,6 +103,12 @@ module Flexr
     end
 
     private
+
+    def write(path, content)
+      return ArtifactWriter.write!(path, content, source_path: @path) unless @check
+
+      @stale_outputs << path unless ArtifactWriter.current?(path, content)
+    end
 
     def read_spec
       parsed = Source.read(@path)
@@ -115,7 +126,7 @@ module Flexr
 
     def write_signature(parsed)
       require_relative "source/signature"
-      ArtifactWriter.write!(@options[:rbs], Source::Signature.render(parsed), source_path: @path)
+      write(@options[:rbs], Source::Signature.render(parsed))
     end
 
     JAVASCRIPT_INCOMPATIBLE_OPTIONS = %i[standalone isolate_runtime target_ruby profile lrama_grammar racc_grammar rbs].freeze
@@ -142,7 +153,7 @@ module Flexr
       end
       @diagnostics.concat(portability.diagnostics)
       result = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed)).source
-      ArtifactWriter.write!(@output, result, source_path: @path) if @output
+      write(@output, result) if @output
       result
     end
 
