@@ -29,11 +29,11 @@ RSpec.describe "IO input" do
     lexers do |lexer, directory|
       expected = lexer.new(text).tokens
       path = File.join(directory, "input.txt")
-      File.write(path, text)
+      File.binwrite(path, text)
       [1, 7, 64, 64 * 1024].each do |chunk_size|
         [true, false].each do |retain_input|
           options = { chunk_size: chunk_size, retain_input: retain_input }
-          inputs = [StringIO.new(text), pipe_with(text), File.open(path)]
+          inputs = [StringIO.new(text), pipe_with(text), File.open(path, "rb")]
           inputs.each { |input| expect(lexer.new(input, **options).tokens).to eq(expected), "#{input.class} #{options}" }
           inputs.each(&:close)
         end
