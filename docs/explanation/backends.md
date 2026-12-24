@@ -47,8 +47,11 @@ The loop selects the current lexical state after each action. When a scan
 enters a state requiring backup memoization, it retries that match through
 the memoizing scanner. Streaming input, parser expectations, recovery,
 and resource guards retain their ordinary checks. For simple actions,
-`tokens` can collect a prefix in batches. At the first opaque action it
-resumes with `next_token` so that user code runs exactly once.
+`tokens` collects tokens in batches. It leaves each token with an opaque action
+or a condition such as `$` to `next_token`, so that user code runs exactly once,
+and then continues the batch. If fewer than about four tokens lie between such
+tokens, it stays with `next_token`. Lexers with lookbehind or `\b` do
+not use batches.
 
 Explicit `accel :strscan` also derives complete-token expressions from the DFA.
 For each starting-byte branch, all accepting states must select the same rule.

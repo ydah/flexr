@@ -316,6 +316,47 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "continues the batch after tokens that need next_token" do
+    specification = <<~'RULES'
+      %s text
+      %%
+      ^[a-z]+:  emit :KEY
+      run/!  emit :CALL
+      ;$  emit :EOL
+      [a-z]+  emit :WORD
+      "<"  push_state :text; emit :OPEN, line
+      <text>">"  pop_state; emit :CLOSE, last_location.column_begin
+      [ \n]+  skip
+      é  skip
+      .  emit(:CHAR, text)
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    cursor = %i[@position @match_start @match_end @text_start @text_line @text_column @line @column @bol @state]
+    collect = lambda do |lexer|
+      tokens = []
+      while (token = lexer.next_token)
+        tokens << token
+      end
+      tokens
+    end
+    %w[array struct].product(%w[table direct]).each do |kind, backend|
+      with_lexer("%token_kind #{kind}\n%backend #{backend}\n#{specification}") do |lexer|
+        input = "key: a é b c d ; e f g ;\n<a b\nc d e f> run! g h i j k l m n o p q r s t\n" * 20
+        batched, separate = Array.new(2) { lexer.new(input) }
+        calls = 0
+        trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :next_token }
+
+        tokens = trace.enable { batched.tokens }
+        expect(tokens).to eq(collect.call(separate))
+        expect(calls).to be < tokens.size / 2
+        expect(cursor.map { |name| batched.instance_variable_get(name) })
+          .to eq(cursor.map { |name| separate.instance_variable_get(name) })
+      end
+    end
+  end
+
   it "batches struct tokens with the locations and cursor of separate next_token calls" do
     source = <<~'RULES'
       %token_kind struct

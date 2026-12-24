@@ -1514,3 +1514,30 @@ a load average between 5 and 27.
 | `foo\b` | 1,365 (1,326–1,383) | 1,062 (1,040–1,106) | 3,899 (3,826–4,021) | 2,850 (2,788–2,869) |
 | `[a-z]+(?!:)`, every word | 863 (828–1,073) | 759 (735–784) | 2,983 (2,981–3,015) | 2,314 (2,307–2,351) |
 | `[a-z]+/[ ;]`, every word | 2,823 (2,778–2,923) | 2,597 (2,563–2,684) | 7,674 (7,521–7,757) | 7,071 (6,944–7,130) |
+
+## Batches that continue after a fallback (2026-12-24)
+
+`tokens` left its batch for good at the first token with an opaque action, and
+lexers with conditional rules had no batch. The batch now hands over single
+tokens and continues. One hand-over costs about as much as two to four batched tokens save, so a
+credit of 32 tokens, less 4 for each hand-over, ends the batch where they are frequent.
+Generated lexers also recognize `emit(:NAME, text)` with parentheses.
+
+The table compares `b48cc80` with this change on Ruby 4.0.10: median and range of
+five alternating processes, in CPU nanoseconds per token of `tokens`, at a load
+average between 7 and 18. The short lines are `foo e bar 123 + iffy;`. The wide lines are
+`foo ab + xyz - ab ; xyz 12 ab + xyz - ab + xyz`. Each file has 2,000 lines.
+
+| Lexer | Lines | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `^foo` | short | 435 (427–441) | 338 (331–347) | 1,565 (1,553–1,574) | 971 (968–983) |
+| `^foo` | wide | 364 (360–371) | 199 (191–203) | 1,394 (1,392–1,396) | 634 (624–641) |
+| `;$` | short | 467 (459–477) | 347 (338–413) | 1,512 (1,505–1,523) | 1,007 (1,000–1,018) |
+| `[0-9]+` with an opaque action | short | 314 (312–316) | 216 (208–227) | 1,211 (1,208–1,218) | 642 (634–650) |
+| `emit(:ANY, text)` only | short | 313 (307–318) | 90 (87–91) | 1,208 (1,201–1,221) | 361 (355–362) |
+| Simple actions only | short | 89 (85–90) | 89 (88–90) | 368 (362–431) | 364 (356–368) |
+| `[a-z]+(?!:)`, every word | short | 752 (733–756) | 754 (734–773) | 2,387 (2,378–2,394) | 2,351 (2,345–2,390) |
+
+`[a-z]+/[ ;]` beside `[a-z]+` did not change measurably, because every word needs a
+hand-over. Neither did `foo\b`: lexers with `\b` or lookbehind track the text before each
+token and still have no batch.

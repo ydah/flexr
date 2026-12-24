@@ -225,7 +225,7 @@ module Flexr
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
       stable_scan = profile.nil? && !token_filters && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !conditional_ends?(compiled)
+      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed)
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
@@ -877,6 +877,7 @@ module Flexr
       return if body.include?('#{') || body.match?(/text\.byteslice\([^)]*[A-Za-z_]/)
       body = body[1...-1].strip if body.start_with?("{") && body.end_with?("}")
       body = body[2...-3].strip if body.start_with?("do") && body.end_with?("end")
+      body = "emit #{body[5...-1].strip}" if body.start_with?("emit(") && body.end_with?(")")
       return body if BATCH_EMISSION.match?(body)
 
       match = INLINE_EMIT.match(body)

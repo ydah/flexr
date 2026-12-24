@@ -325,36 +325,46 @@ module CalculatorExample
         Flexr::Runtime::TokenBatch.default_hooks?(self) && method(:scan_one).source_location == FLEXR_BATCH_SCAN_SOURCE &&
         method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
 
-      tables = self.class.__flexr_generated_tables.fetch(:initial)
+      tables = self.class.__flexr_generated_tables
       result = []
-      progress = [0, nil, nil]
       limit = source.bytesize
-      while progress[0] < limit
-        status = __flexr_generated_token_chunk(source, limit, tables, result, progress)
-        return unless status
-      end
-      position, last_start, text = progress
+      # Handing one token to next_token costs about what four batched tokens save. Stop when that does not pay.
+      credit = 32
+      while credit > 0
+        progress = [@position, nil, nil]
+        collected = result.size
+        state_tables = tables.fetch(@state)
+        nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+        position, last_start, text = progress
+        if last_start
+          @match_start = @text_start = last_start
+          @match_end = position
+          @matched = nil
+          @text_line, @text_column = location_after(@position, last_start, line: @line, column: @column)
+          @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+          @position = position
+          @bol = source.getbyte(position - 1) == 0x0a
+          @matched = text
+        end
+        credit += result.size - collected - 4
+        token = next_token
+        return result unless token
 
-      @position = @match_end = position
-      @match_start = @text_start = last_start
-      @matched = nil
-      if @simple_location_input
-        @text_line = @line = 1
-        @text_column = last_start + 1
-        @column = position + 1
-      else
-        @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
-        @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+        result << token
+        break unless @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending && !@more_start &&
+          !@__flexr_pending_inputs && !@__flexr_input_frames && !@on_error && @non_progress_signatures.empty? &&
+          singleton_methods.empty?
       end
-      @bol = source.getbyte(position - 1) == 0x0a
-      @matched = text
+      while (token = next_token)
+        result << token
+      end
       result
     end
 
     def __flexr_generated_token_chunk(source, limit, tables, result, progress)
       start, winners, transitions = tables
       position = progress[0]
-      # Bound each call so the JIT reaches the matching loop during a large input.
+      # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
       stop = position + 256
       stop = limit if stop > limit
       while position < stop
@@ -370,7 +380,7 @@ module CalculatorExample
             ending = cursor
           end
         end
-        return unless winner
+        break unless winner
 
         text = nil
         case winner
@@ -389,7 +399,7 @@ module CalculatorExample
       progress[0] = position
       progress[1] = last_start if last_start
       progress[2] = text
-      true
+      position >= stop && position < limit
     end
     private :__flexr_generated_token_chunk
     private :__flexr_generated_token_batch

@@ -55,6 +55,7 @@ module Flexr
           lines << "#{indent}def scan_one"
           lines << "#{indent}  (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
           lines << "#{indent}end"
+          lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens)) if batch_actions
           return "#{lines.join("\n")}\n"
         end
         profile_whole_tokens = profile&.whole_tokens&.any?
@@ -449,7 +450,7 @@ module Flexr
         RUBY
       end
 
-      def stable_loop(layout, memoized)
+      def stable_loop(layout, memoized, hand_back: ["return false"])
         transition = if layout == :bytes
           ["current = transitions[current][byte]", "break unless current"]
         else
@@ -457,12 +458,27 @@ module Flexr
         end
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
         # A false winner hands the entire attempt back to the memoizing scanner before a suffix can repeat.
-        accept.push("elsif rule == false", "  return false") if memoized
+        accept.push("elsif rule == false", *hand_back.map { |line| "  #{line}" }) if memoized
         Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: transition,
                                       accept: accept << "end").map { |line| "    #{line}" }.join("\n")
       end
 
+      def left_context? = compiled.machines.each_value.any? { |machine| machine.dfa.starts }
+
+      # With left context, the previous character selects the start state.
+      def dfa_start = left_context? ? "__flexr_dfa_start(start, position)" : "start"
+
+      # Acceptances with a condition after their text, which need scan_one.
+      def scan_conditions
+        conditions = []
+        conditions << "entry.bol_only || entry.end_anchor" if
+          compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+        conditions << "__flexr_rules.fetch(entry.rule_index).trailing" if compiled.rules.any?(&:trailing)
+        conditions
+      end
+
       def token_batch_source(indent, actions, layout, memoized, struct)
+        hand_back = memoized || scan_conditions.any?
         emission = lambda do |value|
           next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
 
@@ -503,10 +519,9 @@ module Flexr
             [match, "  text = source.byteslice(position, ending - position)", *emission.call(value)]
           end
         end
-        mixed = actions.any? { |kind,| kind == :fallback }
         upcase = actions.any? { |kind,| kind == :upcase }
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
-        progress = struct ? "[0, nil, nil, 1, 1, 0]" : "[0, nil, nil]"
+        progress = struct ? "[@position, nil, nil, @line, @column, @position]" : "[@position, nil, nil]"
         if struct
           breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS"
           restore = <<~RUBY.gsub(/^(?!\A)/, "  ")
@@ -543,32 +558,39 @@ module Flexr
               method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
 
             #{'return unless source.ascii_only? && String.instance_method(:upcase).source_location.nil?' if upcase}
-            tables = self.class.__flexr_generated_tables.fetch(:initial)
+            tables = self.class.__flexr_generated_tables
             result = []
-            progress = #{progress}
             limit = source.bytesize
-            while progress[0] < limit
-              status = __flexr_generated_token_chunk(source, limit, tables, result, progress)
-              return unless status
-              #{'break if status == :fallback' if mixed}
-            end
-            position, last_start, text = progress
-            #{'return if position.zero?' if mixed}
+            # Handing one token to next_token costs about what four batched tokens save. Stop when that does not pay.
+            credit = 32
+            while credit > 0
+              progress = #{progress}
+              collected = result.size
+              state_tables = tables.fetch(@state)
+              nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+              position, last_start, text = progress
+              if last_start
+                @match_start = @text_start = last_start
+                @match_end = position
+                @matched = nil
+                @text_line, @text_column = location_after(@position, last_start, line: @line, column: @column)
+                @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+                @position = position
+                @bol = source.getbyte(position - 1) == 0x0a
+                @matched = text
+              end
+              credit += result.size - collected - 4
+              token = next_token
+              return result unless token
 
-            @position = @match_end = position
-            @match_start = @text_start = last_start
-            @matched = nil
-            if @simple_location_input
-              @text_line = @line = 1
-              @text_column = last_start + 1
-              @column = position + 1
-            else
-              @text_line, @text_column = location_after(0, last_start, line: 1, column: 1)
-              @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+              result << token
+              break unless @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending && !@more_start &&
+                !@__flexr_pending_inputs && !@__flexr_input_frames && !@on_error && @non_progress_signatures.empty? &&
+                singleton_methods.empty?
             end
-            @bol = source.getbyte(position - 1) == 0x0a
-            @matched = text
-            #{"while (token = next_token)\n    result << token\n  end" if mixed}
+            while (token = next_token)
+              result << token
+            end
             result
           end
 
@@ -576,15 +598,15 @@ module Flexr
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
             #{restore}
-            # Bound each call so the JIT reaches the matching loop during a large input.
+            # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
             stop = position + 256
             stop = limit if stop > limit
             while position < stop
-              current = start
+              current = #{dfa_start}
               cursor = position
               winner = nil
-          #{stable_loop(layout, memoized)}
-              return unless winner
+          #{stable_loop(layout, hand_back, hand_back: ['winner = nil', 'break'])}
+              break unless winner
 
               #{locate}
               text = nil
@@ -599,8 +621,7 @@ module Flexr
             progress[0] = position
             progress[1] = last_start if last_start
             progress[2] = text
-            #{'return :fallback if position < stop' if mixed}
-            true
+            position >= stop && position < limit
           end
           private :__flexr_generated_token_chunk
           private :__flexr_generated_token_batch
@@ -609,15 +630,10 @@ module Flexr
 
       def stable_scan_source(indent, layout, memoized)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
-        # A rule with a condition after its text needs scan_one, so its states hand the attempt back.
-        conditions = []
-        conditions << "entry.bol_only || entry.end_anchor" if
-          compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
-        conditions << "__flexr_rules.fetch(entry.rule_index).trailing" if compiled.rules.any?(&:trailing)
+        # The states of these acceptances hand the attempt back.
+        conditions = scan_conditions
         winner = "entries.first&.rule_index"
         winner = "entries.none? { |entry| #{conditions.join(' || ')} } && #{winner}" if conditions.any?
-        # With left context, the previous character selects the start state.
-        left_context = compiled.machines.each_value.any? { |machine| machine.dfa.starts }
         <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
           @__flexr_generated_tables = nil
           def self.__flexr_generated_tables
@@ -629,7 +645,7 @@ module Flexr
               machine.backup_memo_states&.each_index do |state|
                 winners[state] = false if machine.backup_memo_states[state] && !winners[state]
               end
-              [#{left_context ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}].freeze
+              [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}].freeze
             end.freeze
             @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
             tables
@@ -657,7 +673,7 @@ module Flexr
 
               scan_state = @state
               #{locals} = tables.fetch(scan_state)
-              current = #{left_context ? '__flexr_dfa_start(start, position)' : 'start'}
+              current = #{dfa_start}
               cursor = position
               winner = nil
           #{stable_loop(layout, memoized || conditions.any?)}
