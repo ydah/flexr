@@ -1494,3 +1494,23 @@ rule, `\p{Lu}+` or `^foo`, to four simple rules.
 | Generated, `^foo` | String | 1,212 (1,147–1,320) | 1,036 (1,011–1,092) | 3,660 (3,544–3,839) | 3,364 (3,184–3,427) |
 
 String input with small tables and pipes did not change measurably.
+
+## Fast loop beside conditional rules (2026-12-24)
+
+One rule with `^`, `$`, `\b`, lookaround, or trailing context kept a generated
+lexer out of its fast `next_token` loop, so every token went through the general
+interpreter. The loop now covers these lexers. A state that accepts such a rule
+hands the token back to the interpreter, and left context selects the start state.
+
+The input is 44,000 bytes from `foo e bar 123 + iffy;` lines. Each lexer adds one rule to
+four simple rules. The table compares `2de6f59` with this change on Ruby 4.0.10:
+median and range of five alternating processes, in CPU nanoseconds per token, at
+a load average between 5 and 27.
+
+| Rule | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| `^foo` | 765 (756–795) | 423 (414–427) | 2,763 (2,705–2,784) | 1,541 (1,519–1,561) |
+| `;$` | 771 (748–775) | 446 (430–451) | 2,752 (2,747–2,793) | 1,477 (1,464–1,506) |
+| `foo\b` | 1,365 (1,326–1,383) | 1,062 (1,040–1,106) | 3,899 (3,826–4,021) | 2,850 (2,788–2,869) |
+| `[a-z]+(?!:)`, every word | 863 (828–1,073) | 759 (735–784) | 2,983 (2,981–3,015) | 2,314 (2,307–2,351) |
+| `[a-z]+/[ ;]`, every word | 2,823 (2,778–2,923) | 2,597 (2,563–2,684) | 7,674 (7,521–7,757) | 7,071 (6,944–7,130) |

@@ -230,10 +230,25 @@ RSpec.describe "specialized scanner" do
     end
   end
 
-  it "omits specialization for additional matching or stream capabilities" do
+  it "keeps the fast loop beside conditional rules and scans only their tokens with the interpreter" do
+    {
+      "^abc  emit :HEAD" => [:HEAD, "abc"], "abc$  emit :LAST" => [:WORD, "abc"], "abc\\b  emit :EXACT" => [:EXACT, "abc"],
+      "abc(?=\\s)  emit :SPACED" => [:SPACED, "abc"], "abc/\\s  emit :TRAILED" => [:TRAILED, "abc"],
+      "(?<!x)abc  emit :PLAIN" => [:PLAIN, "abc"]
+    }.each do |rule, first|
+      ["%backend direct", "%backend table"].each do |backend|
+        with_lexer(source.sub("%backend direct", backend).sub("[a-z]+  emit :WORD", "#{rule}\n[a-z]+  emit :WORD")) do |lexer|
+          expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(true)
+          scanner = lexer.new("abc 12 xyz 34")
+          expect(scanner).to receive(:scan_one).at_most(:twice).and_call_original
+          expect([rule, scanner.tokens]).to eq([rule, [first, [:NUMBER, 12], [:WORD, "xyz"], [:NUMBER, 34]]])
+        end
+      end
+    end
+  end
+
+  it "omits specialization for additional stream capabilities" do
     [
-      source.sub("[a-z]+  emit :WORD", '[a-z]+/" "  emit :WORD'),
-      source.sub("[ ]+  skip", '\R  skip'),
       source.sub("%backend direct", "%backend direct\n%option input_stack")
     ].each do |specification|
       with_lexer(specification) do |lexer|

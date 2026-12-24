@@ -43,20 +43,24 @@ module Flexr
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
                  token_filters: false, stable_scan: false, batch_actions: nil, struct_tokens: false,
                  deferred_acceleration: false)
+        memoized_body = compiled.machines.values.any?(&:backup_memo_states)
+        lines = []
+        if stable_scan
+          stable_layout = direct ? :direct : :rows
+          stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= DENSE_SCAN_CELL_LIMIT
+          lines.concat(stable_scan_source(indent, stable_layout, memoized_body))
+        end
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
-          return <<~RUBY.lines.map { |line| indent + line }.join
-            def scan_one
-              (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}
-            end
-          RUBY
+          lines << "#{indent}def scan_one"
+          lines << "#{indent}  (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
+          lines << "#{indent}end"
+          return "#{lines.join("\n")}\n"
         end
-        lines = []
         profile_whole_tokens = profile&.whole_tokens&.any?
         profile_loops = profile&.loops&.any?
         lines.concat(profile_sources(indent, profile)) if profile_whole_tokens || profile_loops
         whole_tokens = profile_whole_tokens || compiled.machines.values.any?(&:whole_tokens)
-        memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         memoized = memoized_body || compiled.machines.values.any?(&:backup_recovery_states)
         recovery_only = memoized && !memoized_body
         # Packed and literal artifacts load the same tables, so only the table size selects dense rows.
@@ -75,11 +79,6 @@ module Flexr
         scan_cache = direct ? "@__flexr_generated_scan_layout" : "@__flexr_generated_scan_fast"
         fast_path = direct ? "__flexr_generated_direct_layout" : "__flexr_generated_fast_path?"
         expectation = "(parser_context&.expected)" if parser_contexts
-        if stable_scan
-          stable_layout = direct ? :direct : :rows
-          stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= DENSE_SCAN_CELL_LIMIT
-          lines.concat(stable_scan_source(indent, stable_layout, memoized_body))
-        end
         lines << "#{indent}def scan_one"
         lines << "#{indent}  parser_context = @__flexr_parser_context" if parser_contexts
         if shortest_states&.any?
@@ -610,6 +609,15 @@ module Flexr
 
       def stable_scan_source(indent, layout, memoized)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
+        # A rule with a condition after its text needs scan_one, so its states hand the attempt back.
+        conditions = []
+        conditions << "entry.bol_only || entry.end_anchor" if
+          compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+        conditions << "__flexr_rules.fetch(entry.rule_index).trailing" if compiled.rules.any?(&:trailing)
+        winner = "entries.first&.rule_index"
+        winner = "entries.none? { |entry| #{conditions.join(' || ')} } && #{winner}" if conditions.any?
+        # With left context, the previous character selects the start state.
+        left_context = compiled.machines.each_value.any? { |machine| machine.dfa.starts }
         <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
           @__flexr_generated_tables = nil
           def self.__flexr_generated_tables
@@ -617,11 +625,11 @@ module Flexr
 
             tables = __flexr_compiled.machines.transform_values do |machine|
               dfa = machine.dfa
-              winners = dfa.accepts.map { |entries| entries.first&.rule_index }
+              winners = dfa.accepts.map { |entries| #{winner} }
               machine.backup_memo_states&.each_index do |state|
                 winners[state] = false if machine.backup_memo_states[state] && !winners[state]
               end
-              [dfa.start, winners.freeze, #{tables}].freeze
+              [#{left_context ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}].freeze
             end.freeze
             @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
             tables
@@ -649,10 +657,10 @@ module Flexr
 
               scan_state = @state
               #{locals} = tables.fetch(scan_state)
-              current = start
+              current = #{left_context ? '__flexr_dfa_start(start, position)' : 'start'}
               cursor = position
               winner = nil
-          #{stable_loop(layout, memoized)}
+          #{stable_loop(layout, memoized || conditions.any?)}
               return false unless winner
 
               winner = rules.fetch(winner)

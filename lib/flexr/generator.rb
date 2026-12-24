@@ -49,6 +49,11 @@ module Flexr
       unicode/property.rb unicode/reference_regexp.rb unicode/case_fold.rb regexp/matcher.rb automaton/reference_dfa.rb
     ].freeze
 
+    STABLE_SCAN_CAPABILITIES = %i[
+      longest opaque_actions priority start_anchors end_anchors word_boundary lookahead lookbehind trailing_context
+    ].freeze
+    private_constant :STABLE_SCAN_CAPABILITIES
+
     RULE_COLUMNS = %i[
       index patterns pattern_conditions trailing trailing_dfa priority action states channel emits capture_patterns
       tagged_capture_program_data contextual_patterns bol_only end_anchor after_token not_after_token
@@ -220,7 +225,7 @@ module Flexr
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
       stable_scan = profile.nil? && !token_filters && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed)
+      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !conditional_ends?(compiled)
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
@@ -290,9 +295,9 @@ module Flexr
       return false if @legacy_ruby || !%i[direct table].include?(effective_backend(parsed))
       return false if effective_backend(parsed) == :table && (standalone?(parsed) || !Codegen::Table.small?(compiled))
       return false if effective_options(parsed)[:allow_empty_match]
-      return false if compiled.machines.values.any? { |machine| machine.dfa.context_dependent_end? }
+      return false if compiled.machines.each_value.any? { |machine| machine.dfa.accepts.values_at(*(machine.dfa.starts || machine.dfa.start)).any?(&:any?) }
 
-      capabilities.names.all? { |name| %i[longest opaque_actions priority].include?(name) }
+      capabilities.names.all? { |name| STABLE_SCAN_CAPABILITIES.include?(name) }
     end
 
     def batch_actions(parsed)
