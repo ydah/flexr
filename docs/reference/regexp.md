@@ -56,15 +56,16 @@ Ruby keeps the first match of `(?>X)` and never tries a shorter one. `X*+`,
 attempts, so flexr accepts these forms only when it can show that the group
 matches like `(?:X)`:
 
-- The first match of `X` is its longest match, because each next character
-  allows only one way to continue. Alternatives can overlap when each matches
-  one character.
-- A character that can extend a match of `X` cannot start the text after the
-  group. A repeat of the group itself, as in `(?:[^"\\]++|\\.)*`, is allowed.
+- The first match of `X` is always its longest match. `\r\n|\r` meets this
+  condition, and `\r|\r\n` does not.
+- Whatever the rest of the pattern can match after a shorter match of `X`, it can
+  also match after the longest one. Often no character that extends `X` can
+  follow the group. In `(?>\\\h{1,6})\h*`, `\h*` reads the same digits either way.
 
 ```ruby
 rule(/"(?:[^"\\]++|\\.)*+"/)        # accepted
 rule(/(?>0|[1-9][0-9]*)(?:\.\d++)?/) # accepted
+rule(/(?>\\\h{1,6}(?:\r\n|\s)?)\w*/)  # accepted
 rule(/a++a/)                         # FLEXR-E014: never matches in Ruby
 rule(/(?>a|ab)c/)                    # FLEXR-E014: does not match "abc" in Ruby
 ```

@@ -3,27 +3,145 @@
 module Flexr
   module Regexp
     # A DFA follows every way to match a group, while Ruby keeps only the first match of an atomic
-    # group. Both give the same tokens when that first match is also the longest one and no
-    # character that could extend a shorter match can start the text after the group.
+    # group. Both give the same tokens when that first match is also the longest one, and when the
+    # rest of the pattern can read the text after a shorter match in another way after the longest one.
     class AtomicGroups
       LEAVES = [AST::CharClass, AST::CodepointRange, AST::ByteRange].freeze
       LINE_FEED = AST::CodepointRange.new(lo: 0x0a, hi: 0x0a).freeze
-      private_constant :LEAVES, :LINE_FEED
+      # ponytail: one fixed budget for NFA states and for steps; patterns that need more count as unproven.
+      LIMIT = 50_000
+
+      # The NFA of a regexp, a lookahead, or an atomic group. It matches the atomic groups inside like
+      # plain ones, and records the state after each outermost one.
+      class Scope
+        Leaf = Data.define(:node, :target)
+        FINAL = 0
+        private_constant :Leaf
+
+        attr_reader :exits, :lookaheads
+
+        def initialize(root, groups)
+          @groups = groups
+          @ordered = groups.key?(root)
+          @states = [:final]
+          @exits = []
+          @lookaheads = []
+          @start = build_node(root, FINAL)
+        end
+
+        def start = closure([@start])
+
+        # The states that +indexes+ lead to without reading a character, in Ruby's order of preference.
+        def closure(indexes)
+          seen = {}
+          pending = indexes.reverse
+          result = []
+          while (index = pending.pop)
+            next if seen[index]
+
+            seen[index] = true
+            state = @states[index]
+            state.is_a?(Array) ? pending.concat(state.reverse) : result << index
+          end
+          result
+        end
+
+        def step(indexes, letter)
+          closure(indexes.filter_map { |index| @states[index].target if leaf?(index) && letter.key?(@states[index].node) })
+        end
+
+        def letters(indexes, letters) = indexes.flat_map { |index| leaf?(index) ? letters.fetch(@states[index].node) : [] }.uniq
+
+        def leaves = @states.grep(Leaf).map(&:node).uniq(&:object_id)
+
+        def leaf?(index) = @states[index].is_a?(Leaf)
+
+        def kind?(indexes, kind) = indexes.any? { |index| @states[index] == kind }
+
+        private
+
+        def build(node, target)
+          return build_node(node, target) unless @groups.key?(node)
+
+          @exits << [node, target]
+          outermost = @exits.length
+          build_node(node, target).tap { @exits.slice!(outermost..) }
+        end
+
+        def build_node(node, target)
+          case node
+          when *LEAVES then add(Leaf.new(node: node, target: target))
+          when AST::Empty then target
+          when AST::Seq then node.children.reverse.inject(target) { |following, child| build(child, following) }
+          when AST::Alt then add(node.children.map { |child| build(child, target) })
+          when AST::Repeat then repeat(node, target)
+          when AST::NamedCapture then build(node.child, target)
+          when AST::Anchor then add(%i[eol eof final_eol].include?(node.kind) ? :line_end : :condition)
+          when Parser::LazyRepeat then add([build(node.child, add(:condition)), *(target if node.minimum.zero?)])
+          when AST::Lookahead
+            # A lookahead only asks whether its child matches at all, so that it is a scope of its own.
+            @lookaheads << node.child
+            add(:condition)
+          else
+            build(node.child, add(:condition)) if node.respond_to?(:child)
+            add(:condition)
+          end
+        end
+
+        def repeat(node, target)
+          following = target
+          required = node.minimum
+          if node.maximum
+            (node.maximum - required).times { following = add([build(node.child, following), target]) }
+          else
+            following = add(nil)
+            body = build(node.child, following)
+            # Ruby stops repeating a child that matches the empty string. The order of attempts here has no such rule.
+            @states[following] = @ordered && AST.nullable?(node.child) ? :condition : [body, target]
+            return following if required.zero?
+
+            following = body
+            required -= 1
+          end
+          required.times { following = build(node.child, following) }
+          following
+        end
+
+        def add(state)
+          throw :unproven, @groups.keys.first if @states.length >= LIMIT
+          @states << state
+          @states.length - 1
+        end
+      end
+      private_constant :LEAVES, :LINE_FEED, :LIMIT, :Scope
 
       # +groups+ holds the atomic nodes of +root+ by identity. The block returns the character ranges of a leaf.
       def initialize(root, groups, &ranges)
-        @root = root
+        # The root is a scope of its own even if the whole regexp is one group.
+        @root = AST::Seq.new(children: [root])
         @groups = groups
-        @ranges = Hash.new { |cache, leaf| cache[leaf] = ranges.call(leaf) }.compare_by_identity
-        @absorbing = {}.compare_by_identity
+        @ranges = ranges
         @ends_pattern = false
+        @steps = 0
       end
 
       # Returns the first group whose shorter matches could change the result, or nil.
       def unproven
+        pending = [@root]
+        checked = {}.compare_by_identity
         catch(:unproven) do
-          visit(@root, [:ending])
-          nil
+          while (node = pending.shift)
+            next if checked[node]
+
+            checked[node] = true
+            scope = Scope.new(node, @groups)
+            @letters = letters(scope.leaves)
+            throw :unproven, node if @groups.key?(node) && !first_longest?(scope)
+            scope.exits.each do |group, target|
+              throw :unproven, group unless absorbed?(Scope.new(group, @groups), scope, scope.closure([target]), root: node.equal?(@root))
+            end
+            pending.concat(scope.exits.map(&:first), scope.lookaheads)
+          end
         end
       end
 
@@ -32,117 +150,99 @@ module Flexr
 
       private
 
-      def visit(node, follow)
-        check(node, follow) if @groups.key?(node)
-        case node
-        when AST::Seq then each_with_follow(node, follow) { |child, after| visit(child, after) }
-        when AST::Alt then node.children.each { |child| visit(child, follow) }
-        when AST::Repeat then visit(node.child, repeat_follow(node, follow))
-        when AST::NamedCapture then visit(node.child, follow)
-        # A positive or negative lookahead only asks whether its child matches at all.
-        when AST::Lookahead then visit(node.child, [])
-        when AST::Lookbehind, AST::Absence, Parser::LazyRepeat then visit(node.child, [:unknown])
-        end
-      end
+      # Whether the first match in Ruby's order is the longest one for every input.
+      def first_longest?(scope)
+        walk([[until_final(scope.start), scope.start]]) do |(kept, all), pairs|
+          return false if scope.kind?(all, :condition) || scope.kind?(all, :line_end)
+          return false if all.include?(Scope::FINAL) && !kept.include?(Scope::FINAL)
 
-      def check(node, follow)
-        throw :unproven, node unless longest?(node, [])
-        extensions = extensions(node)
-        return if extensions.empty?
-
-        throw :unproven, node unless disjoint?(extensions, follow)
-        @ends_pattern = true if follow.include?(:ending)
-      end
-
-      # Whether Ruby's first match of the node is its longest match, because each character allows one choice.
-      def longest?(node, follow)
-        case node
-        when *LEAVES, AST::Empty then true
-        when AST::Seq then each_with_follow(node, follow) { |child, after| return false unless longest?(child, after) }
-        when AST::Alt
-          node.children.combination(2).all? { |pair| pair.all? { |child| leaf?(child) } || disjoint?(*pair.map { |child| first(child) }) } &&
-            node.children[...-1].none? { |child| empty?(child) } && (!empty?(node) || disjoint?(first(node), follow)) &&
-            node.children.all? { |child| longest?(child, follow) }
-        when AST::Repeat
-          !empty?(node.child) && longest?(node.child, repeat_follow(node, follow)) &&
-            (node.minimum == node.maximum || disjoint?(first(node.child), follow))
-        when AST::NamedCapture then longest?(node.child, follow)
-        else false
-        end
-      end
-
-      def each_with_follow(node, follow)
-        node.children.reverse_each do |child|
-          yield child, follow
-          follow = first(child) + (empty?(child) ? follow : [])
-        end
-      end
-
-      # In (?:X+|Y)*, a run of X that ends early continues at the same X, so that both ways match the same
-      # text. Counted repeats tell the ways apart, so their next round starts at a copy of X.
-      def repeat_follow(node, follow)
-        return follow if node.maximum == 1
-
-        unlimited = node.maximum.nil? && node.minimum <= 1
-        @absorbing[node.child] = true if unlimited && leaf?(node.child)
-        first(node.child).map { |leaf| unlimited || leaf.is_a?(Symbol) ? leaf : leaf.dup } + follow
-      end
-
-      # The leaves that can start the node's text. :unknown stands for conditions.
-      def first(node)
-        case node
-        when *LEAVES then [node]
-        when AST::Empty then []
-        when AST::Seq
-          node.children.each_with_object([]) do |child, result|
-            result.concat(first(child))
-            break result unless empty?(child)
+          scope.letters(all, @letters).each do |letter|
+            pairs << [until_final(step(scope, kept, letter)), step(scope, all, letter)]
           end
-        when AST::Alt then node.children.flat_map { |child| first(child) }
-        when AST::Repeat, AST::NamedCapture, Parser::LazyRepeat then first(node.child)
-        when AST::Anchor then %i[eol eof final_eol].include?(node.kind) ? [LINE_FEED] : [:unknown]
-        else [:unknown]
         end
+        true
       end
 
-      # The leaves that can extend a match of the node to a longer one.
-      def extensions(node)
-        case node
-        when AST::Seq
-          node.children.reverse_each.with_object([]) do |child, result|
-            result.concat(extensions(child))
-            break result unless empty?(child)
+      # Ruby drops the ways that it would try after a match.
+      def until_final(states) = states.take((states.index(Scope::FINAL) || states.length) + 1)
+
+      # Whether +after+, the states of the scope after the group's longest match, can read whatever they read
+      # after a shorter match.
+      def absorbed?(group, scope, after, root:)
+        matches = []
+        walk([[group.start]]) do |(states), pairs|
+          matches << [states - [Scope::FINAL], after] if states.include?(Scope::FINAL)
+          group.letters(states, @letters).each { |letter| pairs << [step(group, states, letter)] }
+        end
+        walk(matches) do |(longer, rest), pairs|
+          next if longer.empty? || rest.empty?
+          return false if scope.kind?(rest, :condition)
+
+          if rest.include?(Scope::FINAL)
+            return false unless after.include?(Scope::FINAL)
+
+            @ends_pattern ||= root
           end
-        when AST::Alt then node.children.flat_map { |child| extensions(child) } + (empty?(node) ? first(node) : [])
-        when AST::Repeat then extensions(node.child) + (node.minimum == node.maximum ? [] : first(node.child))
-        when AST::NamedCapture then extensions(node.child)
-        else []
+          group.letters(longer, @letters).each do |letter|
+            return false if letter.key?(LINE_FEED) && scope.kind?(rest, :line_end)
+
+            following = step(group, longer, letter)
+            remaining = step(scope, rest, letter)
+            return false if following.include?(Scope::FINAL) && !included?(scope, remaining, after)
+
+            pairs << [following - [Scope::FINAL], remaining]
+          end
+        end
+        true
+      end
+
+      # Whether +others+ match every text that +states+ match.
+      def included?(scope, states, others)
+        walk([[states - others, others]]) do |(left, right), pairs|
+          return false unless left.all? { |index| scope.leaf?(index) }
+
+          scope.letters(left, @letters).each do |letter|
+            reached = step(scope, right, letter)
+            pairs << [step(scope, left, letter) - reached, reached]
+          end
+        end
+        true
+      end
+
+      def walk(pending)
+        seen = {}
+        while (entry = pending.pop)
+          next if seen[entry]
+
+          seen[entry] = true
+          yield entry, pending
         end
       end
 
-      def empty?(node)
-        case node
-        when AST::Empty then true
-        when AST::Seq then node.children.all? { |child| empty?(child) }
-        when AST::Alt then node.children.any? { |child| empty?(child) }
-        when AST::Repeat, Parser::LazyRepeat then node.minimum.zero? || empty?(node.child)
-        when AST::NamedCapture then empty?(node.child)
-        else false
+      def step(scope, states, letter)
+        throw :unproven, @groups.keys.first if (@steps += 1) > LIMIT
+        scope.step(states, letter)
+      end
+
+      # Characters that belong to the same leaves are one letter. Returns the letters of each leaf, where a
+      # letter is the set of its leaves.
+      def letters(leaves)
+        edges = Hash.new { |hash, key| hash[key] = [] }
+        [LINE_FEED, *leaves].each do |leaf|
+          ranges = leaf.equal?(LINE_FEED) ? [[0x0a, 0x0a]] : @ranges.call(leaf)
+          ranges.each do |lo, hi|
+            edges[lo] << [leaf, 1]
+            edges[hi + 1] << [leaf, -1]
+          end
         end
-      end
-
-      def leaf?(node) = LEAVES.include?(node.class)
-
-      def disjoint?(leaves, others)
-        leaves.none? { |leaf| others.any? { |other| conflict?(leaf, other) } }
-      end
-
-      def conflict?(leaf, other)
-        return false if other == :ending
-        return true if leaf == :unknown || other == :unknown
-        return false if leaf.equal?(other) && @absorbing.key?(leaf)
-
-        @ranges[leaf].any? { |lo, hi| @ranges[other].any? { |first, last| lo <= last && first <= hi } }
+        open = Hash.new(0).compare_by_identity
+        letters = edges.sort_by(&:first).map do |_, changes|
+          changes.each { |leaf, change| open[leaf] += change }
+          open.select { |_, count| count.positive? }
+        end.uniq(&:keys)
+        leaves.each_with_object({}.compare_by_identity) do |leaf, result|
+          result[leaf] = letters.select { |letter| letter.key?(leaf) }
+        end
       end
     end
   end

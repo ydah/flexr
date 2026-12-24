@@ -192,6 +192,19 @@ RSpec.describe "regexp engine contracts" do
     )
   end
 
+  it "accepts atomic groups whose shorter matches leave text that the rest of the pattern can read" do
+    escape = /\\\h{1,6}(?:\r\n|\s)?|\\[^\n\r\f\h]/
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/(?>[a-z_]|#{escape})(?>[\w-]|#{escape})*/) { emit :IDENT }
+      rule(/"(?>[^\n\r\f"\\]|\\?(?:\n|\r\n|\r|\f)|#{escape})*"/) { emit :STRING }
+      rule(/ /, skip: true)
+    end
+
+    expect(lexer.new("\\41 b\\0000412 \"\\a\r\n\r\" x\\(").tokens).to eq(
+      [[:IDENT, "\\41 b\\0000412"], [:STRING, "\"\\a\r\n\r\""], [:IDENT, "x\\("]]
+    )
+  end
+
   it "accepts only atomic groups whose tokens match Ruby" do
     atoms = %w[a b ab (?>a+) (?>a+|b) (?>a|ab) (?>ab|a) (?>a|b) [ab]++ [ab]*+ a?+ b++ (?:a++|b)* (?>(?:a|b)+) (?:a++){2} (?=a)]
     inputs = (1..5).flat_map { |length| %w[a b].repeated_permutation(length).map(&:join) }
