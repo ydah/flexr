@@ -36,7 +36,7 @@ module Flexr
       def bytesize
         return @source.bytesize if @window_start.zero? && base_offset.zero?
 
-        base_offset + retained_bytesize
+        @base_offset + @source.bytesize - @window_start
       end
 
       def retained_bytesize
@@ -63,6 +63,9 @@ module Flexr
 
       def getbyte(position)
         return @source.getbyte(position) if @window_start.zero? && base_offset.zero? && position < @source.bytesize
+
+        index = position - @base_offset + @window_start
+        return @source.getbyte(index) if position >= @base_offset && index < @source.bytesize
 
         ensure_available?(position + 1)
         @source.getbyte(storage_position(position))

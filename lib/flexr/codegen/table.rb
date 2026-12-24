@@ -214,6 +214,7 @@ module Flexr
         else
           lines << "#{indent}  current = dfa.start"
           lines << "#{indent}  ec = dfa.ec"
+          lines << "#{indent}  transitions = dfa.transitions"
           lines << "#{indent}  accepts = dfa.accepts"
           lines << "#{indent}  rules = self.class.__flexr_rules"
         end
@@ -248,11 +249,8 @@ module Flexr
             lines << "#{indent}    end"
           end
         end
-        layout = if direct
-          :direct
-        else
-          dense_rows ? :rows : :dfa
-        end
+        # Tables too large to copy build each row when a scan first enters its state.
+        layout = direct ? :direct : :rows
         lines.concat(Runtime::ScanKernel.loop_source(
           layout: layout, backup: memoized_body, winners: fast_winners, defer: defer_match, track_tags: track_tags,
           profile_loops: profile_loops, captures: captures, result: scan_result, indent: "#{indent}    "

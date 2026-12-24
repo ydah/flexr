@@ -1470,3 +1470,27 @@ alternating processes, in CPU microseconds per token, at a load average near 30.
 
 Compilation dominates the YJIT time of so short an input. On 528,000 bytes the
 generated lexer takes 6.8 µs per token with YJIT and 13.7 µs without it.
+
+## Streaming buffers and large tables (2026-12-24)
+
+With `retain_input: false`, each scanned byte called `Buffer#bytesize`,
+`#getbyte`, and three helper methods. `bytesize` and `getbyte` now compute the
+position themselves. Generated lexers whose tables exceed 16,384 cells called
+`DFA#transition` for each byte, which searches the packed table. They now read
+transition rows, which are built when a scan first enters a state. Looking up
+such a row no longer calls `Comparable#between?`, which took about a tenth of
+the time of a generated lexer with a `^` rule.
+
+The table compares `f810d71` with this change on Ruby 4.0.10: median and range
+of five alternating processes, in CPU nanoseconds per token, at a load average
+between 5 and 28. The first two rows use the JSON example. The others add one
+rule, `\p{Lu}+` or `^foo`, to four simple rules.
+
+| Mode | Input | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Generated | `retain_input: false` | 1,938 (1,861–2,034) | 1,282 (1,242–1,369) | 3,449 (3,415–3,877) | 2,839 (2,796–3,429) |
+| Runtime | `retain_input: false` | 2,194 (2,167–2,196) | 1,564 (1,549–1,573) | 5,364 (5,226–5,397) | 4,739 (4,672–5,354) |
+| Generated, `\p{Lu}+` | String | 921 (869–1,029) | 645 (611–713) | 2,735 (2,613–2,839) | 2,301 (2,173–2,964) |
+| Generated, `^foo` | String | 1,212 (1,147–1,320) | 1,036 (1,011–1,092) | 3,660 (3,544–3,839) | 3,364 (3,184–3,427) |
+
+String input with small tables and pipes did not change measurably.

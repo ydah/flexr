@@ -17,7 +17,7 @@ module Flexr
       alias size length
 
       def [](state)
-        return unless state&.between?(0, length - 1)
+        return unless state && state >= 0 && state < @length
 
         @rows[state] ||= @loader.call(state).freeze
       end

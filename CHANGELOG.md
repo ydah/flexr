@@ -26,6 +26,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Lexers with trailing context, lookahead, lookbehind, `^`, `$`, or `\b` scan String input about 1.3 to 2.5 times as fast with YJIT. One such rule slowed down every token of its state.
 - A `File` or `StringIO` input scans about as fast as a String. The JSON example runs about 4 times as fast with YJIT and 2.5 to 3 times as fast without it. The lexer now reads such an input to its end on the first `next_token`, up to `max_buffer_size`, unless you pass `retain_input: false`. After it has read a whole IO, `input` returns a frozen String, as it does for String input.
 - A `backend :firstmatch` lexer scans at the same speed for any input length. It read the rest of the input again for every rule it tried, so a 5 KB String took about 2.7 ms per token. It now takes about 14 µs. With `max_token_size`, a rule that does not match no longer raises `TokenTooLargeError`.
+- A lexer with `retain_input: false` scans about 1.4 to 1.5 times as fast with YJIT.
+- A generated lexer with large tables, such as one that uses `\p{Lu}`, runs about 1.4 times as fast with YJIT. One with a `^` rule runs about 1.15 times as fast.
 - A token directly before a stray UTF-8 continuation byte keeps its full text in every lexer. A rule with `^`, `$`, `\b`, lookaround, or trailing context made the lexer drop the last character from such a token, and the JavaScript target disagreed with Ruby.
 - `next_token` no longer allocates an extra object per call on the Ruby 4.1 development version.
 - Loading Flexr or a standalone lexer with `ruby -w` no longer prints warnings.
