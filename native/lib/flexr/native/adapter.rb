@@ -67,17 +67,16 @@ module Flexr
         return if @generated_loop && !self.class.const_defined?(:FLEXR_NATIVE_ACTIONS, false)
 
         @__flexr_native_cursor = Cursor.build(self)
-        return unless @__flexr_native_cursor && @generated_scanner
-
-        extend GeneratedScan
+        # The generated loop needs no scanner, and extending each lexer would defeat YJIT's inline caches.
+        extend GeneratedScan if @__flexr_native_cursor && @generated_scanner && !@generated_loop
       end
 
       attr_reader :__flexr_native_cursor
     end
 
-    module GeneratedScan
+    module GeneratedBatch
       def tokens(channels: :default)
-        return super unless channels == :default && (actions = native_batch_actions)
+        return super unless channels == :default && @__flexr_native_cursor && @generated_scanner && (actions = native_batch_actions)
 
         batch = @__flexr_native_cursor.materialize(@__flexr_stable_scan_source, actions)
         return super unless batch
@@ -89,12 +88,6 @@ module Flexr
 
       private
 
-      def scan_one
-        return super unless native_scan_ready? && !@__flexr_parser_context
-
-        @__flexr_native_cursor.scan(@__flexr_stable_scan_source, @position)
-      end
-
       def native_scan_ready?
         Native.enabled? && @__flexr_stable_scan_source && @valid_utf8_input &&
           !__flexr_recovers_unmatched? && !token_limit_required? && !scan_steps_guarded?
@@ -105,10 +98,7 @@ module Flexr
           @__flexr_pending_inputs || @__flexr_parser_context || !native_scan_ready? ||
           @__flexr_stable_scan_source.empty?
         return unless self.class.const_defined?(:FLEXR_NATIVE_ACTIONS, false)
-        return unless singleton_class.ancestors[1, 2] == [GeneratedScan, self.class] &&
-          singleton_class.instance_methods(false).empty? && singleton_class.private_instance_methods(false).empty? &&
-          Runtime::Boundary.standard_lexer?(self.class)
-        return unless String.instance_method(:to_f).source_location.nil? && String.instance_method(:byteslice).source_location.nil?
+        return unless Runtime::TokenBatch.default_hooks?(self)
 
         self.class.const_get(:FLEXR_NATIVE_ACTIONS, false)
       end
@@ -130,6 +120,16 @@ module Flexr
       end
     end
 
+    module GeneratedScan
+      private
+
+      def scan_one
+        return super unless native_scan_ready? && !@__flexr_parser_context
+
+        @__flexr_native_cursor.scan(@__flexr_stable_scan_source, @position)
+      end
+    end
+
     module InterpreterScan
       def initialize(lexer)
         super
@@ -145,9 +145,10 @@ module Flexr
       end
     end
 
-    private_constant :Cursor, :GeneratedScan, :Initialize, :InterpreterScan
+    private_constant :Cursor, :GeneratedBatch, :GeneratedScan, :Initialize, :InterpreterScan
 
     Runtime.prepend(Initialize)
+    Runtime.prepend(GeneratedBatch)
     Runtime::Interpreter.prepend(InterpreterScan)
   end
 end

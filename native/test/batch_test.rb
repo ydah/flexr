@@ -32,6 +32,15 @@ class NativeBatchTest < Minitest::Test
     end
   end
 
+  def test_keeps_generated_lexers_in_one_class
+    lexer = generate(File.join(ROOT, "examples/json/lexer.flexr"))::JsonExample::Lexer
+    scanner = lexer.new("[1, 2]")
+    _, calls = materializations { scanner.tokens }
+
+    assert_equal 1, calls
+    assert_equal [lexer], ObjectSpace.each_object(lexer.singleton_class).to_a
+  end
+
   def test_replays_invalid_input_through_ruby_for_lexical_errors
     lexer = generate(File.join(ROOT, "examples/json/lexer.flexr"))::JsonExample::Lexer
     input = '{"answer": ?}'
