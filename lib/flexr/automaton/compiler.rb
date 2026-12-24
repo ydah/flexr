@@ -788,7 +788,7 @@ module Flexr
                                               help: "add a rule to the state or remove the unused state")
         end
 
-        firstmatch_conflicts(@spec.rules).each do |left, right|
+        firstmatch_conflicts(compiled, rules_by_index).each do |left, right|
           diagnostics << Diagnostics.warning(
             "FLEXR-W010", "firstmatch #{Diagnostics.rule_label(left)} and #{Diagnostics.rule_label(right)} may change longest-match semantics",
             location: right.location,
@@ -854,11 +854,20 @@ module Flexr
       def reachable_rule_ids(compiled, contextual)
         compiled.machines.flat_map do |state_name, machine|
           dfa = machine.dfa
-          next shortest_winners(dfa, rules_for(state_name)) if shortest_state?(state_name)
-          next row_winners(dfa) unless dfa.context_dependent_end?
+          rules = rules_for(state_name)
+          next searched_winners(dfa, rules, shortest: true) if shortest_state?(state_name)
+          next searched_winners(dfa, rules) if @retain_firstmatch_order && @spec.backend == :firstmatch
+
+          unless dfa.context_dependent_end?
+            winners = row_winners(dfa)
+            # A rule that wins a row can still fail its trailing context or line end.
+            next winners if @spec.backend == :firstmatch || rules.none?(&:trailing) || (dfa.rule_ids - winners).empty?
+
+            next searched_winners(dfa, rules)
+          end
 
           # DFA acceptance order alone cannot establish shadowing with trailing or first-match rules.
-          next dfa.rule_ids if @spec.backend == :firstmatch || rules_for(state_name).any?(&:trailing)
+          next dfa.rule_ids if @spec.backend == :firstmatch || rules.any?(&:trailing)
           if dfa.lookahead?
             require_relative "lookahead_reachability"
 
@@ -1013,7 +1022,7 @@ module Flexr
           # shortcut: verify only the shortest candidate; search alternatives if rejected examples need coverage.
           candidates = Analysis.shadowing_examples(machine.dfa, indices,
                                                     include_empty: active_rules.any?(&:trailing),
-                                                    include_unshadowed: shortest)
+                                                    include_unshadowed: shortest || @spec.backend == :firstmatch)
           next if candidates.empty?
 
           trailing_dfas = diagnostic_trailing_dfas(active_rules)
@@ -1094,7 +1103,9 @@ module Flexr
         nil
       end
 
-      def shortest_winners(dfa, rules)
+      def searched_winners(dfa, rules, shortest: false)
+        return dfa.rule_ids if rules.any? { |rule| Runtime::TokenFilters.filtered?(rule) }
+
         require_relative "token_diff"
 
         trailers = diagnostic_trailing_dfas(rules)
@@ -1104,8 +1115,12 @@ module Flexr
         prepared = rules.to_h do |rule|
           [rule.index, rule.trailing ? rule.dup.tap { |copy| copy.trailing_dfa = trailers.fetch(rule.index) } : rule]
         end
-        side = TokenDiff::Side.new(dfa: dfa, rules: prepared, effects: effects, keyword_effects: {},
-                                   allow_empty_match: @spec.options[:allow_empty_match], shortest: true)
+        side = if @spec.backend == :firstmatch
+          TokenDiff::FirstmatchSide.new(rules: prepared.values.sort_by(&:index), effects: effects, keyword_effects: {})
+        else
+          TokenDiff::Side.new(dfa: dfa, rules: prepared, effects: effects, keyword_effects: {},
+                              allow_empty_match: @spec.options[:allow_empty_match], shortest: shortest)
+        end
         TokenDiff.reachable_rules(side, encoding: @spec.encoding, limit: @state_limit)
       end
 
@@ -1140,10 +1155,19 @@ module Flexr
         shadowers
       end
 
-      def firstmatch_conflicts(rules)
+      # Pairs in which the earlier rule can match and the later rule can win under longest match.
+      def firstmatch_conflicts(compiled, rules)
         return [] unless @spec.backend == :firstmatch
 
-        rules.combination(2).to_a
+        pairs = compiled.machines.each_value.flat_map do |machine|
+          followers = Analysis.following_rules(machine.dfa)
+          machine.dfa.rule_ids.combination(2).map(&:sort).select do |earlier, later|
+            first, second = rules.values_at(earlier, later)
+            followers.fetch(earlier)[later] == 1 || (second.trailing && followers.fetch(later)[earlier] == 1) ||
+              ((second.trailing || second.priority > first.priority) && Analysis.accepted_together?(machine.dfa, earlier, later))
+          end
+        end
+        pairs.uniq.sort.map { |pair| rules.values_at(*pair) }
       end
 
       def capture_rules

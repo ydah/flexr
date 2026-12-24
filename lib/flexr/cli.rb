@@ -480,7 +480,8 @@ module Flexr
 
     def check(spec, options, out)
       parsed = read_spec(spec)
-      compiled = compile(parsed, overrides: options.overrides)
+      firstmatch = options.overrides.fetch(:backend, parsed.config[:backend]) == :firstmatch
+      compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: firstmatch)
       diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed)
       if options.grammar
         require_relative "grammar"
@@ -491,7 +492,7 @@ module Flexr
         options.warn_level == :all ||
           (options.warn_level == :default && diagnostic.severity != :info && diagnostic.code != "FLEXR-W016")
       end
-      if parsed && options.overrides.fetch(:backend, parsed.config[:backend]) != :firstmatch && options.warn_level != :none
+      if !firstmatch && options.warn_level != :none
         tables = parsed.config.dig(:options, :keyword_tables)
         diagnostics.concat(Automaton::KeywordTables.grouping_suggestions(compiled, tables))
       end

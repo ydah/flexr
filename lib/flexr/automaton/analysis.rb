@@ -133,6 +133,26 @@ module Flexr
         rejecting
       end
 
+      # Maps each rule to a bit mask of the rules that can accept after more input.
+      def following_rules(dfa)
+        accepted = dfa.accepts.map { |labels| labels.reduce(0) { |mask, label| mask | (1 << label.rule_index) } }
+        targets = dfa.transitions.map { |row| row.compact.uniq }
+        reachable = Array.new(accepted.length, 0)
+        loop do
+          following = targets.map { |states| states.reduce(0) { |mask, state| mask | accepted[state] | reachable[state] } }
+          break if following == reachable
+
+          reachable = following
+        end
+        dfa.rule_ids.to_h do |index|
+          [index, accepted.each_index.reduce(0) { |mask, state| accepted[state][index] == 1 ? mask | reachable[state] : mask }]
+        end
+      end
+
+      def accepted_together?(dfa, *indices)
+        dfa.accepts.any? { |labels| (indices - labels.map(&:rule_index)).empty? }
+      end
+
       def shadowing_examples(dfa, rule_indices, include_empty: false, include_unshadowed: false)
         remaining = (rule_indices & dfa.rule_ids).to_h { |index| [index, true] }
         return {} if remaining.empty?

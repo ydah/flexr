@@ -465,7 +465,10 @@ module Flexr
         declared_tokens: parsed.config[:declared_tokens], states: states, rules: rules,
         eof_rules: parsed.config[:eof_rules] || {}, verbatim: parsed.source
       )
+      # Only the ordered programs, which the artifact leaves out, tell which firstmatch rules can win.
+      ordered = spec.dup.tap { |copy| copy.rules = rules.map(&:dup) } if spec.backend == :firstmatch
       compiled = Automaton::Compiler.new(spec, construction: construction).compile
+      compiled.diagnostics = Automaton::Compiler.new(ordered, retain_firstmatch_order: true).compile.diagnostics if ordered
       @resolved_backend = resolve_backend(spec.backend, compiled)
       parsed.rules.each do |rule|
         compiled_rule = spec.rules.fetch(rule.index)

@@ -49,7 +49,8 @@ Source ranges are available for:
   construction (`FLEXR-W016`).
 
 Rule diagnostics highlight the complete rule declaration. `FLEXR-W010` points
-to the later rule in the reported pair. `FLEXR-W014` points to the first rule
+to the later rule in the reported pair. It reports a pair only when the earlier
+rule can match where the later rule would win under longest match. `FLEXR-W014` points to the first rule
 emitting the undeclared token, with one warning per token.
 
 Compiler diagnostics identify rules by their patterns rather than numeric
@@ -88,6 +89,10 @@ An example is omitted when the candidate is empty, invalid in the specification'
 encoding, or cannot be confirmed by the matcher. This includes trailing patterns
 that the runtime cannot compile. Candidate generation does not search for an
 alternative if anchor or encoding checks reject the shortest candidate.
+
+`flexr check` and generation also find `firstmatch` rules that an earlier rule
+always hides, such as `==` after `=`. A `firstmatch` class compiled at runtime
+skips this search.
 
 Static DSL errors highlight the offending DSL call. Unresolved expressions
 point to the expression instead; ambiguous lexer selection points to the

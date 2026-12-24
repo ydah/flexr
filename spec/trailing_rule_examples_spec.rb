@@ -131,8 +131,10 @@ RSpec.describe "trailing context rule examples" do
       rule(/a/, followed_by: /b$/, emit: :HIDDEN)
     end
 
-    expect(warnings(lexer).length).to eq(1)
-    expect(warnings(lexer).first.note).to include('"ab" selects rule /a/, followed_by: /b$/')
+    expect(warnings(lexer).map(&:message)).to eq([
+      "rule /a$/, followed_by: /b/ is unreachable", "rule /a/, followed_by: /b$/ is unreachable"
+    ])
+    expect(warnings(lexer).last.note).to include('"ab" selects rule /a/, followed_by: /b$/')
     expect(lexer.new("ab").next_token).to eq([:A, "a"])
   end
 

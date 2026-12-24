@@ -12,8 +12,12 @@ module Flexr
         def initialize(shortest: false, **)
           super
         end
+
+        def rule_ids = dfa.rule_ids
       end
-      FirstmatchSide = Data.define(:rules, :effects, :keyword_effects)
+      FirstmatchSide = Data.define(:rules, :effects, :keyword_effects) do
+        def rule_ids = rules.map(&:index)
+      end
       Match = Data.define(:rule_index, :effect, :length)
       Result = Data.define(:status, :input, :offset, :left, :right, :reason)
 
@@ -69,9 +73,9 @@ module Flexr
       def reachable_rules(side, encoding:, limit: 100_000)
         search = ReachabilitySearch.new(side, encoding, limit)
         result = search.compare
-        result.status == :inconclusive ? side.dfa.rule_ids : search.reachable.keys
-      rescue SearchLimit
-        side.dfa.rule_ids
+        result.status == :inconclusive ? side.rule_ids : search.reachable.keys
+      rescue SearchLimit, UnsupportedFirstmatch
+        side.rule_ids
       end
 
       class Search
@@ -458,7 +462,7 @@ module Flexr
         def initialize(side, encoding, limit)
           super([side], encoding, limit)
           @reachable = {}
-          @rule_count = side.dfa.rule_ids.length
+          @rule_count = side.rule_ids.length
         end
 
         private

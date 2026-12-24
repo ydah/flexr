@@ -34,7 +34,7 @@ RSpec.describe "diagnostic contracts" do
     firstmatch = Class.new(Flexr::Lexer) do
       backend :firstmatch
       rule(/a/) { emit :A }
-      rule(/b/) { emit :B }
+      rule(/ab/) { emit :B }
     end
     expect(firstmatch.compile!.diagnostics.map(&:code)).to include("FLEXR-W010")
 
