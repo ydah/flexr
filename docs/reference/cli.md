@@ -180,7 +180,7 @@ are usable. The bound also excludes bytes read before the first acceptance.
 | `-W, --warn LEVEL` | `all`, `default`, `none` | Check and generation |
 | `--warn-as-error` | Flag | Check and generation |
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
-| `--format FMT` | `human`, `json`, `lrama`, `markdown` | `lrama` is for tokens and `markdown` is for diff |
+| `--format FMT` | `human`, `json`, `github`, `lrama`, `markdown` | `github` is for check, `lrama` is for tokens, and `markdown` is for diff |
 | `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
 | `--target VERSION` | `3.0` | Check the [v3 migration requirements](../migration-v3.md) |
 | `--target js` | ECMAScript module | Generation |
@@ -228,7 +228,7 @@ Options:
   -W, --warn LEVEL           all | default | none
       --warn-as-error
       --color WHEN            auto | always | never
-      --format FMT            human | json | lrama (tokens only) | markdown (diff only)
+      --format FMT            human | json | github (check only) | lrama (tokens only) | markdown (diff only)
       --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
       --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
       --rbs PATH              write an RBS signature for the lexer (generate only)
@@ -883,6 +883,15 @@ grammar author's responsibility.
 `check --format json` writes one JSON array to stdout. Human diagnostics go to
 stdout for `check` and errors go to stderr for command failures. Use
 `--warn-as-error` when a warning should fail CI.
+
+`check --format github` writes one
+[GitHub Actions workflow command](https://docs.github.com/en/actions/reference/workflow-commands-for-github-actions)
+per diagnostic. In a workflow, GitHub shows each one on its line in the pull
+request. Run the check from the repository root so that the paths match:
+
+```yaml
+- run: bundle exec flexr check lib/lexer.flexr --format github
+```
 
 `--warn all` also includes informational equal-length rule overlaps
 (`FLEXR-I001`). These reports include an input example and do not fail

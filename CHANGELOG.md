@@ -16,6 +16,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr import --draft` writes an incomplete import, in which each untranslated action raises an error that quotes the C code.
 - `flexr import` now gives a flex rule whose action is `|` the action of the next rule. It used the previous rule's action. It also translates `BEGIN(INITIAL)`, `BEGIN NAME`, and `<STATE>{` blocks.
 - `flexr import` reads the `.rex` format of the [rexical gem](docs/how-to/migrate-from-rexical.md): sections, macros, states, options, and actions such as `{ self.state = :STR; [:open, text] }`. It could not import any of the samples that rexical ships. It also reports more rules that longest match would change.
+- `flexr check --format github` [shows each diagnostic on its line in a pull request](docs/reference/cli.md#exit-statuses) when it runs in GitHub Actions.
 - `flexr check` and `flexr generate` report `firstmatch` rules that an earlier rule always hides, such as `==` after `=`. [`FLEXR-W010`](docs/reference/diagnostics.md) now names only the pairs whose order can change a token. It named every pair of rules.
 - [`FLEXR-W001`](docs/reference/diagnostics.md) no longer calls a rule unreachable when it wins only where an earlier rule fails its line end or trailing context. It also reports rules that can never satisfy their own.
 - `flexr generate --check` [fails when a committed output file is missing or out of date](docs/how-to/generate-a-lexer.md#check-committed-files-in-ci) and writes nothing.

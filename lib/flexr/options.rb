@@ -30,7 +30,7 @@ module Flexr
       validate_value!(table_format, %i[literal packed], :table_format)
       validate_value!(warn_level, %i[all default none], :warn_level)
       validate_value!(color, %i[auto always never], :color)
-      validate_value!(format, %i[human json lrama markdown], :format)
+      validate_value!(format, %i[human json lrama markdown github], :format)
       raise ArgumentError, "unsupported import format: #{import_format.inspect}" unless
         import_format.nil? || import_format == :oedipus_lex
       raise ArgumentError, "unsupported target: #{target.inspect}" unless target.nil? || %w[3.0 js].include?(target)

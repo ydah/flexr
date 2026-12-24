@@ -10,7 +10,8 @@ flexr check lexer.flexr --format json --warn all
 ```
 
 The command returns status 0 when the specification compiles, even when it has
-warnings. Add `--warn-as-error` in CI to make warnings fail the check. Syntax,
+warnings. Add `--warn-as-error` in CI to make warnings fail the check, and
+`--format github` to show them on the pull request in GitHub Actions. Syntax,
 unsupported regexp, and compile-limit failures return status 1; malformed CLI
 usage returns status 2.
 

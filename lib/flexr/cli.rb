@@ -37,6 +37,7 @@ module Flexr
       options, output, rule_number, benchmark_args, positionals, command_args = parse(args, command)
       raise ArgumentError, "lrama format is only valid for tokens" if options.format == :lrama && command != :tokens
       raise ArgumentError, "markdown format is only valid for diff" if options.format == :markdown && command != :diff
+      raise ArgumentError, "github format is only valid for check" if options.format == :github && command != :check
       spec = positionals.shift
       raise ArgumentError, "a SPEC.flexr path is required" unless spec
       if command == :diff && !command_args[:base]
@@ -508,6 +509,8 @@ module Flexr
       diagnostics.each { |diagnostic| set << parsed.rule_file.original_diagnostic(diagnostic) }
       if options.format == :json
         out.puts set.render(format: :json)
+      elsif options.format == :github
+        set.each { |diagnostic| out.puts github_annotation(diagnostic, parsed.rule_file.source, spec) }
       elsif !diagnostics.empty?
         out.puts set.render(format: :human, color: options.color, path: spec,
                             source: parsed.rule_file.source)
@@ -895,6 +898,8 @@ module Flexr
         source = diagnostic_source(path, normalize: normalize_source, max_bytes: max_bytes) if
           error.diagnostic.location && options&.format != :json
         diagnostics = error.respond_to?(:diagnostics) ? error.diagnostics : [error.diagnostic]
+        return diagnostics.map { |diagnostic| github_annotation(diagnostic, source, path) } if options&.format == :github
+
         return DiagnosticSet.new.tap { |set| diagnostics.each { |diagnostic| set << diagnostic } }.render(
           format: options&.format || :human, color: options&.color || :auto, source: source, path: path
         )
@@ -902,9 +907,26 @@ module Flexr
 
       if options&.format == :json
         JSON.generate([{ code: "FLEXR-E000", severity: "error", message: error.message }])
+      elsif options&.format == :github
+        github_annotation(Diagnostics.error("FLEXR-E000", error.message), nil, path)
       else
         "error: #{error.message}"
       end
+    end
+
+    # A GitHub Actions workflow command, which shows the diagnostic on its line in a pull request.
+    def github_annotation(diagnostic, source, path)
+      fields = { file: path }
+      if source && diagnostic.location in [Integer => first, Integer]
+        before = source.byteslice(0, first).scrub
+        fields = fields.merge(line: before.count("\n") + 1, col: before.length - (before.rindex("\n") || -1))
+      end
+      properties = fields.merge(title: diagnostic.code).compact.map do |name, value|
+        "#{name}=#{value.to_s.gsub(/[%\r\n:,]/) { |character| format('%%%02X', character.ord) }}"
+      end
+      text = [diagnostic.message, ("help: #{diagnostic.help}" if diagnostic.help), ("note: #{diagnostic.note}" if diagnostic.note)]
+      level = %i[error warning].include?(diagnostic.severity) ? diagnostic.severity : :notice
+      "::#{level} #{properties.join(',')}::#{text.compact.join("\n").gsub(/[%\r\n]/) { |character| format('%%%02X', character.ord) }}"
     end
 
     def version(out)
@@ -941,7 +963,7 @@ module Flexr
           -W, --warn LEVEL           all | default | none
               --warn-as-error
               --color WHEN            auto | always | never
-              --format FMT            human | json | lrama (tokens only) | markdown (diff only)
+              --format FMT            human | json | github (check only) | lrama (tokens only) | markdown (diff only)
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
               --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
               --rbs PATH              write an RBS signature for the lexer (generate only)
