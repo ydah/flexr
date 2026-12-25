@@ -79,6 +79,22 @@ RSpec.describe "Rexical import" do
     expect(result.warnings).to include(/rules 0 and 1 differ/, /rules 2 and 3 differ/, /rules 4 and 5 differ/)
   end
 
+  it "imports a repeated character that can match an empty string" do
+    result = import(<<~'REX')
+      class Remarks
+      rule
+              "        { self.state = :REM; [:IN, text] }
+        :REM  \n       { self.state = nil; [:OUT, text] }
+        :REM  .*(?=$)  { [:REMARK, text] }
+              [a-z]*   { [:WORD, text] }
+              \s*
+      end
+    REX
+    expect(tokens(result.source, :Remarks, "ab \"c d\n\"\ne")).to eq([
+      [:WORD, "ab"], [:IN, '"'], [:REMARK, "c d"], [:OUT, "\n"], [:IN, '"'], [:OUT, "\n"], [:WORD, "e"]
+    ])
+  end
+
   it "reports code and patterns that it cannot translate" do
     result = import(<<~'REX', draft: true)
       class Partial
@@ -88,7 +104,8 @@ RSpec.describe "Rexical import" do
         a     { [:A, convert(text)] }
         b     { self.state = :MISSING; [:B, text] }
         c     { self.state = nil; :C }
-        d*    { [:D, text] }
+        d?    { [:D, text] }
+        .*    { self.state = nil; [:REST, text] }
         (?>e|ef)g { [:E, text] }
         \bf   { [:F, text] }
       inner
@@ -100,7 +117,7 @@ RSpec.describe "Rexical import" do
     expect(result.complete?).to be(false)
     expect(result.warnings).to include(
       /option matcheos/, /translation required: \[:A, convert\(text\)\]/, /state MISSING has no rules/,
-      /translation required: self\.state = nil; :C/, %r{/d\*/ can match an empty string}, /atomic group/,
+      /translation required: self\.state = nil; :C/, %r{/d\?/ can match an empty string}, %r{/\.\*/ can match an empty string}, /atomic group/,
       %r{/\\bf/ cannot see the text before}, /inner code is not imported/
     )
     expect(result.source).to include("# Imported rexical inner code:", "#   def convert(text)", "class Partial < Flexr::Lexer")

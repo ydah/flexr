@@ -17,8 +17,12 @@ The importer translates these parts of the file:
 | `[:word, text]` and `[:digit, text.to_i]` | `emit(:word, text)` and `emit(:digit, text.to_i)` |
 | No action, or an action that returns `nil` | `skip` |
 
+A rule such as `.*(?=$)` can match an empty string, and then Rexical repeats it at the same
+position forever. The importer writes `.+(?=$)` for a rule that repeats one character and does not
+change the state.
+
 It reports an action with other Ruby code, a pattern that flexr does not
-support or that can match an empty string, and `inner` code. Such an import
+support, any other pattern that can match an empty string, and `inner` code. Such an import
 exits with status 1 and writes no file. Add `--draft` to write the rules that it
 could translate, with an action that raises in place of each one that it could
 not. The header, `inner` code, and footer become comments.
