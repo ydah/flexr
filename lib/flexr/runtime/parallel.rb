@@ -37,6 +37,8 @@ module Flexr
         return false unless defined?(Ractor) && RUBY_ENGINE == "ruby"
         # CRuby 4.0.6 fixes crashes during parallel super dispatch (Ruby #22075 and #22084).
         return false if (RUBY_VERSION.split(".").map(&:to_i) <=> [4, 0, 6]).negative?
+        # CRuby on Windows can wait forever for a Ractor while the caller has another live thread.
+        return false if RUBY_PLATFORM.match?(/mswin|mingw/) && Thread.list.size > 1
         return false unless input.instance_of?(String) && input.singleton_methods.empty?
         return false unless filename.nil? || (filename.instance_of?(String) && filename.singleton_methods.empty?)
         return false unless Boundary.standard_lexer?(lexer_class)

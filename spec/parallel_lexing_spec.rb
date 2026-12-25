@@ -62,6 +62,19 @@ RSpec.describe "parallel lexing" do
     expect(lexer.parallel_tokens("word")).to eq([[:WORD, "word"]])
   end
 
+  it "uses the serial path on Windows while another thread is alive" do
+    stub_const("RUBY_PLATFORM", "x64-mingw-ucrt")
+    lexer = Class.new(Flexr::Lexer) { rule(/./, emit: :LETTER) }
+    input = "word" * 12
+    expected = lexer.new(input).tokens
+    thread = Thread.new { sleep }
+
+    expect(Ractor).not_to receive(:new)
+    expect(lexer.parallel_tokens(input, workers: 3, min_bytes: 0)).to eq(expected)
+  ensure
+    thread&.kill&.join
+  end
+
   ["3.4.13", "4.0.5"].each do |version|
     it "uses the serial path on CRuby #{version}" do
       stub_const("RUBY_VERSION", version)
