@@ -104,7 +104,7 @@ module Flexr
       def parse_sequence
         starting = @index
         children = []
-        children << parse_quantified until eof? || [")", "|"].include?(current)
+        children << parse_quantified until [nil, ")", "|"].include?(current)
         return AST::Empty.new(loc: span(starting)) if children.empty?
         return children.first if children.length == 1
 
@@ -191,7 +191,8 @@ module Flexr
         end
 
         if consume?("\\")
-          case current
+          # An escaped space or # is a character in extended mode too.
+          case @source[@index]
           when "b", "B"
             return AST::WordBoundary.new(negative: advance == "B", binary: @encoding == Encoding::BINARY, loc: span(starting))
           when "R"
@@ -230,7 +231,12 @@ module Flexr
         groups = @groups.length
         if consume?("?")
           prefix = parse_group_prefix
-          return AST::Empty.new(loc: span(starting)) if prefix == :global
+          if prefix == :global
+            # Ruby reads a(?i)b|c as a(?i:b|c), up to the end of the enclosing group.
+            node = parse_expression
+            @options = saved_options
+            return node
+          end
         else
           @capture_count += 1
           @capture_offsets&.push(@byte_offsets.fetch(starting))
@@ -539,14 +545,20 @@ module Flexr
           raw_name = read_until("}")
           name = raw_name.delete_prefix("^")
           raise CompileError, "unknown Unicode property: #{name}" unless Unicode::Property.known?(name)
-          ranges = [[AST::Property, (char == "P") ^ (raw_name != name), name, ignorecase?]]
+          inverted = (char == "P") ^ (raw_name != name)
+          # In a class, Ruby folds the characters without the property. Alone, it inverts the folded property.
+          ranges = if inverted && ignorecase? && @class_depth.positive?
+            complement_ranges(Unicode::Property.ranges(name))
+          else
+            [[AST::Property, inverted, name, ignorecase?]]
+          end
           @last_ranges = ranges
           nil
         when "x"
           if consume?("{")
             assign_codepoint(read_until("}"))
           else
-            assign_byte(read_exact(2).to_i(16))
+            assign_byte(read_exact(@source[@index + 1]&.match?(/\h/) ? 2 : 1).to_i(16))
           end
           nil
         when "u"
@@ -585,7 +597,7 @@ module Flexr
           closer = { "<" => ">", "'" => "'" }[advance_raw]
           reject_backreference("backreferences") if @class_depth.positive? || !closer
           add_reference(read_until(closer), "backreferences")
-        when "R", " ".."/", ":".."@", "[".."`", "{".."~"
+        when "R", "\t".."\r", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
           @last_codepoint = char.ord
         else
@@ -1106,13 +1118,22 @@ module Flexr
       end
 
       def current
-        skip_extended_space if @options.anybits?(::Regexp::EXTENDED) && @class_depth.zero?
+        skip_ignored if @class_depth.zero?
         @source[@index]
       end
 
       def advance
-        skip_extended_space if @options.anybits?(::Regexp::EXTENDED) && @class_depth.zero?
+        skip_ignored if @class_depth.zero?
         advance_raw
+      end
+
+      def skip_ignored
+        loop do
+          skip_extended_space if @options.anybits?(::Regexp::EXTENDED)
+          break unless @source[@index] == "(" && (comment = @source.match(/\G\(\?#(?:\\.|[^\\)])*\)/m, @index))
+
+          @index = comment.end(0)
+        end
       end
 
       def advance_raw

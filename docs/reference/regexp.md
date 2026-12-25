@@ -13,7 +13,8 @@ byte-oriented automaton. All matches start at the current lexer position.
 | `{n}`, `{n,m}`, `{n,}`, `{,m}` | Supported | Explicit bounds may not exceed 1000 |
 | `^`, `\A` | Supported | See [start anchors](#start-anchors) |
 | `$`, `\z`, `\Z` | Supported | See [end anchors](#end-anchors) |
-| `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them |
+| `/i`, `/m`, `/x`, `/n` | Supported | Inline forms are supported where Ruby permits them. `(?i)` applies up to the end of its group, so `a(?i)b\|c` means `a(?i:b\|c)` |
+| Comments `(?#...)` | Supported | |
 | `\d`, `\w`, `\s` | Supported | Unicode-aware with `option :unicode` in UTF-8 |
 | `\h`, `\H` | Supported | Hexadecimal digits and their complement |
 | Octal escapes such as `\011` | Supported | Match bytes in binary mode and complete encoded characters in UTF-8 |

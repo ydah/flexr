@@ -42,4 +42,33 @@ RSpec.describe "literal regexp syntax" do
       inputs.each { |input| expect(dfa.accept?(input)).to eq(native.match?(input)), "#{source} on #{input}" }
     end
   end
+
+  it "keeps escaped spaces and hashes and skips comments in extended mode" do
+    inputs = ["a b", "a#b", "a\nb", "ab", "aab", "a\\b", "b", "a", "\t"]
+    ["a\\ b", "a\\#b", "a\\\nb", "a # c )\n b", "a(?#c\\)d) + b", "(a| # c\n)b", "a(?#c)", "\\x9(?#c)"].each do |source|
+      native = Regexp.new("\\A(?:#{source}\n)\\z", Regexp::EXTENDED)
+      dfa = Flexr.compile_pattern(Regexp.new(source, Regexp::EXTENDED))
+      expect(inputs.select { |input| dfa.accept?(input) }).to eq(inputs.grep(native)), source.inspect
+      expect(inputs.grep(native)).not_to be_empty, source.inspect
+    end
+  end
+
+  it "applies an inline option up to the end of its group" do
+    letters = %w[a b c A B C]
+    inputs = (1..3).flat_map { |length| letters.repeated_permutation(length).map(&:join) }
+    ["a(?i)b|c", "(a(?i)b)c", "a((?i)b|c)a", "(?i)a(?-i)b|c", "(?i:a(?-i)b|c)a", "((?i))a"].each do |source|
+      native = Regexp.new("\\A(?:#{source})\\z")
+      dfa = Flexr.compile_pattern(Regexp.new(source))
+      expect(inputs.select { |input| dfa.accept?(input) }).to eq(inputs.grep(native)), source
+    end
+  end
+
+  it "folds the characters without a property in a class that ignores case" do
+    inputs = %w[a A 1 é É あ ǅ ǆ]
+    ['[\P{Ll}]', '[^\P{Ll}]', '[\p{^Lu}]', '[^\P{Lt}a]', '[\P{Ll}&&a-z]', '\P{Ll}'].each do |source|
+      native = Regexp.new("\\A#{source}\\z", Regexp::IGNORECASE)
+      dfa = Flexr.compile_pattern(Regexp.new(source, Regexp::IGNORECASE))
+      expect(inputs.select { |input| dfa.accept?(input) }).to eq(inputs.grep(native)), source
+    end
+  end
 end

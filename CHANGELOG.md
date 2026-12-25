@@ -7,6 +7,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - **Fixed** — A pattern with text such as `#{name}` or `#$x` no longer runs as Ruby code when a generated lexer loads. It now matches the text, as it did in runtime lexers.
 - **Fixed** — A quantifier after another one, as in `x{2}{3}` or `x+*`, repeats the repetition as in Ruby. Flexr read the second one as plain text without an error.
+- **Fixed** — With the `x` flag, `\ ` matches a space. Flexr skipped the space, so it read `/a\ b/x` as `/a\b/`. It rejected `\#`.
+- **Fixed** — An inline option such as `(?i)` applies up to the end of its group, as in Ruby. It stayed on after the group in `(a(?i)b)c`, and `a(?i)b|c` now means `a(?i:b|c)`.
+- **Fixed** — A class with a negated property, such as `/[\P{Ll}]/i`, matches the same characters as Ruby.
+- Patterns can contain comments such as `(?#name)`, and `\x` accepts one hexadecimal digit.
 - `flexr import` accepts flex patterns that can match an empty string, such as `[^*\n]*`, and keeps the meaning of `(?x:...)`, `(?#...)`, repeated quantifiers, and `{-}` without case. It was compared with flex 2.6.4 on random rules and input.
 - `flexr import` translates calls of functions that the flex scanner defines, such as `count(); return(check_type());`. It adds a method to write for each function, instead of a `FLEXR-TODO` for each rule. It also translates `REJECT;`, `break;`, and `continue;`, and reads a state block whose `{` is on the line after `<STATE>`.
 - Generated lexers with trailing context, such as `[a-z]+/[ ;]`, run `tokens` more than 10 times as fast. They now match the context in the fast loop. Regenerate your lexers to get this.
