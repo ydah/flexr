@@ -867,6 +867,11 @@ module Flexr
         definition.delete(:replay) unless value.replay
         %i[history_bytes invalid_left invalid_both capture_names].each { |key| definition.delete(key) unless definition[key] }
         "::Flexr::Runtime::ContextualRegexp.new(**#{ruby_literal(definition)})"
+      when ::Regexp
+        return value.inspect unless value.source.match?(/#[{$@]/)
+
+        # A literal would interpolate this text when the generated file loads.
+        "::Regexp.new(#{value.source.dump}#{'.b' if value.source.encoding == Encoding::BINARY}, #{value.options})"
       when Pattern
         "::Flexr::Pattern.__flexr_restore(#{value.operation.inspect}, #{ruby_literal(value.operands)}, #{ruby_literal(value.name)})"
       else

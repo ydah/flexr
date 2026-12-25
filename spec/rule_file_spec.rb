@@ -187,6 +187,31 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "keeps interpolation syntax in patterns as text when the generated file loads" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~'RULES')
+        %%
+        a#{2}/#{       emit :TWO
+        "#{raise(1)}"  emit :CODE
+        "#$x"|"#@y"    emit :VARIABLE
+        [a-z #{]       emit :ANY
+        %%
+        class InterpolationLexer < Flexr::Lexer
+        end
+      RULES
+      input = "a##\#{raise(1)}\#$x\#@yb"
+      expected = [[:TWO, "a##"], [:CODE, "\#{raise(1)}"], [:VARIABLE, "\#$x"], [:VARIABLE, "\#@y"], [:ANY, "b"]]
+
+      sources = [Flexr::Source.ruby_source(path)] + [{}, { backend: :direct }, { backend: :firstmatch }].map do |options|
+        Flexr::Generator.new(path, options: options).generate
+      end
+      sources.each do |generated|
+        expect(Flexr::Source.load_ruby(generated)::InterpolationLexer.new(input).tokens).to eq(expected)
+      end
+    end
+  end
+
   it "reads the effects of a block of portable operations" do
     rules = <<~RULES
       %x string
