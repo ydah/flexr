@@ -23,7 +23,27 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
     /x.*?["']/ => ["x", '"', "'", "z"],
     /".*?"x/ => ['"', "x", "\n", "z"],
     /a\d+?;/ => %w[a 1 ; z],
-    / < .*? > /x => ["<", ">", " ", "a"]
+    / < .*? > /x => ["<", ">", " ", "a"],
+    /[ab]x.*?y/ => %w[a b x y z],
+    /(?:a|bc).*?c/ => %W[a b c \n],
+    /"(?:\\.|[^\\\n])*?"/ => ['"', "\\", "\n", "a"],
+    /'(?:ab|c)+?[ac]/ => %w[' a b c],
+    /"[^"\n]*?"\d+/ => ['"', "1", "\n", "a"],
+    /(?:x.*?\n)+/ => %W[x \n a],
+    /".*?"|x[^y]+?yy?/ => ['"', "x", "y", "\n"],
+    /.*?{/ => ["{", "\n", "a"]
+  }
+  # These read the text around the match, so only derivative construction compiles them.
+  contextual_shapes = {
+    /#.*?$/ => ["#", "\n", "a"],
+    /^\s*#.*?$/ => ["#", "\n", " ", "a"],
+    /x.*?\z/ => %W[x \n a],
+    /^".*?"/ => ['"', "\n", "a"],
+    /\b[ab].*?;/ => ["a", "b", ";", "\n"],
+    %r{.+?(?=</)}m => ["<", "/", "\n", "a"],
+    /x(?:\\.|[^\\])*?(?=ab?|$)/ => ["x", "\\", "a", "b", "\n"],
+    /[a-c](?=[a-c]*?;)/ => %w[a b ; z],
+    /[ab](?!.*?;)/ => ["a", "b", ";", "\n"]
   }
 
   def ruby_end(reference, input, position = 0)
@@ -41,7 +61,7 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
     end
   end
 
-  shapes.each do |pattern, alphabet|
+  shapes.merge(contextual_shapes).each do |pattern, alphabet|
     it "ends #{pattern.inspect} where Ruby does on every input up to the model length" do
       recognizer = Class.new(Flexr::Lexer) { rule(pattern, emit: :LAZY) }.recognizer
       reference = Regexp.new("\\A(?:#{pattern.source})", pattern.options)
@@ -71,7 +91,7 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
 
   it "tokenizes random text with Ruby's lazy end at every token start" do
     random = Random.new(2027)
-    shapes.each do |pattern, alphabet|
+    shapes.merge(contextual_shapes).each do |pattern, alphabet|
       lexer = Class.new(Flexr::Lexer) do
         rule(pattern, emit: :LAZY)
         rule(/./m, emit: :OTHER)
@@ -127,6 +147,9 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
       \".*?\"  emit :STRING
       (?m:<!--.*?-->)  emit :MARKUP
       '.+?'  emit :CHAR
+      `(?:\\.|[^\\\n])*?`  emit :COMMAND
+      ^#.*?$  emit :LINE
+      =(?m:.)+?(?==|\z)  emit :UNTIL
       [a-z]+  emit :WORD
       \s+  skip
       (?m:.)  emit :OTHER
@@ -146,7 +169,8 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
       puts JSON.generate(outcomes)
     RUBY
     random = Random.new(41)
-    pieces = ["/*", "*/", '"', '"""', "'", "<!--", "-->", "--", "a", "\n", " ", "é", "*", "/"]
+    pieces = ["/*", "*/", '"', '"""', "'", "<!--", "-->", "--", "a", "\n", " ", "é", "*", "/",
+              "`", "\\", "#", "="]
     inputs = ['/* a */ "b" """c"d""" <!-- e -- f --> \'g\' \'\'\'', "/* open", %("x\n")] +
              Array.new(30) { Array.new(random.rand(16)) { pieces.sample(random: random) }.join }
 
@@ -174,13 +198,19 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
   end
 
   it "rejects other shapes with a rewrite that keeps Ruby's lazy end" do
-    [/x.*?(?:end|n)/, /".*?"\d+/, /^".*?"/, /".*?"$/, /[ab]x.*?y/, /(?:a|b).*?c/, /a.*?b.*?c/, /\X*?a/,
-     /".*?(?:"|)/, /x.+?/, /(?<open>")x*?"/, "a*?*", /(?:".*?")+/, /(a)(?:\1)+?b/].each do |pattern|
+    [/x.*?(?:end|n)/, /".*?"\d+/, /".*?"$/, /(?:a|ab).*?c/, /(?:\\.|.)*?"/, /a.*?b.*?c/, /\X*?a/,
+     /".*?(?:"|)/, /x.+?/, /(?<open>").*?"/, "a*?*", "a*?{2}", /(?:".*?")+/, /(a)(?:\1)+?b/,
+     /(?=(a*?)a)\1/, /ﬆ*?s+/i].each do |pattern|
       source = pattern.is_a?(Regexp) ? pattern.source : pattern
-      expect { Flexr::Regexp::Parser.new(source).parse }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
+      options = pattern.is_a?(Regexp) ? pattern.options : 0
+      expect { Flexr::Regexp::Parser.new(source, options: options).parse }.to raise_error(Flexr::UnsupportedRegexpError) do |error|
         expect(error.diagnostic.code).to eq("FLEXR-E014")
         expect(error.diagnostic.help).to include("rule(/x(?:(?!end|n).)*(?:end|n)/)", "keep the action")
       end
+    end
+
+    [/(?>a*?)b/, /(?>.*?a)b/].each do |pattern|
+      expect { Flexr::Regexp::Parser.new(pattern.source).parse }.to raise_error(Flexr::UnsupportedRegexpError, /atomic group/)
     end
 
     rewritten = Class.new(Flexr::Lexer) { rule(/x(?:(?!end|n).)*(?:end|n)/, emit: :LAZY) }.recognizer
@@ -207,6 +237,27 @@ RSpec.describe "lazy quantifiers before fixed-length terminators" do
         expect(error.message).to include("lazy quantifiers", message)
       end
     end
+  end
+
+  it "reads a repeat that the next character ends like a greedy one in every pattern" do
+    lexers = [
+      Class.new(Flexr::Lexer) do
+        backend :firstmatch
+        rule(/"[^"]*?"/, emit: :STRING)
+        rule(/./, emit: :OTHER)
+      end,
+      Class.new(Flexr::Lexer) do
+        rule(pattern('"') + pattern(/[^"]*?"/), emit: :STRING)
+        rule(/./, emit: :OTHER)
+      end,
+      Class.new(Flexr::Lexer) do
+        rule(/"(?<body>[^"]*?)"/) { emit(:STRING, text) if captures[:body] }
+        rule(/./, emit: :OTHER)
+      end
+    ]
+    lexers.each { |lexer| expect(lexer.new('"a"b"').tokens).to eq([[:STRING, '"a"'], [:OTHER, "b"], [:OTHER, '"']]) }
+    trailing = Class.new(Flexr::Lexer) { rule(/a/, followed_by: /b*?c/, emit: :A) }
+    expect(trailing.recognizer.match("abbc", 0)&.last).to eq(1)
   end
 
   it "reports and explains the lowered expression" do

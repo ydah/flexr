@@ -12,6 +12,7 @@ module Flexr
         "word" => "Word", "space" => "Space"
       }.freeze
       POSIX_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].freeze
+      INTERVAL = /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/
       MAX_BACKREFERENCE = 1000
       MAX_REFERENCE_EXPANSION = 256
       DEFAULT_REFERENCE_STRINGS = 16
@@ -21,9 +22,8 @@ module Flexr
       Reference = Struct.new(:target, :preceding, :ignorecase, :feature, :loc, keyword_init: true)
       private_constant :Group, :Reference
       LAZY_HELP = "for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as " \
-                  "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix " \
-                  "on one character, followed only by terminators of one length"
-      LazyRepeat = Struct.new(:child, :minimum, :loc, keyword_init: true)
+                  "rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported when the next " \
+                  "character ends the repeat, or when only terminators of one length follow"
       ATOMIC_HELP = "flexr accepts (?>X), X*+, X++, and X?+ when X stops at a character that cannot follow it, " \
                     'as in rule(/"(?>[^"\\n]*)"/); if X may also stop earlier, use (?:X); keep the action'
 
@@ -47,7 +47,7 @@ module Flexr
         @named_capture = false
         @literals = {}.compare_by_identity
         @folded = {}.compare_by_identity
-        @lazy_repeats = 0
+        @lazy_repeats = {}.compare_by_identity
         @atomic_groups = {}.compare_by_identity
         offset = 0
         @byte_offsets = [0]
@@ -60,8 +60,9 @@ module Flexr
       def parse
         node = parse_expression
         raise_syntax("unexpected `#{current}`") unless eof?
+        settle_lazy_repeats(node) unless @lazy_repeats.empty?
         verify_atomic_groups(node) unless @atomic_groups.empty?
-        node = lower_lazy_repeat(node) if @lazy_repeats.positive?
+        node = lower_lazy_repeats(node) unless @lazy_repeats.empty?
         node = expand_references(node) unless @references.empty?
         validate_anchor_positions(node)
         node
@@ -76,13 +77,43 @@ module Flexr
       def verify_atomic_groups(node)
         return unless defined?(AtomicGroups)
 
-        groups = AtomicGroups.new(node, @atomic_groups) do |leaf|
-          leaf.is_a?(AST::CharClass) ? materialize_class_ranges(leaf.ranges, negated: leaf.negated) : [[leaf.lo, leaf.hi]]
-        end
+        groups = AtomicGroups.new(node, @atomic_groups, @lazy_repeats) { |leaf| leaf_ranges(leaf) }
         unproven = groups.unproven
         raise unsupported("#{@atomic_groups.fetch(unproven)} that may not match like a plain group", ATOMIC_HELP) if unproven
 
         @longest_only = groups.ends_pattern?
+      end
+
+      # Keeps only the lazy repeats that can stop before a greedy one.
+      def settle_lazy_repeats(node)
+        return @lazy_repeats.clear unless defined?(AtomicGroups)
+        return unless @atomic_groups.empty?
+
+        # Under /i, this shape has a check for characters that Ruby matches as several.
+        parts = lazy_parts(node)
+        return if !@folded.empty? && @encoding != Encoding::BINARY && parts && one_character?(*parts)
+
+        proof = AtomicGroups.new(node, @atomic_groups, @lazy_repeats) { |leaf| first_ranges(leaf) }
+        proof.greedy_repeats(lookaheads: @references.empty? && !@named_capture).each { |repeat| @lazy_repeats.delete(repeat) }
+      end
+
+      def leaf_ranges(leaf)
+        leaf.is_a?(AST::CharClass) ? materialize_class_ranges(leaf.ranges, negated: leaf.negated) : [[leaf.lo, leaf.hi]]
+      end
+
+      # The characters that Ruby can read first for a leaf: a UTF-8 byte is part of any character, and /i lets one
+      # character match several.
+      def first_ranges(leaf)
+        ranges = leaf_ranges(leaf)
+        return ranges if @encoding == Encoding::BINARY
+        return [[0x80, 0x10ffff]] if leaf.is_a?(AST::ByteRange) && leaf.hi >= 0x80
+        return ranges unless @folded.key?(leaf)
+
+        ranges + Unicode::CaseFold::FULL.flat_map do |point, target|
+          next [] unless [point, target.first].any? { |character| ranges.any? { |lo, hi| character.between?(lo, hi) } }
+
+          [[point, point], *fold_ranges([[target.first, target.first]])]
+        end
       end
 
       def possessive(node)
@@ -144,7 +175,7 @@ module Flexr
           return node
         end
 
-        return atom unless /\G\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)\}/.match?(@source, @index)
+        return atom unless INTERVAL.match?(@source, @index)
 
         parse_repetition(atom, starting)
       end
@@ -934,25 +965,38 @@ module Flexr
       end
 
       def lazy_repeat(atom, minimum, starting)
-        raise unsupported("lazy quantifier followed by a quantifier", LAZY_HELP) if ["?", "+", "*", "{"].include?(current)
+        raise unsupported("lazy quantifier followed by a quantifier", LAZY_HELP) if ["?", "+", "*"].include?(current) || INTERVAL.match?(@source, @index)
 
-        @lazy_repeats += 1
-        LazyRepeat.new(child: atom, minimum: minimum, loc: span(starting))
+        repeat = AST::Repeat.new(child: atom, minimum: minimum, maximum: nil, loc: span(starting))
+        @lazy_repeats[repeat] = true
+        repeat
+      end
+
+      def lower_lazy_repeats(node)
+        lowered = if node.is_a?(AST::Alt)
+          AST::Alt.new(children: node.children.map { |child| lower_lazy_repeat(child) }, loc: node.loc)
+        else
+          lower_lazy_repeat(node)
+        end
+        reject_lazy_repeat unless @lazy_repeats.empty?
+        lowered
+      end
+
+      def reject_lazy_repeat
+        raise unsupported("lazy quantifier outside a final repeat before terminators of one length", LAZY_HELP)
       end
 
       # Ruby ends P X*? T at the first T to start. When every T has one length, that T is also the
-      # first to end, so the tail is the shortest X* T: the language (X* T) ∩ upto(T).
+      # first to end, so the tail is the shortest X* T: the language (X* T) ∩ upto(T). P and each X must
+      # end at one place, so no match of them can be the start of another one.
       def lower_lazy_repeat(node)
-        items = sequence_items(node)
-        index = items.index { |item| item.is_a?(LazyRepeat) }
-        repeat = items[index] if index
-        prefix = items.take(index.to_i)
-        terminator = items.drop(index.to_i + 1)
-        unless repeat && @lazy_repeats == 1 && !@named_capture && prefix.all? { |item| @literals.key?(item) } &&
-               fixed_width([repeat.child]) == 1 && fixed_width(terminator)&.positive?
-          raise unsupported("lazy quantifier outside a final one-character repeat before terminators of one length",
-                            LAZY_HELP)
-        end
+        prefix, repeat, terminator = lazy_parts(node)
+        return node unless repeat
+        return stop_before(prefix, repeat, *terminator) if stops_before?(prefix, repeat, terminator)
+
+        reject_lazy_repeat if @named_capture || !fixed_width(terminator)&.positive? ||
+                              !(one_character?(prefix, repeat, terminator) || single_endings?(prefix, repeat.child))
+        @lazy_repeats.delete(repeat)
         reject_multi_character_folds(node, prefix, repeat, terminator) unless @encoding == Encoding::BINARY
 
         character = repeat.child
@@ -963,6 +1007,40 @@ module Flexr
         tail = AST::Seq.new(children: [AST::Star.new(child: character, loc: repeat.loc), *terminator], loc: repeat.loc)
         head = repeat.minimum == 1 ? [character] : []
         AST::Seq.new(children: [*prefix, *head, AST::FirstEnding.new(tail, lowered)], loc: span(0))
+      end
+
+      def stops_before?(prefix, repeat, following)
+        following in [AST::Lookahead => ahead] and
+          !ahead.negative && @references.empty? && !@named_capture && single_endings?(prefix, repeat.child)
+      end
+
+      # P X*? (?=T) is P (?:(?!T)X)* (?=T): the match does not include T, so it can only end at one place.
+      def stop_before(prefix, repeat, ahead)
+        @lazy_repeats.delete(repeat)
+        guard = AST::Lookahead.new(child: ahead.child, negative: true, loc: ahead.loc)
+        guarded = AST::Seq.new(children: [guard, repeat.child], loc: repeat.loc)
+        head = repeat.minimum == 1 ? [repeat.child] : []
+        AST::Seq.new(children: [*prefix, *head, AST::Star.new(child: guarded, loc: repeat.loc), ahead], loc: span(0))
+      end
+
+      def lazy_parts(node)
+        items = sequence_items(node)
+        index = items.index { |item| @lazy_repeats.key?(item) }
+        [items.take(index), items[index], items.drop(index + 1)] if index
+      end
+
+      def one_character?(prefix, repeat, terminator)
+        prefix.all? { |item| @literals.key?(item) } && fixed_width([repeat.child]) == 1 && fixed_width(terminator)&.positive?
+      end
+
+      def single_endings?(prefix, repeated)
+        # Ruby's /i can match one character as several.
+        return false unless @folded.empty? || @encoding == Encoding::BINARY
+
+        consuming = prefix.grep_v(AST::Anchor).grep_v(AST::WordBoundary).grep_v(AST::Lookahead).grep_v(AST::Lookbehind)
+        !AST.nullable?(repeated) && [AST::Seq.new(children: consuming), repeated].all? do |node|
+          AtomicGroups.new(node, {}) { |leaf| leaf_ranges(leaf) }.prefix_free?
+        end
       end
 
       # Ruby's /i also matches ß as ss, and ss inside one literal string as ß. Flexr folds one character to
@@ -1094,7 +1172,7 @@ module Flexr
       def excerpt(nodes)
         nodes.map do |node|
           text = @source.byteslice(node.loc)
-          node.is_a?(AST::Alt) ? "(?:#{text})" : text
+          node.is_a?(AST::Alt) || node.is_a?(AST::Seq) ? "(?:#{text})" : text
         end.join
       end
 

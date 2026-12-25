@@ -5,6 +5,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- **Added** — More lazy quantifiers compile: `/#.*?$/`, `/"(?:\\.|[^\\\n])*?"/`, `/.+?(?=<\/)/m`, `/".*?"|'.*?'/`, and other rules in which Flexr can prove where the repeat ends. A lazy quantifier that the next character ends also works in `firstmatch` rules, pattern values, and `followed_by:`.
+- **Fixed** — A lazy quantifier before a literal `{`, as in `/.*?{/`, no longer reports a repeated quantifier.
 - **Fixed** — A pattern with text such as `#{name}` or `#$x` no longer runs as Ruby code when a generated lexer loads. It now matches the text, as it did in runtime lexers.
 - **Fixed** — A quantifier after another one, as in `x{2}{3}` or `x+*`, repeats the repetition as in Ruby. Flexr read the second one as plain text without an error.
 - **Fixed** — With the `x` flag, `\ ` matches a space. Flexr skipped the space, so it read `/a\ b/x` as `/a\b/`. It rejected `\#`.

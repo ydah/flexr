@@ -77,8 +77,8 @@ for the expansion limit and the forms that remain unsupported.
 ## Lazy quantifiers in copied regexps
 
 Rexical rules are Ruby regexps, and many stop at the first closing delimiter
-with `*?` or `+?`. Flexr compiles these when a literal prefix comes first, the
-repeated part is one character, and only terminators of one length follow.
+with `*?` or `+?`. Flexr compiles these when only terminators of one length
+follow, or when the next character ends the repeat, as in `/#.*?$/`.
 Save this specification as `comments.flexr`:
 
 ```text

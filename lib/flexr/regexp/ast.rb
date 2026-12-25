@@ -71,6 +71,8 @@ module Flexr
       end
 
       def self.lazy_lowering(node)
+        return node.children.filter_map { |child| lazy_lowering(child) }.join(" | ").then { |text| text unless text.empty? } if node.is_a?(Alt)
+
         last = node.is_a?(Seq) ? node.children.last : node
         last.lazy_lowering if last.is_a?(FirstEnding)
       end

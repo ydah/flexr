@@ -197,13 +197,13 @@ quotes and multiline strings need a different pattern. Simply dropping a lazy
 modifier can change which inputs match or how much text is consumed.
 
 Flexr compiles `*?` and `+?` in the
-[supported lazy form](regexp.md#lazy-quantifiers). For any other `*?` or
+[supported lazy forms](regexp.md#lazy-quantifiers). For any other `*?` or
 `+?`, the help rewrites terminators of different lengths with a negative
 lookahead:
 
 ```text
-error[FLEXR-E014]: lazy quantifier outside a final one-character repeat before terminators of one length is not supported by flexr
-  help: for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported after a literal prefix on one character, followed only by terminators of one length
+error[FLEXR-E014]: lazy quantifier outside a final repeat before terminators of one length is not supported by flexr
+  help: for terminators of different lengths, rewrite rule(/x.*?(?:end|n)/) as rule(/x(?:(?!end|n).)*(?:end|n)/); keep the action; *? and +? are supported when the next character ends the repeat, or when only terminators of one length follow
 ```
 
 The rewrite consumes a character only where no terminator starts, so it

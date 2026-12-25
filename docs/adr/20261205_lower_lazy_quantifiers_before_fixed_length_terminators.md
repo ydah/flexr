@@ -48,6 +48,10 @@ Lazy quantifiers in pattern values, `followed_by:`, `firstmatch` rules, and rege
 `flexr check --warn all` reports `FLEXR-I007` with the lowered expression, and `flexr explain` prints it under the rule.
 `flexr fix` no longer rewrites `/".*?"/` to an absence group, because that rule now compiles.
 
+### Amendment (2026-12-25)
+
+`P` and `X` can be any pattern in which no match is the start of another one. A lazy repeat that the next character ends compiles as a greedy one in every pattern and backend. `P X*? (?=T)` compiles to the negative-lookahead form below, which is exact there because the token does not include `T`. The [implementation record](../implementations/20261205_lazy_quantifier_lowering.md#wider-forms-2026-12-25) has the proofs.
+
 ## Out of scope
 
 - Lazy quantifiers with the `firstmatch` backend. That backend runs Ruby regexps and keeps alternative order across chunk boundaries, which needs a separate check. The owner is undecided.

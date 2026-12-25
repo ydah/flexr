@@ -28,8 +28,8 @@ byte-oriented automaton. All matches start at the current lexer position.
 | `\K` | Unsupported | Use the prefix/suffix state example in `FLEXR-E014` where applicable to preserve token text and location |
 | Subexpression calls `\g<...>` | Unsupported | Inline non-recursive expressions; recursive calls need a parser or state stack |
 | `\X` | Supported | See [grapheme clusters](#grapheme-clusters) |
-| Lazy `*?` and `+?` before a final terminator | Supported | Rule patterns require a longest-match backend. See [lazy quantifiers](#lazy-quantifiers) |
-| Other lazy forms | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
+| Lazy `*?` and `+?` | Partial | Accepted where the end of the repeat is certain. See [lazy quantifiers](#lazy-quantifiers) |
+| Lazy `??` and `{n,m}?` | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
 | Repeated quantifiers such as `x{2}{3}`, `x+*`, and `x{2,3}+` | Supported | Each one repeats the repetition before it, as in Ruby. Ruby reads `x{2}?` as `(?:x{2})?`, but `x{2,3}?` as lazy |
 | Atomic groups `(?>X)` and possessive `X*+`, `X++`, `X?+` | Partial | Accepted when they match like plain groups. See [atomic groups](#atomic-groups) |
 | Named groups `(?<name>...)` and `(?'name'...)` | Supported | Read values from `captures` in rule actions |
@@ -82,12 +82,42 @@ its text whole. flexr reports `FLEXR-E014` for it in rules with `followed_by:`, 
 
 ## Lazy quantifiers
 
-A rule regexp can end with `P X*? T` or `P X+? T`.
+Flexr accepts `X*?` and `X+?` in the three forms below. Other placements report
+`FLEXR-E014`.
 
-- `P` is literal text and can be empty. Escaped characters count as literal text.
-- `X` matches one character. It can be a literal, a character class, or `.`.
+### Repeats that the next character ends
+
+If no character can both start `X` and start the text after the repeat, `X*?`
+matches like `X*`. Flexr then reads it as `X*`, anywhere in any pattern:
+
+```ruby
+rule(/#.*?$/)              # `.` cannot match the line feed before `$`
+rule(/(?:> .*?\n)+/)       # nor the one after each line
+rule(/"[^"\n]*?"\s*:/)     # [^"\n] cannot match the quote
+```
+
+Inside a lookahead, `X*?` also matches like `X*`, because a lookahead only asks
+whether its pattern matches.
+
+### Repeats before a lookahead
+
+A rule regexp can end with `P X*? (?=T)` or `P X+? (?=T)`, such as
+`/.+?(?=<\/)/m`. The token ends before the first `T`. Flexr reads this as
+`P(?:(?!T)X)*(?=T)`. `P` and `X` have the limits below, `T` can be any pattern
+that a lookahead accepts, and `/i` is not supported.
+
+### Repeats before a terminator
+
+A rule regexp can end with `P X*? T` or `P X+? T`. This form needs a
+longest-match backend.
+
+- `P` can be empty. No match of `P` can be the start of another one, as in
+  `/\*`, `[ab]x`, or `\s*#`. It can start with `^`, `\b`, or a lookaround.
+- `X` follows the same rule and matches at least one character, as in `.` or
+  `(?:\\.|[^\\\n])`.
 - `T` is the rest of the regexp. Every string it matches has the same number
   of characters, such as `*/`, `["']`, or `(?:ab|ba)`.
+- Under `/i`, `P` is literal text and `X` matches one character.
 
 The token ends after the first `T` that starts after `P`, at the same
 position as Ruby. `+?` consumes one `X` before it looks for `T`. For example,
@@ -97,7 +127,11 @@ A terminator that overlaps itself also stops at its first start:
 `X` and `T` keep their usual meaning, so `/".*?"/` does not match across
 a line feed without `/m`.
 
-`flexr check --warn all` reports `FLEXR-I007` for each lowered regexp, and
+If the whole regexp is an alternation, each alternative can have one of these
+forms, as in `/".*?"|'.*?'/`. Flexr takes the longest match of the
+alternatives, as in other regexps.
+
+`flexr check --warn all` reports `FLEXR-I007` for each regexp of this form, and
 `flexr explain` prints the lowered expression.
 
 ### Case-insensitive lazy rules
@@ -149,11 +183,14 @@ rejected. A class with more than eight cases, such as `\p{L}`, gets help
 without a rewrite. Regexps without lazy quantifiers keep one-to-one case
 folding and do not report this error.
 
-Other placements report `FLEXR-E014`. This includes a repeat that is not
-last, terminators of different lengths, anchors after `T`, and named
-captures. For `/x.*?(?:end|n)/` on `xend`, Ruby stops at `end`, which starts
-first, while the first terminator to end is `n`. Lazy quantifiers in pattern
-values, `followed_by:`, and `firstmatch` rules also report `FLEXR-E014`. See
+### Other placements
+
+`FLEXR-E014` covers a repeat that is not last and could stop at several places,
+terminators of different lengths, anchors after `T`, and named captures in the
+last two forms. For `/x.*?(?:end|n)/` on `xend`, Ruby stops at `end`, which starts
+first, while the first terminator to end is `n`. Repeats before a terminator
+in pattern values, `followed_by:`, and `firstmatch` rules also report
+`FLEXR-E014`. See
 the [lowering record](../implementations/20261205_lazy_quantifier_lowering.md)
 for the proof and verification.
 

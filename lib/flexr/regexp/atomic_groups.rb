@@ -18,14 +18,17 @@ module Flexr
         FINAL = 0
         private_constant :Leaf
 
-        attr_reader :exits, :lookaheads
+        attr_reader :exits, :lookaheads, :choices
 
-        def initialize(root, groups)
+        def initialize(root, groups, lazy = {})
           @groups = groups
+          @lazy = lazy
           @ordered = groups.key?(root)
           @states = [:final]
           @exits = []
           @lookaheads = []
+          # Each lazy repeat, with the state that repeats it and the state after it.
+          @choices = []
           @start = build_node(root, FINAL)
         end
 
@@ -74,10 +77,12 @@ module Flexr
           when AST::Empty then target
           when AST::Seq then node.children.reverse.inject(target) { |following, child| build(child, following) }
           when AST::Alt then add(node.children.map { |child| build(child, target) })
-          when AST::Repeat then repeat(node, target)
+          when AST::Repeat
+            return repeat(node, target) if @groups.empty? || !@lazy.key?(node)
+
+            add([build(node.child, add(:condition)), *(target if node.minimum.zero?)])
           when AST::NamedCapture then build(node.child, target)
           when AST::Anchor then add(%i[eol eof final_eol].include?(node.kind) ? :line_end : :condition)
-          when Parser::LazyRepeat then add([build(node.child, add(:condition)), *(target if node.minimum.zero?)])
           when AST::Lookahead
             # A lookahead only asks whether its child matches at all, so that it is a scope of its own.
             @lookaheads << node.child
@@ -98,6 +103,7 @@ module Flexr
             body = build(node.child, following)
             # Ruby stops repeating a child that matches the empty string. The order of attempts here has no such rule.
             @states[following] = @ordered && AST.nullable?(node.child) ? :condition : [body, target]
+            @choices << [node, body, target] if @lazy.key?(node)
             return following if required.zero?
 
             following = body
@@ -115,11 +121,13 @@ module Flexr
       end
       private_constant :LEAVES, :LINE_FEED, :LIMIT, :Scope
 
-      # +groups+ holds the atomic nodes of +root+ by identity. The block returns the character ranges of a leaf.
-      def initialize(root, groups, &ranges)
+      # +groups+ and +lazy+ hold the atomic nodes and the lazy repeats of +root+ by identity. The block returns
+      # the character ranges of a leaf.
+      def initialize(root, groups, lazy = {}, &ranges)
         # The root is a scope of its own even if the whole regexp is one group.
         @root = AST::Seq.new(children: [root])
         @groups = groups
+        @lazy = lazy
         @ranges = ranges
         @ends_pattern = false
         @steps = 0
@@ -134,21 +142,62 @@ module Flexr
             next if checked[node]
 
             checked[node] = true
-            scope = Scope.new(node, @groups)
+            scope = Scope.new(node, @groups, @lazy)
             @letters = letters(scope.leaves)
             throw :unproven, node if @groups.key?(node) && !first_longest?(scope)
             scope.exits.each do |group, target|
-              throw :unproven, group unless absorbed?(Scope.new(group, @groups), scope, scope.closure([target]), root: node.equal?(@root))
+              throw :unproven, group unless absorbed?(Scope.new(group, @groups, @lazy), scope, scope.closure([target]), root: node.equal?(@root))
             end
             pending.concat(scope.exits.map(&:first), scope.lookaheads)
           end
         end
       end
 
+      # Returns the lazy repeats that match like greedy ones, for a regexp without atomic groups. After each
+      # repetition, the next character decides whether the repeat goes on. A lookahead only asks whether it matches.
+      def greedy_repeats(lookaheads:)
+        catch(:unproven) do
+          scope = Scope.new(@root, @groups, @lazy)
+          @letters = letters(scope.leaves)
+          split = scope.choices.reject { |_, body, rest| exclusive?(scope, scope.closure([body]), scope.closure([rest])) }
+          repeats = scope.choices.map(&:first) - split.map(&:first)
+          lookaheads ? repeats + scope.lookaheads.flat_map { |node| lazy_repeats(node) } : repeats
+        end || []
+      end
+
+      # Whether no match of the root is the start of another one.
+      def prefix_free?
+        scope = Scope.new(@root, @groups)
+        @letters = letters(scope.leaves)
+        walk([[scope.start]]) do |(states), pairs|
+          return false if scope.kind?(states, :condition) || scope.kind?(states, :line_end)
+          return false if states.include?(Scope::FINAL) && states.length > 1
+
+          scope.letters(states, @letters).each { |letter| pairs << [step(scope, states, letter)] }
+        end
+        true
+      end
+
       # Whether a group ends the regexp, so that only longest match drops its shorter matches.
       def ends_pattern? = @ends_pattern
 
       private
+
+      def lazy_repeats(node)
+        scope = Scope.new(node, @groups, @lazy)
+        scope.choices.map(&:first) + scope.lookaheads.flat_map { |child| lazy_repeats(child) }
+      end
+
+      # Whether no character can both continue in the states of +body+ and in those of +rest+.
+      def exclusive?(scope, body, rest)
+        return false if [body, rest].any? { |states| states.include?(Scope::FINAL) || scope.kind?(states, :condition) }
+
+        continued = scope.letters(body, @letters)
+        return false if scope.kind?(body, :line_end)
+        return false if scope.kind?(rest, :line_end) && continued.any? { |letter| letter.key?(LINE_FEED) }
+
+        !continued.intersect?(scope.letters(rest, @letters))
+      end
 
       # Whether the first match in Ruby's order is the longest one for every input.
       def first_longest?(scope)

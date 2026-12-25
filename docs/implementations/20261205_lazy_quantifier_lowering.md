@@ -56,6 +56,20 @@ The equal-length argument applies to character counts, so `(?:»|")` has termina
 
 The proof fails for `/x.*?(?:end|n)/`. On `xend`, Ruby stops at `end`, which starts at offset 0. `n` ends first, at offset 2.
 
+## Wider forms (2026-12-25)
+
+`Parser` keeps each lazy repeat as an ordinary `Repeat` and remembers it in `@lazy_repeats`. Three steps remove repeats from that table. Whatever is left reports `FLEXR-E014`.
+
+1. `AtomicGroups#greedy_repeats` builds the NFA of the whole regexp. At each boundary between repetitions it compares the characters that can start another repetition with those that can start the rest. If the two sets are disjoint, and the rest neither ends the pattern nor starts with a condition other than a line or source end, at most one choice can succeed. The order of attempts then does not matter, so `X*?` and `X*` match alike, also inside other repeats and with captures. For `$`, `\Z`, and `\z`, the next character is a line feed or nothing, so `X` must not start with a line feed. Repeats inside a lookahead need no proof unless a capture could show which match was taken. Under `/i`, the sets also hold the characters that Ruby's multi-character folds could read first. A regexp with atomic groups skips this step.
+2. `P X*? (?=T)` becomes `P (?:(?!T)X)* (?=T)`. Step 1 of the proof gives the end of the token, and the token does not include `T`, so `T` can have any length.
+3. `P X*? T` uses the lowering above.
+
+The proof needs one position after `P` and after each `X`. One-character strings are enough for that but not required. If no match of `X` is a proper prefix of another one, the input has at most one split into matches of `X`, and `k` repetitions end at one position `p(k)`. Since `p` increases and every `T` has length `L`, the first `T` to start is still the first to end. `AtomicGroups#prefix_free?` checks `P` without its zero-width parts, and `X`. A text such as `\"` inside a string cannot end the token, because `\` alone is not a match of `X`.
+
+Under `/i`, `P` and `X` keep the narrow shape, because the check for multi-character folds reads single characters.
+
+A random comparison accepted 10,216 of about 65,000 generated patterns and compared each with Ruby on up to 800 inputs. The only differences came from alternations, where Flexr takes the longest match.
+
 ## Verification
 
 `spec/lazy_quantifier_spec.rb` runs these checks in about 3 seconds on arm64 macOS with Ruby 3.4.13.
