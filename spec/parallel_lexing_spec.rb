@@ -62,17 +62,22 @@ RSpec.describe "parallel lexing" do
     expect(lexer.parallel_tokens("word")).to eq([[:WORD, "word"]])
   end
 
-  it "uses the serial path on Windows while another thread is alive" do
-    stub_const("RUBY_PLATFORM", "x64-mingw-ucrt")
-    lexer = Class.new(Flexr::Lexer) { rule(/./, emit: :LETTER) }
-    input = "word" * 12
-    expected = lexer.new(input).tokens
-    thread = Thread.new { sleep }
+  { "4.0.10" => false, "4.1.0" => true }.each do |version, parallel|
+    it "#{parallel ? 'starts Ractors' : 'uses the serial path'} on Windows CRuby #{version} while another thread is alive" do
+      stub_const("RUBY_VERSION", version)
+      stub_const("RUBY_PLATFORM", "x64-mingw-ucrt")
+      lexer = Class.new(Flexr::Lexer) { rule(/./, emit: :LETTER) }
+      input = "word" * 12
+      expected = lexer.new(input).tokens
+      thread = Thread.new { sleep }
+      # Raises instead of running, because a real Ractor can hang here.
+      allow(Ractor).to receive(:new).and_raise("started a Ractor")
 
-    expect(Ractor).not_to receive(:new)
-    expect(lexer.parallel_tokens(input, workers: 3, min_bytes: 0)).to eq(expected)
-  ensure
-    thread&.kill&.join
+      scan = -> { lexer.parallel_tokens(input, workers: 3, min_bytes: 0) }
+      parallel ? expect(&scan).to(raise_error("started a Ractor")) : expect(scan.call).to(eq(expected))
+    ensure
+      thread&.kill&.join
+    end
   end
 
   ["3.4.13", "4.0.5"].each do |version|

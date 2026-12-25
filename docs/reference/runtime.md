@@ -182,9 +182,10 @@ Small inputs, a single worker, ordered `firstmatch` lexers, and opaque actions
 also use the serial path. Lexical errors are reported by a scan from a
 confirmed boundary.
 
-On Windows, a call also uses the serial path while the program has another
-live thread, such as the one that `Timeout.timeout` starts. CRuby can wait
-forever for a Ractor in that case. Do not start a thread during the call.
+On Windows with CRuby 4.0, a call also uses the serial path while the program
+has another live thread, such as the one that `Timeout.timeout` starts. That
+CRuby can wait forever for a Ractor in this case, so do not start a thread
+during the call. CRuby 4.1 fixes the problem.
 
 ## Parser token expectations
 
