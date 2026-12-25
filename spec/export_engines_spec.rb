@@ -14,6 +14,7 @@ RSpec.describe "exported grammars in editor engines" do
     [0-9]+  emit :NUMBER
     [0-9]+\.[0-9]+  [priority: 1] emit :FLOAT
     (?i:0x[0-9a-f]+)  [priority: 1] emit :HEX
+    (?i:is|key)  emit :KEYWORD
     [a-zA-Z_é🙂]+  emit :IDENT
     \"(?:\\.|[^"\\])*\"  emit :STRING
     "/*"(?~"*/")"*/"  emit :COMMENT
@@ -25,7 +26,8 @@ RSpec.describe "exported grammars in editor engines" do
   documents = [
     "x = 0XAbC + 1.5 * 42 # note\u2028still a comment\n0x 12\n",
     "s = \"multi\nline \\\" é🙂\" /* block\ncomment 🙂 */ é🙂_id = 0x1f",
-    "/* a\n\n*/\"\"\n\"\\\\\" ** 1.0"
+    "/* a\n\n*/\"\"\n\"\\\\\" ** 1.0",
+    "is isé KEY keys\nkey\niſ iſ_a Key"
   ]
   scopes = {
     "textmate" => {

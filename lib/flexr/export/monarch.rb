@@ -114,7 +114,7 @@ module Flexr
 
       # Each regexp the tokenizer runs, as an Onigmo and ECMAScript pair.
       def sources(entry)
-        return [[entry.projection.source, entry.source]] unless entry.region
+        return [[ordered_projection(entry).source, source(entry)]] unless entry.region
 
         region = entry.region
         stops = [region.close[0], region.escape].compact.map { |character| [character.ord, character.ord] }
@@ -194,7 +194,7 @@ module Flexr
         when :begin_state then { "token" => token(entry), "switchTo" => "@#{state_name(target)}" }
         else token(entry)
         end
-        [entry.source, action]
+        [source(entry), action]
       end
 
       def region_rules(entry)

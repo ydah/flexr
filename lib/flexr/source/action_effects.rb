@@ -10,15 +10,22 @@ module Flexr
       }.freeze
 
       ENTERED_STATE = /(?:\A|[;{\n])\s*(?:(?:self\.)?(?:push_state|push|begin_state)(?:[ \t]+|\([ \t]*)|self\.state[ \t]*=[ \t]*):([a-zA-Z_]\w*)/
-      private_constant :ENTERED_STATE
+      # A value that only reads the matched text, so it cannot change the lexer.
+      ARGUMENT = /-?\d+|"[^"\\#]*"|'[^'\\]*'/
+      ARGUMENTS = /#{ARGUMENT}(?:\s*(?:,|\.{2,3})\s*#{ARGUMENT})?/
+      TEXT = /text(?:\.(?:to_(?:[ifrcs]|sym)|(?:up|down|swap)case|capitalize|[lr]?strip|chomp|chop|hex|oct|length|(?:byte)?slice|delete(?:_prefix|_suffix)?|tr)\b(?:\(\s*(?:#{ARGUMENTS})?\s*\))?|\[#{ARGUMENTS}\])*/
+      VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*|true|false|nil/
+      EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
+      VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(?:#{VALUE}))?\s*\)?\z/
+      private_constant :ENTERED_STATE, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
 
       # Only recognize operations whose effects are known. Copy all other actions verbatim.
-      def steps(source)
+      def steps(source, emission: EMISSION)
         steps = source.split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
           case statement.strip
-          when /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
+          when emission
             [:emit, ::Regexp.last_match(1).to_sym]
           when "skip" then [:skip]
           when "pop", "pop_state" then [:pop]
@@ -41,12 +48,15 @@ module Flexr
         end
       end
 
-      def for_rule(rule)
+      # With values: false, an action that emits another value than the text still has a known effect.
+      def for_rule(rule, values: true)
         if rule.bind_action
-          return unless rule.action_steps
+          steps = rule.action_steps
+          steps ||= steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, emission: VALUE_EMISSION) unless values
+          return unless steps
 
-          emission = rule.action_steps.reverse_each.find { |step| %i[emit skip].include?(step.first) }
-          operations = rule.action_steps.reject { |step| %i[emit skip].include?(step.first) }
+          emission = steps.reverse_each.find { |step| %i[emit skip].include?(step.first) }
+          operations = steps.reject { |step| %i[emit skip].include?(step.first) }
           effect(emission || [:skip], rule.channel, operations)
         elsif rule.action == :skip
           effect([:skip], nil, [])

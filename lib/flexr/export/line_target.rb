@@ -59,6 +59,16 @@ module Flexr
                      note: "write a block as pattern(\"open\") + upto(\"close\") or a delimited string such as /\"(?:\\\\.|[^\"\\\\])*\"/")
       end
 
+      # An engine cannot look past a line feed, and TextMate adds one to the last line.
+      def guardable?(entry) = super && !Lines.line_feed?(compile(entry.projection))
+
+      def next_guard(...)
+        index, guard = super
+        [index, guard] if guard && !RegexpSource.include?(guard.ranges, Lines::LINE_FEED)
+      end
+
+      def source(entry) = entry.guard ? guarded(entry, renderer) : entry.source
+
       def render(ast, rule)
         onigmo.render(ast)
       rescue RegexpSource::Unrenderable => e

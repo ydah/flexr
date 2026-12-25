@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../source/semantic_diff"
+require_relative "guard"
 
 module Flexr
   module Export
@@ -23,9 +24,10 @@ module Flexr
     class Target
       # projection: Regexp tried by the ordered model. source: the pattern written in the target's syntax.
       # region: Lines::Region when the rule spans lines. run: code point ranges X when the rule is `X+` and X
-      # contains a line feed, so a line-based engine resumes the run on the next line.
-      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run) do
-        def initialize(region: nil, run: nil, **) = super
+      # contains a line feed, so a line-based engine resumes the run on the next line. guard: the Guard for
+      # characters where Flexr takes a longer match.
+      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run, :guard) do
+        def initialize(region: nil, run: nil, guard: nil, **) = super
       end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
@@ -138,7 +140,7 @@ module Flexr
       end
 
       def action_effect(rule)
-        effect = Source::ActionEffects.for_rule(rule)
+        effect = Source::ActionEffects.for_rule(rule, values: false)
         unsupported!("#{label} export cannot represent an opaque rule action", rule.span) unless effect
         targets = effect.state_operations.filter_map { |operation| operation[1] }
         target = targets.find { |name| !@parsed.states.key?(name) }
@@ -165,27 +167,64 @@ module Flexr
         active.include?(state) || (@parsed.states.fetch(state).fetch(:inclusive) && active.include?(:initial))
       end
 
+      # Where an ordered engine takes a shorter match than Flexr, add a guard to that rule and prove the order again.
       def verify_order!(entries)
+        first = nil
+        while (state, result = order_difference(entries))
+          first ||= [state, result, entries]
+          index, guard = next_guard(state, result, entries)
+          report_difference!(*first) unless guard
+
+          entries = entries.each_with_index.map { |entry, position| position == index ? entry.with(guard: guard) : entry }
+        end
+        @entries = entries.freeze
+      end
+
+      def next_guard(state, result, entries)
+        left = result.left
+        right = result.right
+        return unless result.input && left
+
+        matched = ->(match) { result.input.byteslice(result.offset, match.length) }
+        guard = entries.fetch(left.rule_index).guard
+        return [left.rule_index, guard.with(folds: true)] if guard && !guard.folds && Guard.fold?(matched.call(left))
+        return unless right && right.length < left.length && guardable?(entries.fetch(right.rule_index))
+
+        guard = entries.fetch(right.rule_index).guard
+        ranges = Guard.after(@compiled.machines.fetch(state).dfa, matched.call(right))
+        ranges = RegexpSource.normalize([*guard&.ranges, *ranges])
+        [right.rule_index, Guard.new(ranges: ranges, folds: guard ? guard.folds : false)] unless ranges == guard&.ranges.to_a
+      end
+
+      def guardable?(entry) = !entry.region && !entry.run
+
+      def guarded(entry, writer) = entry.guard.render(regexp_ast(entry.projection, entry.rule), writer)
+
+      def ordered_projection(entry)
+        entry.guard ? ::Regexp.new(guarded(entry, RegexpSource.new(:onigmo))) : entry.projection
+      rescue RegexpSource::Unrenderable => e
+        unsupported!("#{label} export cannot represent #{e.message} in this regexp", entry.rule.span)
+      end
+
+      # Returns the first state and difference, or nil when every state is proven equal.
+      def order_difference(entries)
         states = @parsed.states.each_with_index.to_h do |(name, state), index|
           [name, IR::State.new(name: name, inclusive: state.fetch(:inclusive), id: index, location: state.fetch(:location))]
         end
         rules = entries.each_with_index.map do |entry, index|
-          IR::Rule.new(index: index, patterns: [entry.projection], action: :skip, states: entry.rule.states, location: entry.rule.span)
+          IR::Rule.new(index: index, patterns: [ordered_projection(entry)], action: :skip, states: entry.rule.states, location: entry.rule.span)
         end
         projected_options = @options.except(:shortest_states)
         spec = IR::Spec.new(class_name: @parsed.class_name, backend: :firstmatch, token_kind: :array, encoding: @encoding,
                             options: projected_options, declared_tokens: [], states: states, rules: rules, eof_rules: {})
         projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile
-        left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend)
+        left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend, values: false)
         right = Source::SemanticDiff::Input.new(compiled: projected, backend: :firstmatch, encoding: @encoding, options: projected_options,
                                                inclusive_states: left.inclusive_states,
                                                effects: rules.to_h { |rule| [rule.index, entries.fetch(rule.index).effect] })
-        Source::SemanticDiff.new(left, right, limit: @options.fetch(:max_dfa_states, 100_000)).states.each do |state_result|
-          result = state_result.result
-          next if result.status == :equal
-
-          report_difference!(state_result.state, result, entries)
-        end
+        found = Source::SemanticDiff.new(left, right, limit: @options.fetch(:max_dfa_states, 100_000)).states
+          .find { |state_result| state_result.result.status != :equal }
+        [found.state, found.result] if found
       end
 
       def report_difference!(state, result, entries)

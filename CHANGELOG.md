@@ -6,6 +6,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ## Unreleased
 
 - **Added** — `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.
+- **Added** — `flexr export` handles lexers with keywords and names. It adds a negative lookahead to a rule that a longer match can continue, such as `if` in `iffy`, and proves that the result selects the same tokens.
+- **Added** — `flexr export` accepts actions that emit a literal or a plain conversion, such as `emit :NUMBER, text.to_i`. With `--to rouge`, longest-match lexers can use `/i`.
 - **Fixed** — Rexical and oedipus_lex imports keep a literal name in braces, such as `/{{NAME}}/`. The imported rule file did not compile before.
 - **Changed** — `parallel_tokens` uses workers for generated lexers whose actions emit a plain conversion, such as `emit :NUMBER, text.to_i`. With four workers and YJIT, it takes about half the time of a serial scan for array tokens and a third for struct tokens.
 

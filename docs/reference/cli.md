@@ -673,9 +673,15 @@ The optional JSON file maps Flexr token kinds and channels to Rouge token names.
 A channel entry takes precedence over a token entry. Use names available in
 the application's Rouge token registry. The exporter highlights matched source
 text and keeps skipped text as `Text`. It verifies rule
-selection and match lengths against the original specification. When Rouge's
-ordered rules would choose a different match, the diagnostic includes a witness
-input and the relevant rule location.
+selection and match lengths against the original specification. Flexr takes the
+longest match, but Rouge takes the first rule that matches. Where one more
+character continues an earlier match, such as `if` in `iffy`, the exporter adds
+a negative lookahead to the earlier rule. When Rouge's ordered rules would
+still choose a different match, the diagnostic includes a witness input and the
+relevant rule location.
+
+Highlighting does not use token values, so an action can emit a literal or a
+plain conversion, as in `emit :NUMBER, text.to_i`.
 
 The check covers the statically parsed rules and state actions. Constructs such
 as pattern algebra, lookbehind, `after_token:` and `not_after_token:`,

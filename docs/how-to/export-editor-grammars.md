@@ -144,25 +144,38 @@ same text ranges as the TextMate scopes above.
 ## When the export stops
 
 Editors try a state's patterns in order and take the first one that matches.
-Flexr takes the longest match. The exporter reports an input where the two
-choices differ. The TOML example lists `true|false` before its name rule. Copy
-[`examples/toml/lexer.flexr`](../../examples/toml/lexer.flexr) to
-`toml.flexr` and export it:
+Flexr takes the longest match. Where one more character continues an earlier
+match, the exporter forbids that character. For example, it writes `if` before
+a name rule as `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name.
+
+The exporter reports an input where the choices still differ. Save this
+specification as `numbers.flexr` and export it:
+
+```lex
+%%
+[0-9]+  emit :INTEGER
+[0-9]+\.[0-9]+  emit :FLOAT
+[ \n]+  skip
+%%
+class NumbersLexer < Flexr::Lexer
+end
+```
 
 ```sh
-flexr export toml.flexr --to textmate --token-map scopes.json -o toml.tmLanguage.json
+flexr export numbers.flexr --to textmate -o numbers.tmLanguage.json
 ```
 
 ```text
-error[FLEXR-E036]: TextMate rule selection differs in state :initial for "true-" at byte 0
-  --> toml.flexr:8:1
+error[FLEXR-E036]: TextMate rule selection differs in state :initial for "0.0" at byte 0
+  --> numbers.flexr:3:1
   |
-8 | [A-Za-z_][A-Za-z_0-9-]*  emit :NAME
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+3 | [0-9]+\.[0-9]+  emit :FLOAT
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-Flexr reads `true-` as one `NAME`, but an editor would stop after `true`. The
-command exits with status 1 and writes no file. The exporter also stops for
+Flexr reads `0.0` as one `FLOAT`, but an editor would stop after `0`. The
+command exits with status 1 and writes no file. To export this specification,
+put the `FLOAT` rule first. The exporter also stops for
 rules that need context an editor does not track, such as keyword tables and
 lookahead, and for most rules that can match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)

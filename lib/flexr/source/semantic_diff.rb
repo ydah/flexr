@@ -8,10 +8,10 @@ module Flexr
     class SemanticDiff
       Input = Data.define(:compiled, :backend, :rules, :encoding, :options, :inclusive_states, :effects, :keyword_effects,
                           :reject_states) do
-        def self.from_source(parsed:, compiled:, backend:)
+        def self.from_source(parsed:, compiled:, backend:, values: true)
           config = parsed.config
           inclusive_states = parsed.states.filter_map { |name, state| name if state.fetch(:inclusive) }
-          effects = parsed.rules.to_h { |rule| [rule.index, ActionEffects.for_rule(rule)] }
+          effects = parsed.rules.to_h { |rule| [rule.index, ActionEffects.for_rule(rule, values: values)] }
           new(compiled: compiled, backend: backend, encoding: config.fetch(:encoding), options: config.fetch(:options, {}),
               inclusive_states: inclusive_states, effects: effects, reject_states: parsed.reject_states)
         end

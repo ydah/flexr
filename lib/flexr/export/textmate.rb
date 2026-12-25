@@ -67,7 +67,7 @@ module Flexr
 
       def pattern(entry)
         scope = mapped_token(entry.effect, DEFAULT_SCOPES, nil)
-        return { "match" => entry.source, "name" => scope }.compact unless entry.region
+        return { "match" => source(entry), "name" => scope }.compact unless entry.region
 
         parts = region_parts(entry.region)
         result = { "begin" => parts.fetch(:open), "end" => parts.fetch(:close), "name" => scope }.compact

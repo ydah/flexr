@@ -36,7 +36,11 @@ module Flexr
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         ast = regexp_ast(regexp, rule)
         unsupported!("Rouge export cannot represent this context-dependent regexp", rule.span) if Regexp::AST.absence?(ast)
+        # Ruby's /i can fold one character to several, but Flexr folds one to one. Explicit sets keep Flexr's meaning.
+        regexp = ::Regexp.new(RegexpSource.new(:onigmo).render(ast)) if regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/)
         Entry.new(rule: rule, effect: effect, projection: regexp, source: nil)
+      rescue RegexpSource::Unrenderable => e
+        unsupported!("Rouge export cannot represent #{e.message} in this regexp", rule.span)
       end
 
       def emit(entries)
@@ -59,7 +63,8 @@ module Flexr
       end
 
       def rule_source(entry, indent)
-        pattern = "::Regexp.new(#{entry.projection.source.dump}, #{entry.projection.options})"
+        projection = ordered_projection(entry)
+        pattern = "::Regexp.new(#{projection.source.dump}, #{projection.options})"
         name = mapped_token(entry.effect, DEFAULT_TOKENS, "Text")
         token = "(::Rouge::Token[#{name.dump}] || raise(ArgumentError, #{"unknown Rouge token #{name}".dump}))"
         return ["#{indent}rule #{pattern}, #{token}"] if entry.effect.state_operations.empty?

@@ -44,6 +44,13 @@ module Flexr
         nil
       end
 
+      def line_feed?(dfa)
+        shortest_paths(dfa).any? do |state, _|
+          following = step(dfa, state, LINE_FEED)
+          following && accepting?(dfa, following)
+        end
+      end
+
       # Shortest input that starts with `prefix` and also starts with a string the DFA accepts, if any.
       def shared_start(dfa, prefix)
         live = live_states(dfa)

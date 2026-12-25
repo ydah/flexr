@@ -132,12 +132,39 @@ RSpec.describe "Rouge export" do
     expect(@source.byteslice(first...last)).to include("emit")
   end
 
+  it "keeps keywords apart from longer names, also with /i" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      (?i:as|key)  emit :KEYWORD, text.upcase
+      [0-9]+  emit :INTEGER, text.to_i
+      [A-Za-z_][A-Za-z_0-9]*  emit :NAME, "#{text}!"
+      =  emit :OPERATOR
+      ==  emit :PUNCTUATION
+      [ ]+  skip
+    SPEC
+    expect(status).to eq(0), errors
+
+    # /i also matches the long s, which the name rule does not read.
+    tokens = highlights(output, "AS as1 key keys = == 12 aſ1").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([
+      ["Keyword", "AS"], ["Name", "as1"], ["Keyword", "key"], ["Name", "keys"], ["Operator", "="], ["Punctuation", "=="],
+      ["Literal.Number.Integer", "12"], ["Keyword", "aſ"], ["Literal.Number.Integer", "1"]
+    ])
+  end
+
+  it "rejects a value that can change the lexer" do
+    status, _output, errors = export("%%\na  emit :A, text.to_i(push(:other))\nb  emit :B, other_method")
+
+    expect(status).not_to eq(0)
+    expect(errors.scan("opaque rule action").length).to eq(2)
+  end
+
   it "reports the shortest rule-selection witness and preserves an existing output on failure" do
     body = <<~SPEC
       %%
       a  emit :SHORT
-      ab  emit :LONG
-      b  emit :TAIL
+      abc  emit :LONG
+      [bc]  emit :TAIL
     SPEC
     path = write_file("highlight.rb", "existing\n")
     status, output, errors = export(body, "-o", path)
@@ -145,7 +172,7 @@ RSpec.describe "Rouge export" do
     expect(status).not_to eq(0)
     expect(output).to be_empty
     expect(errors).to match(/witness|differ|counterexample/i)
-    expect(errors).to include('"ab"')
+    expect(errors).to include('"abc"')
     expect(errors).to match(/paint\.flexr:[23]:\d+/)
     expect(File.binread(path)).to eq("existing\n")
   end
