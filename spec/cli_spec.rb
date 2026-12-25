@@ -204,6 +204,54 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "imports flex patterns that Ruby would read differently" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, <<~'LEX')
+        %option noyywrap
+        %x COMMENT
+        TAIL  y|z
+        %%
+        "/*"                 BEGIN(COMMENT);
+        <COMMENT>[^*\n]*     ;
+        <COMMENT>"*"+[^*/\n]*  ;
+        <COMMENT>"*"+"/"     BEGIN(INITIAL);
+        (?x:[0-9]+ # [0-9 \t]+ /* a / b */ ("e" [+\-]?)* )  return RADIX;
+        a{1,2}?b             return NESTED;
+        x+*(c|d*)            return OPTIONAL;
+        w/v*                 return TRAILING;
+        -/x{TAIL}            return MACRO;
+        (?x:k /* / */){TAIL}  return GROUPED;
+        (?i:[a-f]{-}[eg]){2}  return HEX;
+        [ \n]+               ;
+        .                    return ANY;
+      LEX
+
+      status, _output, errors = run_cli("import", path, "-o", output_path)
+      expect([status, errors]).to eq([0, ""])
+
+      # flex 2.6.4 returns the same tokens for this input.
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect(lexer.new("/* a ** b */ 12#3e+e aab b xxdd c w wvv -xy -z -q Fa eF kz").tokens).to eq([
+        [:RADIX, "12#3e+e"], [:NESTED, "aab"], [:NESTED, "b"], [:OPTIONAL, "xxdd"], [:OPTIONAL, "c"],
+        [:TRAILING, "w"], [:TRAILING, "w"], [:ANY, "v"], [:ANY, "v"], [:MACRO, "-"], [:OPTIONAL, "x"], [:ANY, "y"],
+        [:MACRO, "-"], [:ANY, "z"], [:ANY, "-"], [:ANY, "q"], [:HEX, "Fa"], [:ANY, "e"], [:ANY, "F"], [:GROUPED, "kz"]
+      ])
+    end
+  end
+
+  it "reports imported patterns without text and yyless after yymore" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      File.write(path, "%%\n(\"\")*  return EMPTY;\n")
+      expect(run_cli("import", path)).to match([1, anything, include('pattern matches only an empty string: ("")*')])
+
+      File.write(path, "%%\na  yymore();\nb+  { yyless(1); return B; }\n")
+      expect(run_cli("import", path)).to match([0, anything, include("review the less calls")])
+    end
+  end
+
   it "writes an incomplete import only as a draft whose untranslated actions raise" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")

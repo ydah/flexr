@@ -17,7 +17,12 @@ loading it.
 Patterns keep their flex meaning, including quoted text, trailing context such
 as `ab/cd`, and the class operators `{-}` and `{+}`. The importer writes a final
 `$` as `/\n`, because flex does not match `$` at the end of input without a
-newline.
+newline. flex accepts a pattern such as `[^*\n]*` that can also match an empty string,
+which consumes nothing. The importer writes `[^*\n]+` instead. It also removes the spaces and
+comments of `(?x:...)`.
+
+After `yymore`, `yyless(n)` counts the kept text too, but `less(n)` counts only the
+current match. The importer prints a warning if a file uses both.
 
 An assignment to `yylval` followed by `return` becomes the token value:
 

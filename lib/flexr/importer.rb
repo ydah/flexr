@@ -15,7 +15,15 @@ module Flexr
     CLASS = /\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]/m
     REGEXP_ATOM = /\\.|#{CLASS}/m
     FLEX_ATOM = /\\(?:[0-7]{1,3}|x\h{1,2}|.)|"(?:\\.|[^"\\])*"|#{CLASS}/m
-    FLEX_TOKEN = /#{FLEX_ATOM}|\{[^{}]*\}|\(\?[a-z-]*:|./m
+    FLEX_TOKEN = %r{#{FLEX_ATOM}|\{[^{}]*\}|\(\?[a-z-]*:|\(\?\#[^)]*\)|/\*.*?\*/|.}m
+    # Only (?x:...) can contain unquoted spaces and comments.
+    FLEX_PATTERN = %r{(?<comment>\(\?\#[^)]*\)){0}
+                      (?<extended>\(\?[is]*x[is]*(?:-[is]+)?:(?:/\*.*?\*/|\g<nested>)*\)){0}
+                      (?<nested>#{FLEX_ATOM}|\g<comment>|\((?:/\*.*?\*/|\g<nested>)*\)|[^()]){0}
+                      \A(?:#{FLEX_ATOM}|\g<comment>|\g<extended>|\S)+}mx
+    # A regexp that flex_regexp wrote, which escapes every bracket inside a class.
+    REGEXP_TOKEN = /\\.|(?<class>\[(?:\\.|\[:\^?\w+:\]|\g<class>|[^\[\]\\])*\])|\(\?[a-z-]*:|\{\d+(?:,\d*)?\}|./m
+    LETTERS = [*"a".."z", *"A".."Z"].freeze
     C_TOKEN = %r{"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*}m
     C_EXPRESSION = /(?:'(?:\\.|[^'\\])*'|[^;'])+/
     LINE_COUNTER = /(?:\+\+\s*(\w*line\w*)|\b(\w*line\w*)\s*\+\+)\s*(?:;|\z)/i
@@ -25,7 +33,8 @@ module Flexr
                             less\((?:text\.bytesize|[\d\s+-])+\)|(?:begin|push)_state\ :\w+/x
     TRANSLATED_ACTION = /\A\s*(?:(?:#{TRANSLATED_STATEMENT})?\s*(?:[;\n]\s*|\z))*\z/
     PATTERN_LITERAL = /[^\[\](){}|*+?.^$\\]/
-    private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN, :C_EXPRESSION,
+    private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN,
+                     :FLEX_PATTERN, :REGEXP_TOKEN, :LETTERS, :C_EXPRESSION,
                      :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
     def self.import(path, from: nil)
@@ -39,7 +48,7 @@ module Flexr
 
     # Quote rule-file delimiters without doubling existing regexp escapes.
     def self.rule_pattern(pattern)
-      pattern.gsub(%r{\\.|["/ \t]}) { |part| part.start_with?("\\") ? part : "\\#{part}" }
+      pattern.gsub(%r{\\.|["/ \t]}) { |part| part.start_with?("\\") ? part : "\\#{part.tr("\t", 't')}" }
         .sub(/\A[<#]/) { |char| "\\#{char}" }
     end
 
@@ -167,10 +176,17 @@ module Flexr
         add_rule(pattern, action)
       end
       warn_incomplete("rule has no action: #{pending_pattern}") if pending_pattern
+      warn_less_after_more
       return if @shared.empty?
 
       warn_incomplete("no rule follows an action of |")
       @shared.each { |shared| shared[:action] = "skip" }
+    end
+
+    def warn_less_after_more
+      return unless [/\bless\(/, /\bmore\b/].all? { |call| @rules.any? { |rule| rule[:action]&.match?(call) } }
+
+      @warnings << "after yymore, yyless counts the kept text too, but less counts only the current match; review the less calls"
     end
 
     def collect_action(action, lines, index)
@@ -192,11 +208,12 @@ module Flexr
         @eof_rules << rule
       else
         expanded = expand_macros(pattern)
-        translated = @flex ? normalize_pattern(expanded) : Importer.rule_pattern(expanded)
-        rule.update(pattern: translated, raw_pattern: expanded)
-        @rules << rule
+        first, *others = @flex ? normalize_pattern(expanded) : [Importer.rule_pattern(expanded)]
+        rule.update(pattern: first, raw_pattern: expanded)
+        rules = [rule, *others.map { |other| rule.merge(pattern: other) }]
+        @rules.concat(rules)
       end
-      @shared << rule
+      @shared.concat(rules || [rule])
       return if action.strip == "|"
 
       translated, complete = translate_action(action, eof: @shared.all? { |shared| !shared.key?(:pattern) })
@@ -221,10 +238,13 @@ module Flexr
       10.times do
         before = result
         result = result.gsub(/#{atom}|\{([A-Za-z_][\w-]*)\}/m) do |part|
-          expression = @macros[::Regexp.last_match(1)]
+          match = ::Regexp.last_match
+          expression = @macros[match[1]]
           next part unless expression
 
-          @flex && expression.match?(/\A\^|\$\z/) ? expression : "(?:#{expression})"
+          # flex also leaves a name at the end of trailing context without parentheses.
+          plain = @flex && (expression.match?(/\A\^|\$\z/) || (match.post_match.empty? && match.pre_match.gsub(%r{#{atom}|/\*.*?\*/}m, "").include?("/")))
+          plain ? expression : "(?:#{expression})"
         end
         break if before == result
       end
@@ -232,22 +252,53 @@ module Flexr
       result
     end
 
+    # The rule-file patterns that together match what a flex pattern matches.
     def normalize_pattern(pattern)
-      tokens = pattern.scan(FLEX_TOKEN)
+      tokens = plain_tokens(pattern)
       warn_incomplete("unterminated quoted flex pattern: #{pattern}") if tokens.include?('"')
       # In flex, $ needs a newline after the match and does not accept the end of input.
       tokens = [*tokens[0...-1], "/", "\\n"] if tokens.last == "$"
       anchored = tokens.first == "^"
       tokens = tokens.drop(1) if anchored
       slash = tokens.index("/") || tokens.length
-      head = flex_regexp(tokens[0...slash])
-      head = "(?:#{head})" if anchored && tokens[0...slash].include?("|")
+      # flex accepts patterns such as [^*]* that match an empty string, but such a match cannot consume input.
+      _, head = consuming_regexp(flex_regexp(tokens[0...slash]))
+      unless head
+        warn_incomplete("pattern matches only an empty string: #{pattern}")
+        head = "(?:)"
+      end
+      head = "(?:#{head})" if anchored && head.include?("|")
       body = "#{'^' if anchored}#{Importer.rule_pattern(head)}"
-      slash < tokens.length ? "#{body}/#{Importer.rule_pattern(flex_regexp(tokens.drop(slash + 1)))}" : body
+      return [body] if slash >= tokens.length
+
+      trailing, consuming = consuming_regexp(flex_regexp(tokens.drop(slash + 1)))
+      patterns = []
+      patterns << "#{body}/#{Importer.rule_pattern(consuming)}" if consuming
+      patterns << body unless consuming == trailing
+      patterns
+    end
+
+    # The tokens of a pattern without its comments and the spaces of (?x:...), where # has no meaning.
+    def plain_tokens(pattern)
+      extended = [false]
+      pattern.scan(FLEX_TOKEN).flat_map do |token|
+        case token
+        when /\A\(\?\#/ then next []
+        when /\A\(/
+          enabled, disabled = token[/[a-z-]+/].to_s.split("-", 2)
+          extended << ((extended.last || enabled.to_s.include?("x")) && !disabled.to_s.include?("x"))
+          next token.delete("x").sub("-:", ":")
+        when ")" then extended.pop if extended.size > 1
+        when /\A\s\z/ then next [] if extended.last
+        when %r{\A/\*.} then next extended.last ? [] : token.scan(/#{FLEX_ATOM}|./m)
+        end
+        token
+      end
     end
 
     def flex_regexp(tokens)
       parts = []
+      caseless = [@caseless]
       tokens.each_with_index do |token, index|
         parts << case token
         when /\A"./m
@@ -259,15 +310,83 @@ module Flexr
           next parts << flex_class(token) unless ["{-}", "{+}"].include?(operator)
 
           left = parts.pop
-          operator == "{+}" ? "[#{left}#{flex_class(token)}]" : "[#{left}&&[^#{flex_class(token)}]]"
+          operator == "{+}" ? "[#{left}#{flex_class(token)}]" : flex_difference(left, flex_class(token), caseless.last)
         when "{-}", "{+}" then next
         when /\A\\/ then ::Regexp.escape(flex_escape(token))
-        when /\A\(\?/ then token.tr("s", "m")
+        when /\A\(/
+          enabled, disabled = token.delete("(?:").split("-", 2)
+          caseless << ((caseless.last || enabled.to_s.include?("i")) && !disabled.to_s.include?("i"))
+          token.tr("s", "m")
+        when ")"
+          caseless.pop if caseless.size > 1
+          token
         when "^", "$" then "\\#{token}"
         else token
         end
       end
       parts.join
+    end
+
+    # Without case, flex removes both cases of each letter.
+    def flex_difference(left, right, caseless)
+      return "[#{left}&&[^#{right}]]" unless caseless
+
+      kept, removed = [left, right].map { |part| ::Regexp.new(part, ::Regexp::IGNORECASE) }
+      letters = LETTERS.select { |letter| kept.match?(letter) && !removed.match?(letter) }
+      "[[#{left}&&[^#{right}]&&[^a-zA-Z]]#{letters.join}]"
+    end
+
+    # The regexp, and the regexp without its empty match or nil if it has no other match.
+    def consuming_regexp(source)
+      tokens = []
+      source.scan(REGEXP_TOKEN) { tokens << ::Regexp.last_match(0) }
+      consuming_alternatives(tokens)
+    end
+
+    # The two sources of each part are equal if it always consumes input.
+    def consuming_alternatives(tokens)
+      branches = [[]]
+      until tokens.empty? || tokens.first == ")"
+        token = tokens.shift
+        next branches << [] if token == "|"
+
+        part = [token, token]
+        if token.start_with?("(")
+          part = consuming_alternatives(tokens).map { |inner| inner && "#{token}#{inner})" }
+          tokens.shift
+        end
+        repeated = false
+        while tokens.first&.match?(/\A(?:[*+?]\z|\{\d)/)
+          # flex repeats the repetition where Ruby would read a lazy or possessive quantifier.
+          part = part.map { |source| source && "(?:#{source})" } if repeated
+          part = consuming_repeat(*part, tokens.shift)
+          repeated = true
+        end
+        branches.last << part
+      end
+      consuming = branches.flat_map do |parts|
+        whole = parts.map(&:first)
+        next [whole.join] if parts.any? { |full, rest| full == rest }
+
+        parts.each_index.filter_map { |index| [parts[index].last, *whole.drop(index + 1)].join if parts[index].last }
+      end
+      [branches.map { |parts| parts.map(&:first).join }.join("|"), (consuming.join("|") unless consuming.empty?)]
+    end
+
+    def consuming_repeat(full, rest, quantifier)
+      minimum, maximum = { "*" => [0, nil], "+" => [1, nil], "?" => [0, 1] }.fetch(quantifier) do
+        first, comma, last = quantifier[1...-1].partition(",")
+        [first.to_i, comma.empty? ? first.to_i : (last.to_i unless last.empty?)]
+      end
+      repeated = "#{full}#{quantifier}"
+      return [repeated, nil] if rest.nil? || maximum&.zero?
+      return [repeated, repeated] if full == rest && minimum.positive?
+
+      [repeated, case maximum
+                 when nil then "#{rest}+"
+                 when 1 then rest
+                 else "#{rest}{1,#{maximum}}"
+                 end]
     end
 
     def flex_class(token)
@@ -548,7 +667,7 @@ module Flexr
       source = line.lstrip
       return [nil, nil] if source.empty?
 
-      pattern = source[/\A(?:#{@flex ? FLEX_ATOM : REGEXP_ATOM}|\S)+/m]
+      pattern = source[@flex ? FLEX_PATTERN : /\A(?:#{REGEXP_ATOM}|\S)+/m]
       action = source.delete_prefix(pattern).strip
       [pattern, (action unless action.empty?)]
     end
