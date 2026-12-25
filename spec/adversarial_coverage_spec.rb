@@ -39,7 +39,7 @@ RSpec.describe "adversarial boundary coverage" do
 
     it "reports malformed inline options, escapes, ranges, and unsupported groups" do
       invalid = [
-        "(?q:a)", "(?i", "[z-a]", "[a-", "[[:unknown:]]", "\\x1", "\\u12",
+        "(?q:a)", "(?i", "[z-a]", "[a-", "[[:unknown:]]", "\\xg", "\\u12",
         "\\x{110000}", "\\u{d800}", "\\p{", "a\\"
       ]
       invalid.each do |pattern|
