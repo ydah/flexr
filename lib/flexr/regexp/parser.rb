@@ -113,7 +113,15 @@ module Flexr
 
       def parse_quantified
         starting = @index
-        atom = parse_atom
+        node = parse_atom
+        # A quantifier after another one repeats the repetition.
+        until (repeated = parse_quantifier(node, starting)).equal?(node)
+          node = repeated
+        end
+        node
+      end
+
+      def parse_quantifier(atom, starting)
         return atom unless ["*", "+", "?", "{"].include?(current)
 
         if consume?("*")
@@ -144,6 +152,7 @@ module Flexr
       def parse_repetition(atom, starting)
         consume?("{")
         min = read_number
+        range = current == ","
         max = if consume?(",")
           read_number unless current == "}"
         else
@@ -158,7 +167,8 @@ module Flexr
                        help: "split the rule or use a smaller bounded repetition")
           )
         end
-        reject_postfix_quantifier
+        # Ruby reads x{2}? as (?:x{2})? and x{2,3}+ as (?:x{2,3})+, but x{2,3}? as lazy.
+        reject_postfix_quantifier if range && current == "?"
 
         AST::Repeat.new(child: atom, minimum: min, maximum: max, loc: span(starting))
       end

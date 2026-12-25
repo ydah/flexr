@@ -29,6 +29,7 @@ byte-oriented automaton. All matches start at the current lexer position.
 | `\X` | Supported | See [grapheme clusters](#grapheme-clusters) |
 | Lazy `*?` and `+?` before a final terminator | Supported | Rule patterns require a longest-match backend. See [lazy quantifiers](#lazy-quantifiers) |
 | Other lazy forms | Unsupported | For unescaped single-line quoted text, use `/"[^"\n]*"/`; other patterns need a separate rewrite |
+| Repeated quantifiers such as `x{2}{3}`, `x+*`, and `x{2,3}+` | Supported | Each one repeats the repetition before it, as in Ruby. Ruby reads `x{2}?` as `(?:x{2})?`, but `x{2,3}?` as lazy |
 | Atomic groups `(?>X)` and possessive `X*+`, `X++`, `X?+` | Partial | Accepted when they match like plain groups. See [atomic groups](#atomic-groups) |
 | Named groups `(?<name>...)` and `(?'name'...)` | Supported | Read values from `captures` in rule actions |
 | Conditional groups | Unsupported | Use the finite alternatives shown by `FLEXR-E014` where applicable, or separate rules and state checks |

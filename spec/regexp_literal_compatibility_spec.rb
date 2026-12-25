@@ -27,4 +27,19 @@ RSpec.describe "literal regexp syntax" do
       end
     end
   end
+
+  it "repeats a repetition when quantifiers follow each other" do
+    inputs = (0..9).map { |count| "y#{'x' * count}z" } + ["yx*z", "yx{2}z", "yxx{2}z", "yx+z"]
+    quantifiers = %w[* + ? {0} {2} {3} {1,2} {2,} {,2}]
+    quantifiers.product(quantifiers).each do |pair|
+      # Ruby reads these pairs as lazy or possessive.
+      next if ["*", "+", "?"].include?(pair.first) && ["+", "?"].include?(pair.last)
+      next if pair.first.include?(",") && pair.last == "?"
+
+      source = "yx#{pair.join}z"
+      native = Regexp.new("\\A(?:y(?:x#{pair.first})#{pair.last}z)\\z")
+      dfa = Flexr.compile_pattern(Regexp.new(source))
+      inputs.each { |input| expect(dfa.accept?(input)).to eq(native.match?(input)), "#{source} on #{input}" }
+    end
+  end
 end
