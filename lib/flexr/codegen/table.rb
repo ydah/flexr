@@ -443,16 +443,17 @@ module Flexr
         RUBY
       end
 
-      def stable_loop(layout, memoized, hand_back: ["return false"])
-        transition = if layout == :bytes
-          ["current = transitions[current][byte]", "break unless current"]
-        else
-          Runtime::ScanKernel.transition(layout)
-        end
+      def stable_transition(layout)
+        return Runtime::ScanKernel.transition(layout) unless layout == :bytes
+
+        ["current = transitions[current][byte]", "break unless current"]
+      end
+
+      def stable_loop(layout, memoized, hand_back:)
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
         # A false winner hands the entire attempt back to the memoizing scanner before a suffix can repeat.
         accept.push("elsif rule == false", *hand_back.map { |line| "  #{line}" }) if memoized
-        Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: transition,
+        Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: stable_transition(layout),
                                       accept: accept << "end").map { |line| "    #{line}" }.join("\n")
       end
 
@@ -463,8 +464,16 @@ module Flexr
 
       def conditional_ends? = compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
 
-      # Trailing context can make a shorter text win, so its states need scan_one.
+      # Trailing context can make a shorter text win, so its states continue in __flexr_generated_trailing.
       def trailing? = compiled.rules.any?(&:trailing)
+
+      # What a loop does at a false winner.
+      def hand_back(tables, failure)
+        return failure unless trailing?
+
+        ["winner = __flexr_generated_trailing(#{tables}, source, position, current, cursor, winner, ending)",
+         "ending = @match_end if winner", "break"]
+      end
 
       # These loops skip the lookahead of shorter texts, so they need an input that cannot exceed its limit.
       def lookahead_guard
@@ -494,8 +503,99 @@ module Flexr
         RUBY
       end
 
+      # Each accepting state has the rule that wins without conditions or trailing context, the next bytes (256 for the end)
+      # that need a check of every acceptance, and the acceptances with their trailing tables. False states need scan_one.
+      def trailing_tables_source
+        <<~RUBY.lines(chomp: true)
+          def self.__flexr_generated_trails(machine)
+            trailers = Hash.new do |cache, index|
+              trailer = __flexr_rules.fetch(index).trailing_dfa
+              plain = trailer && !trailer.starts && trailer.accepts.flatten.none? { |entry| entry.bol_only || entry.end_anchor }
+              cache[index] = plain ? [trailer.start, trailer.transitions.to_a.freeze, trailer.ec, trailer.accepts.map(&:any?).freeze].freeze : false
+            end
+            first_bytes = Hash.new do |cache, indexes|
+              tables = trailers.values_at(*indexes)
+              cache[indexes] = Array.new(256) { |byte| tables.any? { |start, rows, classes| rows[start][classes[byte]] } }.freeze
+            end
+            every_byte = Array.new(257, true).freeze
+            machine.dfa.accepts.each_with_index.map do |entries, state|
+              memo = machine.backup_memo_states&.[](state)
+              next (false if memo) if entries.empty?
+
+              entries = entries.map { |entry| [entry, (trailers[entry.rule_index] if __flexr_rules.fetch(entry.rule_index).trailing)].freeze }
+              next false if entries.any? { |_, trailer| trailer == false }
+
+              first = entries.find { |_, trailer| !trailer }&.first
+              conditional = first && (first.bol_only || first.end_anchor)
+              next false if memo && (!first || conditional)
+
+              checks = conditional ? every_byte : first_bytes[entries.filter_map { |entry, trailer| entry.rule_index if trailer }]
+              [first&.rule_index, checks, entries.freeze].freeze
+            end.freeze
+          end
+        RUBY
+      end
+
+      # Finishes a token from the first state that accepts a rule with trailing context. The longest text with its context wins.
+      def trailing_source(layout)
+        <<~RUBY.lines(chomp: true)
+          # Returns the winning rule and leaves its end in @match_end, or nil where scan_one has to decide.
+          def __flexr_generated_trailing(tables, source, position, current, cursor, winner, ending)
+            #{STABLE_LAYOUTS.fetch(layout).first.sub('start, winners', '_, _')}, trails = tables
+            rules = self.class.__flexr_rules
+            total = position
+            # scan_one reads every byte once, so it takes over where contexts overlap for long.
+            budget = @max_lookahead_size < 64 ? @max_lookahead_size : 64
+            while true
+              byte = source.getbyte(cursor)
+              if (trail = trails[current])
+                plain, checks, entries = trail
+                if checks[byte || 256]
+                  entries.each do |entry, trailer|
+                    next if entry.bol_only && !__flexr_beginning_of_line_at?(position, @position)
+                    next if entry.end_anchor && !entry.valid_end_at?(source, cursor)
+
+                    finish = cursor
+                    if trailer
+                      finish = nil
+                      state, rows, classes, accepts = trailer
+                      probe = cursor
+                      while (following = source.getbyte(probe)) && (state = rows[state][classes[following]])
+                        return if budget.zero?
+
+                        budget -= 1
+                        probe += 1
+                        finish = probe if accepts[state]
+                      end
+                      next unless finish
+                    end
+                    next if finish < total
+                    next if finish == total && rules.fetch(entry.rule_index).loses_priority_tie?(rules.fetch(winner))
+
+                    winner = entry.rule_index
+                    ending = cursor
+                    total = finish
+                  end
+                elsif plain && (cursor > total || (cursor == total && !rules.fetch(plain).loses_priority_tie?(rules.fetch(winner))))
+                  winner = plain
+                  total = ending = cursor
+                end
+              elsif trail == false
+                return
+              end
+              break unless byte
+
+              #{stable_transition(layout).join("\n    ")}
+              cursor += 1
+            end
+            @match_end = ending if winner
+            winner
+          end
+          private :__flexr_generated_trailing
+        RUBY
+      end
+
       def token_batch_source(indent, actions, layout, memoized, struct)
-        hand_back = memoized || trailing?
         emission = lambda do |value|
           next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
 
@@ -649,7 +749,7 @@ module Flexr
               #{select_start || 'current = start'}
               cursor = position
               winner = nil
-          #{stable_loop(layout, hand_back, hand_back: ['winner = nil', 'break'])}
+          #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('tables', ['winner = nil', 'break']))}
               break unless winner
 
               #{resolve_condition('break').join("\n    ")}
@@ -689,7 +789,7 @@ module Flexr
               machine.backup_memo_states&.each_index do |state|
                 winners[state] = false if machine.backup_memo_states[state] && !winners[state]#{'.is_a?(::Integer)' if conditional_ends?}
               end
-              [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}].freeze
+              [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}#{', __flexr_generated_trails(machine)' if trailing?}].freeze
             end.freeze
             @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
             tables
@@ -716,11 +816,11 @@ module Flexr
                 @__flexr_pending_inputs || @__flexr_input_frames
 
               scan_state = @state
-              #{locals} = tables.fetch(scan_state)
+              #{locals} = #{'table = ' if trailing?}tables.fetch(scan_state)
               current = #{dfa_start}
               cursor = position
               winner = nil
-          #{stable_loop(layout, memoized || trailing?)}
+          #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('table', ['return false']))}
               return false unless winner
 
               #{resolve_condition('return false').join("\n    ")}
@@ -754,6 +854,7 @@ module Flexr
           private :__flexr_generated_next_token
         RUBY
         source.concat(condition_source.map { |line| line.empty? ? line : indent + line }) if conditional_ends?
+        source.concat([*trailing_tables_source, *trailing_source(layout)].map { |line| line.empty? ? line : indent + line }) if trailing?
         source
       end
 

@@ -1593,3 +1593,20 @@ Standalone lexers have no fast loop with `table`. With the last lexer, `direct` 
 
 The native adapter no longer extends each lexer that has the generated loop. On JSON,
 `next_token` takes 218 (216–220) instead of 309 (304–313) nanoseconds with YJIT, and `tokens` stays at 52.
+
+## Trailing context in the fast loop (2026-12-25)
+
+A generated lexer handed every match that passed a state with trailing context to the general
+scan. The loops now finish such a match in a generated method that uses the same tables. It looks at the
+context only where the next byte can start it, and keeps the longest text with its
+context. After 64 bytes of context in one match, the general scan takes over, because it
+reads overlapping contexts once. Contexts that contain anchors, `\b`, or lookaround also stay there.
+
+The setup is the one above, with 4.1.0 as the base, at a load average between 20 and 45.
+
+| Rule | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| `[a-z]+/[ ;]` | 2,933 (2,769–3,012) | 157 (144–166) | 7,338 (6,725–7,685) | 618 (613–648) |
+
+The artifact of this lexer grows from 21.8 to 25.5 KB. Lexers without trailing context do not change.
+With `[a-z]+/[a-z]*;` and words of 1,000 to 8,000 letters, both versions take the same, linear time.

@@ -55,9 +55,13 @@ to `next_token`, so that user code runs exactly once, and then continues the bat
 If fewer than about four tokens lie between such tokens, it stays with `next_token`.
 
 Both loops check `^`, `$`, `\b`, and lookaround only at the last accepting state,
-because a longer match wins. They leave a match whose conditions all fail, and a
-match with trailing context, to the general scan. A lexer with lookahead uses the
+because a longer match wins. They leave a match whose conditions all fail to the
+general scan. A lexer with lookahead uses the
 loops only if the whole input fits in `max_lookahead_size`.
+
+With trailing context, a shorter text can win, so the loops compare each accepting
+state that the match passes. They leave a match to the general scan if it reads more
+than 64 bytes of context, or if the context contains an anchor, `\b`, or lookaround.
 
 Explicit `accel :strscan` also derives complete-token expressions from the DFA.
 For each starting-byte branch, all accepting states must select the same rule.

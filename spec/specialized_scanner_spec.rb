@@ -221,8 +221,8 @@ RSpec.describe "specialized scanner" do
     end
   end
 
-  it "reuses the interpreter across tokens that require trailing context" do
-    specification = source.sub("[a-z]+  emit :WORD", '[a-z]+/" "  emit :WORD')
+  it "reuses the interpreter across tokens whose trailing context has conditions" do
+    specification = source.sub("[a-z]+  emit :WORD", '[a-z]+/\s(?=[0-9])  emit :WORD')
     with_lexer(specification) do |lexer|
       scanner = lexer.new("foo 12 bar 34")
       expect(Flexr::Runtime::Interpreter).to receive(:new).with(scanner).once.and_call_original
@@ -385,6 +385,44 @@ RSpec.describe "specialized scanner" do
         # Only the ten "bar:" need the general scan, which shortens them to "ba".
         expect(calls).to be <= 11
         expect([scanner.byte_pos, scanner.line, scanner.text]).to eq([input.bytesize, 31, "foo"])
+      end
+    end
+  end
+
+  it "resolves trailing context without leaving the batch" do
+    rules = <<~'RULES'
+      foo/bar  emit :HEAD
+      a+/b+  emit :RUN
+      [a-z]+/[ ;]  emit :CLOSED
+      [a-z]+(?!:)  emit :WORD
+      ^[0-9]+/\.  emit :LINE
+      [0-9]+  emit :INT
+      é+/é  emit :ACCENT
+      -/(-+>)  emit :DASH
+      --  emit :PAIR
+      (.|\n)  emit :ANY
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    input = "foobar1 foo aabbb2 aab; word:12.5\n34.5 ab ----> -- ééé foobarbaz;" * 10
+    long = "aa#{'b' * 100} foobar " * 10
+    reference = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", "%%\n#{rules}"))::SpecializedScannerFixture
+    expected = reference.new(input).tokens
+    expect(expected.map(&:first).uniq)
+      .to contain_exactly(:HEAD, :RUN, :CLOSED, :WORD, :LINE, :INT, :ACCENT, :DASH, :PAIR, :ANY)
+
+    %w[table direct].each do |backend|
+      with_lexer("%backend #{backend}\n%%\n#{rules}") do |lexer|
+        calls = 0
+        trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :scan_one }
+
+        expect(trace.enable { lexer.new(input).tokens }).to eq(expected)
+        expect(calls).to be <= 1
+        expect(lexer.new(long).tokens).to eq(reference.new(long).tokens)
+        [reference, lexer].each do |target|
+          expect { target.new(input, max_lookahead_size: 2).tokens }.to raise_error(Flexr::Runtime::LookaheadTooLargeError)
+        end
       end
     end
   end
