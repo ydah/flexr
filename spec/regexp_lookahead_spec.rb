@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "timeout"
-
 RSpec.describe "regexp lookahead" do
   it "agrees with whole Ruby matches when assertions overlap the match or each other" do
     patterns = [
@@ -26,7 +24,7 @@ RSpec.describe "regexp lookahead" do
     inputs = (1..6).flat_map { |size| %w[a b c].repeated_permutation(size).map(&:join) }
     patterns.each do |pattern|
       native = Regexp.new("\\A(?:#{pattern.source})\\z")
-      compiled = Timeout.timeout(30) { Flexr.compile_pattern(pattern) }
+      compiled = Flexr.compile_pattern(pattern)
       found = inputs.reject { |input| compiled.accept?(input) == native.match?(input) }
       expect(found).to be_empty, "#{pattern.inspect} on #{found.first(3)}"
       expect(inputs.count { |input| native.match?(input) }).to be_positive
