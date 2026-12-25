@@ -3,9 +3,9 @@ name: Playground
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'doc/**', 'lib/**', 'examples/**', '.github/workflows/playground.yml']
+    paths: ['site/**', 'doc/**', 'docs/**', 'CONTRIBUTING.md', 'lib/**', 'examples/**', '.github/workflows/playground.yml']
   pull_request:
-    paths: ['site/**', 'doc/**', 'lib/**', 'examples/**', '.github/workflows/playground.yml']
+    paths: ['site/**', 'doc/**', 'docs/**', 'CONTRIBUTING.md', 'lib/**', 'examples/**', '.github/workflows/playground.yml']
 
 permissions:
   contents: read

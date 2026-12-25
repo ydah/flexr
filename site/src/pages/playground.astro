@@ -1,18 +1,16 @@
 ---
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import '../styles/custom.css';
 import SiteLayout from '../layouts/SiteLayout.astro';
 
-const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
 const presets = JSON.parse(await readFile(new URL('../../public/playground-runtime/presets.json', import.meta.url), 'utf8'));
 const javascriptManifest = new URL('../../public/playground-runtime/javascript.json', import.meta.url);
 const javascript = existsSync(javascriptManifest) ? JSON.parse(await readFile(javascriptManifest, 'utf8')) : {};
 ---
 <SiteLayout title="Playground" description="Run flexr rule files locally, inspect diagnostics and trace decisions, and generate a scanner." playground>
-  <main class="playground-shell">
-    <a class="back-link" href={base}>Back to flexr</a>
     <header class="playground-header">
-      <h1>Follow every match.</h1>
+      <h1>Playground</h1>
       <p>Edit rules and Ruby actions, run the real lexer, and inspect its decisions. Source and input stay in your browser.</p>
       <div class="playground-notice" role="note">
         Runtime and Generated modes execute Ruby in a separate worker. Review shared Ruby before running it.
@@ -87,6 +85,13 @@ const javascript = existsSync(javascriptManifest) ? JSON.parse(await readFile(ja
       <details class="workbench-panel full"><summary>Generated scanner</summary><pre id="generated" class="workbench-output">The real generated scanner appears after a run.</pre></details>
       <details class="workbench-panel full"><summary>Console output</summary><pre id="console" class="workbench-output"></pre></details>
     </section>
-  </main>
-  <script>import '../playground/client.js';</script>
+  <script>
+    import '../playground/client.js';
+    // RDoc uses / for search. Let the editor insert it into rules and input.
+    document.querySelectorAll('textarea').forEach(editor => {
+      editor.addEventListener('keydown', event => {
+        if (event.key === '/') event.stopPropagation();
+      });
+    });
+  </script>
 </SiteLayout>

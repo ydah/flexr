@@ -1,50 +1,44 @@
 ---
-import logo from '../assets/flexr-logo.png';
-import '../styles/custom.css';
+import index from '../../.astro/rdoc-index.html?raw';
+import stableIndex from '../../.astro/rdoc-stable.html?raw';
 
 export interface Props {
   title: string;
-  description: string;
+  description?: string;
   playground?: boolean;
+  stable?: boolean;
 }
-
-const { title, description, playground = false } = Astro.props;
-const siteTitle = `${title} · flexr`;
-const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+const { title, description, playground, stable } = Astro.props;
+// Reuse the installed RDoc version's controls and icons, including its mobile search dialog.
+const shell = (stable ? stableIndex : index).replaceAll('href="./', 'href="/flexr/');
+const header = shell.split('<body role="document" class="file has-toc">')[1].split('<main role="main"')[0];
+const footer = shell.split('</main>')[1].split('</body>')[0];
+const navigation = header.replace(' aria-current="page"', '')
+  .replace('href="' + Astro.url.pathname + '"', '$& aria-current="page"')
+  .replace(/<details>[\s\S]*?<\/details>/g, group => group.includes('aria-current') ? group.replace('<details>', '<details open>') : group);
 ---
 <!doctype html>
-<html lang="en">
+<html lang={Astro.url.pathname.endsWith('-ja/') ? 'ja' : 'en'}>
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {playground && <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'" />}
+    <title>{title} · Flexr Documentation</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f7f9f7" />
-    {playground && <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'" />}
-    <meta property="og:title" content={siteTitle} />
-    <meta property="og:description" content={description} />
-    <meta property="og:type" content="website" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet" />
-    <title>{siteTitle}</title>
+    <script is:inline src="/flexr/js/theme-toggle.js"></script>
+    <script is:inline src="/flexr/js/search_navigation.js" defer></script>
+    <script is:inline src="/flexr/js/search_data.js" defer></script>
+    <script is:inline src="/flexr/js/search_ranker.js" defer></script>
+    <script is:inline src="/flexr/js/search_controller.js" defer></script>
+    <script is:inline src="/flexr/js/aliki.js" defer></script>
+    <link rel="stylesheet" href="/flexr/css/rdoc.css" />
+    <link rel="stylesheet" href="/flexr/css/docs.css" />
   </head>
-  <body>
-    <a class="skip-link" href="#main-content">Skip to content</a>
-    <header class="site-nav">
-      <div class="site-nav-inner">
-        <a class="site-nav-brand" href={base} aria-label="flexr home">
-          <img src={logo.src} width="56" height="56" alt="" />
-        </a>
-        <nav class="site-nav-links" aria-label="Primary navigation">
-          <a href={`${base}playground/`}>Playground</a>
-          <a href={`${base}manual.html`}>Manual</a>
-          <a href="https://github.com/ydah/flexr">GitHub</a>
-        </nav>
-        <a class="site-nav-cta" href={`${base}learn/getting-started/`}>Get started</a>
-      </div>
-    </header>
-    <div id="main-content">
+  <body class:list={['file', { 'has-toc': !playground }]}>
+    <Fragment set:html={navigation} />
+    <main id="main-content">
       <slot />
-    </div>
+    </main>
+    <Fragment set:html={footer} />
   </body>
 </html>

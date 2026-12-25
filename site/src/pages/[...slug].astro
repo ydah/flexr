@@ -1,0 +1,73 @@
+---
+import type { MarkdownInstance } from 'astro';
+import { posix } from 'node:path';
+import { stableReleaseTag } from '../../scripts/stable-release.mjs';
+import SiteLayout from '../layouts/SiteLayout.astro';
+
+type Page = MarkdownInstance<{ title?: string; description?: string }>;
+
+export function getStaticPaths() {
+  const sources = import.meta.glob<Page>(['../content/docs/**/*.md', '../../../docs/**/*.md', '../../../CONTRIBUTING.md'], { eager: true });
+  const paths = Object.entries(sources).map(([file, page]) => {
+    const guide = file.startsWith('../content/');
+    const source = file.slice((guide ? '../content/docs/' : '../../../').length);
+    const slug = source.replace(/(\/README)?\.md$/, '').toLowerCase();
+    return { params: { slug }, props: { page, guide, source } };
+  });
+  const guides = paths.filter(p => p.props.guide).map(p => p.params.slug);
+  return paths.map(p => ({ params: p.params, props: { ...p.props, guides } }));
+}
+
+interface Props {
+  page: Page;
+  guide: boolean;
+  source: string;
+  guides: string[];
+}
+const { page, guide, source, guides } = Astro.props;
+const slug = Astro.params.slug!;
+const stable = slug.startsWith('stable/');
+const topic = slug.replace(/^stable\//, '');
+const other = stable ? topic : 'stable/' + topic;
+const counterpart = guides.includes(other) ? other : (stable ? '' : 'stable/') + 'learn/getting-started';
+const versioned = guide && slug !== 'development';
+const title = page.frontmatter.title ?? page.getHeadings()[0].text;
+const parent = posix.dirname(slug);
+const sections: Record<string, string> = {
+  'docs/adr': 'Architecture decisions',
+  'docs/implementations': 'Implementation records',
+  'docs/internals': 'Internals',
+  'docs/reference': 'Reference'
+};
+const maintainer = /^(contributing|docs\/(adr|implementations|internals|releasing|perf-log))(\/|$)/.test(slug);
+
+// Resolve links from the source file, independently of the published page's depth.
+function href(url: string) {
+  if (url.startsWith('#') || url.startsWith('/')) return url;
+  const repo = 'https://github.com/ydah/flexr/blob/main/';
+  if (guide && !url.startsWith(repo + 'docs/')) return url;
+  if (/^https?:/.test(url) && !url.startsWith(repo)) return url;
+  const [path, hash] = url.split('#');
+  const target = path.startsWith(repo) ? path.slice(repo.length) : posix.join(posix.dirname(source), path);
+  const anchor = hash ? '#' + hash : '';
+  if (target === 'doc/Index.md') return '/flexr/';
+  if (target === 'doc/manual/manual.md') return '/flexr/manual.html';
+  if (target === 'CONTRIBUTING.md' || (target.startsWith('docs/') && target.endsWith('.md'))) {
+    return '/flexr/' + target.replace(/(\/README)?\.md$/, '').toLowerCase() + '/' + anchor;
+  }
+  return repo.replace('/blob/', target.endsWith('/') ? '/tree/' : '/blob/') + target + anchor;
+}
+const html = (await page.compiledContent()).replace(/href="([^"]+)"/g, (_, url) => 'href="' + href(url) + '"');
+---
+<SiteLayout {title} {stable} description={page.frontmatter.description}>
+  {!guide && slug !== 'docs' && <div role="navigation" aria-label="Breadcrumb" class="breadcrumbs">
+    {maintainer ? <a href="/flexr/development/">Development</a> : <a href="/flexr/docs/">Guides and reference</a>}
+    {sections[parent] && <a href={'/flexr/' + parent + '/'}>{sections[parent]}</a>}
+  </div>}
+  {versioned && <div role="navigation" aria-label="Documentation version" class="versions">
+    <a href={'/flexr/' + (stable ? slug : counterpart) + '/'} aria-current={stable ? 'page' : undefined}>Stable {stableReleaseTag}</a>
+    <a href={'/flexr/' + (stable ? counterpart : slug) + '/'} aria-current={!stable ? 'page' : undefined}>main</a>
+  </div>}
+  {guide && <h1>{title}</h1>}
+  <Fragment set:html={html} />
+</SiteLayout>

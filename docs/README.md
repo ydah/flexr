@@ -32,6 +32,7 @@ pages explain how to use those specifications.
 
 ## How-to
 
+- [Try the Playground demos](how-to/try-playground-demos.md)
 - [Run a lexer at runtime](how-to/run-a-lexer-at-runtime.md)
 - [Generate a lexer](how-to/generate-a-lexer.md)
 - [Deploy a standalone lexer](how-to/deploy-a-standalone-lexer.md)
