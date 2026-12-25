@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.2.1](https://github.com/ydah/flexr/compare/v4.2.0...v4.2.1) - 2026-12-25
 
 - **Fixed** — `parallel_tokens` no longer hangs on Windows while the program has another live thread. It uses a serial scan there, because CRuby can wait forever for a Ractor.
 
