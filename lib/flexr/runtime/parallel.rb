@@ -27,7 +27,7 @@ module Flexr
           workers == 1 || input.bytesize < min_bytes || !eligible?(lexer_class, input, filename)
 
         source = String.new(input).freeze
-        tokens = slice_tokens(lexer_class, source, workers) if sliceable?(lexer_class)
+        tokens = slice_tokens(lexer_class, source, workers, filename) if sliceable?(lexer_class)
         return tokens if tokens
         return lexer_class.new(source, filename: filename).tokens if batched?(lexer_class)
 
@@ -62,11 +62,13 @@ module Flexr
         !lexer_class.__flexr_token_filters && context_free?(lexer_class)
       end
 
-      # Workers can scan separate Strings when no match depends on text outside its own bytes.
-      # ponytail: struct tokens hold locations, so slices need a start position before they can produce them.
+      # Workers can scan separate slices when no match depends on text outside its own bytes.
+      # Struct tokens hold locations, so they need the generated loop, which accepts a start position.
       def self.sliceable?(lexer_class)
         config = lexer_class.__flexr_config
-        lexer_class.__flexr_generated? && config.token_kind == :array && !config.options[:indentation] &&
+        supported = config.token_kind == :array ||
+          (config.token_kind == :struct && lexer_class.private_method_defined?(:__flexr_generated_token_chunk))
+        lexer_class.__flexr_generated? && supported && !config.options[:indentation] &&
           !lexer_class.__flexr_token_filters && context_free?(lexer_class)
       end
 
@@ -81,20 +83,35 @@ module Flexr
 
       # Every token ends at a certified cut, so the tokens of the slices are the tokens of the input.
       # Returns nil after a lexical error or without such a cut.
-      def self.slice_tokens(lexer_class, source, workers)
+      def self.slice_tokens(lexer_class, source, workers, filename)
         plan = ParallelPlan.new(lexer_class, source, workers: workers)
-        cuts = plan.chunks.select(&:certified).map { |chunk| chunk.seeds.first.position }
-        return if cuts.size <= 1
+        seeds = plan.chunks.select(&:certified).map { |chunk| chunk.seeds.first }
+        return if seeds.size <= 1
 
-        running = [*cuts, source.bytesize].each_cons(2).map do |from, to|
-          Ractor.new(plan.lexer_class, source.byteslice(from...to).freeze) do |worker_class, slice|
-            worker_class.new(slice).tokens
+        filename = String.new(filename).freeze if filename
+        limits = seeds.drop(1).map(&:position) << source.bytesize
+        running = seeds.zip(limits).map do |seed, limit|
+          Ractor.new(plan.lexer_class, source, filename, seed, limit) do |*slice|
+            Parallel.scan_slice(*slice)
           rescue StandardError
             nil
           end
         end
         batches = running.map(&:value)
         batches.flatten(1) if batches.all?
+      end
+
+      def self.scan_slice(lexer_class, source, filename, seed, limit)
+        return lexer_class.new(source.byteslice(seed.position...limit)).tokens if lexer_class.__flexr_config.token_kind == :array
+
+        lexer = lexer_class.new(source, filename: filename)
+        return if lexer.token_limit_required? || lexer.scan_steps_guarded? || !TokenBatch.default_hooks?(lexer)
+
+        tables = lexer_class.__flexr_generated_tables.fetch(:initial)
+        progress = [seed.position, nil, nil, seed.line, seed.column, seed.position]
+        tokens = []
+        nil while lexer.__send__(:__flexr_generated_token_chunk, source, limit, tables, tokens, progress)
+        tokens if progress.first == limit
       end
       private_class_method :eligible?, :batched?, :sliceable?, :context_free?, :slice_tokens
 

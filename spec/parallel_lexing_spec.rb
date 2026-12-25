@@ -147,9 +147,9 @@ RSpec.describe "parallel lexing" do
     expect(lexer.parallel_tokens("word" * 12, workers: 3, min_bytes: 0)).to eq(lexer.new("word" * 12).tokens)
   end
 
-  # Workers scan separate slices for array tokens and the whole input for struct tokens.
+  # Workers scan slices, or join scans of the whole input in standalone lexers with struct tokens.
   # A match that depends on text around it needs the whole input, and the serial loop is faster there.
-  [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 3],
+  [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:table, false, :struct, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 3],
    [:table, false, :array, "^é+  emit :LINE_START", 0], [:table, false, :array, "é+$  emit :LINE_END", 0],
    [:table, false, :array, "é+(?=!)  emit :MARKED", 0], [:table, false, :array, "\\Aé+  emit :FIRST", 0]].each do |backend, standalone, kind, extra, workers|
     it "matches a full scan in generated #{backend} mode with standalone=#{standalone}, #{kind} tokens and #{extra.inspect}" do

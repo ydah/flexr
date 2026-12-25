@@ -1656,5 +1656,14 @@ The same lexer by input size after the change, as the median in milliseconds:
 | 1 MB | none | 72.1 | 38.3 | 20.9 | 15.5 |
 | 8 MB | none | 592.3 | 314.0 | 167.5 | 108.0 |
 
-About 15,300 comparisons with random rules and inputs found no difference from a serial scan. Workers
-returned the tokens in about 1,100 of them. The others used a serial scan or ended in the same lexical error.
+Struct tokens work the same way, but each worker reads its range of the whole input, so that locations
+stay correct. A lexer like the TOML one with 96,000 tokens and four workers, as the median of five runs in
+milliseconds from one process each, at a load average of about 12:
+
+| Tokens | JIT | `tokens` | `parallel_tokens`, before | `parallel_tokens`, after |
+| --- | --- | ---: | ---: | ---: |
+| `:struct` | YJIT | 195 | 300 | 85 |
+| `:struct` | none | 307 | 482 | 121 |
+
+About 27,800 comparisons with random rules and inputs found no difference from a serial scan. Workers
+returned the tokens in about 2,200 of them. The others used a serial scan or ended in the same lexical error.

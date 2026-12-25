@@ -5,7 +5,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
-- **Changed** — `parallel_tokens` is faster than a serial scan again for generated lexers with array tokens. With four workers and YJIT, the TOML example takes about 10 ms for 1.3 MB, down from 48 ms. A serial scan takes 19 ms. Lexers whose serial scan is faster than workers now use it.
+- **Changed** — `parallel_tokens` is faster than a serial scan again for generated lexers. With four workers and YJIT, the TOML example takes about 10 ms for 1.3 MB, down from 48 ms. A serial scan takes 19 ms. Lexers from 4.0.0 and later benefit without regeneration. Lexers whose serial scan is faster than workers now use it.
 - **Changed** — On Windows with CRuby 4.1 or later, `parallel_tokens` uses Ractors again while the program has another live thread. CRuby 4.1 fixes the hang that 4.2.1 works around.
 
 ## [4.2.1](https://github.com/ydah/flexr/compare/v4.2.0...v4.2.1) - 2026-12-25
