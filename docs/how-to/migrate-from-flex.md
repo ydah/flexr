@@ -9,7 +9,7 @@ flexr lexer.flexr -o lexer.rb
 ```
 
 Common rules and actions are translated, including `return`, `BEGIN`,
-`yyless`, `yymore`, `ECHO`, `yy_push_state`, `yy_pop_state`, and `|`. State
+`yyless`, `yymore`, `ECHO`, `REJECT`, `yy_push_state`, `yy_pop_state`, and `|`. State
 lists and `<STATE>{` blocks keep their meaning. The importer preserves header and footer text as
 Ruby comments where possible. Run the result through `flexr check` before
 loading it.
@@ -42,6 +42,16 @@ Flexr's normal behavior or only tune the generated C, such as `yylineno`,
 `noyywrap`, `nodefault`, `stack`, and `prefix`, need no translation. Any other option,
 such as `reentrant`, makes the import incomplete.
 
+A call of a function in your scanner, such as `{ count(); return(check_type()); }`, becomes
+`count(); emit check_type()`. The importer adds a method for each function, which raises an error until
+you write its body in Ruby. It reports each function once:
+
+```text
+warning: FLEXR-TODO: write the function count as a method of the lexer
+```
+
+A function that returns a token type must return the symbol, such as `:IDENTIFIER`.
+
 Other C actions are reported as `FLEXR-TODO`; the command returns status 1
 and does not create or overwrite the requested output file. Add `--draft` to
 write the file anyway:
@@ -55,7 +65,7 @@ Replace each one with Ruby and run `flexr check`. Also review rule overlaps: fle
 longest-match semantics, which can differ from a flex specification that relies
 on rule order.
 
-The importer does not translate `REJECT`. For this flex rule:
+The importer translates `REJECT` without a condition. For this flex rule, however:
 
 ```text
 [0-9]+[a-z]+    { if (is_unit(yytext)) return SIZE; REJECT; }

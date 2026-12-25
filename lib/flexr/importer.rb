@@ -27,14 +27,21 @@ module Flexr
     C_TOKEN = %r{"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*}m
     C_EXPRESSION = /(?:'(?:\\.|[^'\\])*'|[^;'])+/
     LINE_COUNTER = /(?:\+\+\s*(\w*line\w*)|\b(\w*line\w*)\s*\+\+)\s*(?:;|\z)/i
-    EMITTED_TYPE = /:\w+|'(?:\\['\\]|[^'\\])'|"\\\w"|text\[0\]/
-    EMITTED_VALUE = /text(?:\.to_[if](?:\(\d+\))?)?|-?\d+/
-    TRANSLATED_STATEMENT = /emit\ #{EMITTED_TYPE}(?:,\ (?:#{EMITTED_VALUE}))?|skip|echo|more|pop_state|
-                            less\((?:text\.bytesize|[\d\s+-])+\)|(?:begin|push)_state\ :\w+/x
+    # A call of a function that the flex scanner defines, with arguments that Ruby reads the same way.
+    CALL_ARGUMENT = /text(?:\.bytesize|\[0\])?|lineno|-?\d+|"(?:\\.|[^"\\#])*"|'[^'\\]'/
+    CALL = /(?<![.\w])([A-Za-z_]\w*)\(\s*(?:#{CALL_ARGUMENT}(?:\s*,\s*#{CALL_ARGUMENT})*)?\s*\)/
+    RESERVED_CALL = /\A(?:yy(?!error\z)\w*|unput|input|if|while|for|switch|sizeof|return|alias|and|begin|class|def|defined|end|ensure|
+                        false|in|module|next|nil|not|or|redo|rescue|retry|self|super|then|true|undef|unless|until|when|yield)\z/x
+    EMITTED_TYPE = /:\w+|'(?:\\['\\]|[^'\\])'|"\\\w"|text\[0\]|#{CALL}/
+    EMITTED_VALUE = /#{CALL}|text(?:\.to_[if](?:\(\d+\))?)?|-?\d+/
+    TRANSLATED_STATEMENT = /emit\ (?:#{EMITTED_TYPE})(?:,\ (?:#{EMITTED_VALUE}))?|skip|echo|more|pop_state|reject!|
+                            less\((?:text\.bytesize|[\d\s+-])+\)|(?:begin|push)_state\ :\w+|#{CALL}/x
+    EFFECT_BEFORE_REJECT = /\b(?:emit|echo|more|less|\w+_state)\b.*\breject!/m
     TRANSLATED_ACTION = /\A\s*(?:(?:#{TRANSLATED_STATEMENT})?\s*(?:[;\n]\s*|\z))*\z/
     PATTERN_LITERAL = /[^\[\](){}|*+?.^$\\]/
     private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN,
-                     :FLEX_PATTERN, :REGEXP_TOKEN, :LETTERS, :C_EXPRESSION,
+                     :FLEX_PATTERN, :REGEXP_TOKEN, :LETTERS, :C_EXPRESSION, :CALL_ARGUMENT, :CALL, :RESERVED_CALL,
+                     :EFFECT_BEFORE_REJECT,
                      :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
     def self.import(path, from: nil)
@@ -145,6 +152,14 @@ module Flexr
         elsif @flex && @scopes.empty? && line.match?(/\A[ \t]/)
           warn_incomplete("C code between rules is not imported: #{line.strip}")
           next
+        end
+
+        if @flex && line.strip.match?(/\A<[^<>]+>\z/)
+          brace = (index...lines.length).find { |number| !lines[number].strip.empty? }
+          if brace && lines[brace].strip == "{"
+            line = "#{line.strip}{"
+            index = brace + 1
+          end
         end
 
         if (scope = line.strip[/\A<[^<>]+>(?=\{\z)/])
@@ -420,7 +435,7 @@ module Flexr
       end
       translated = translate_c(body, eof: eof)
       complete = if @flex
-        translated.match?(TRANSLATED_ACTION)
+        translated.match?(TRANSLATED_ACTION) && !translated.match?(EFFECT_BEFORE_REJECT) && calls_imported?(translated)
       else
         translated.match?(/\A\s*(?:emit\b|skip\b|echo\b|more\b|less\b|begin_state\b|[A-Za-z_]\w*\s*=|#|\z)/)
       end
@@ -433,8 +448,26 @@ module Flexr
       [action.empty? ? "skip" : action, true]
     end
 
+    # Whether each called function can become a method of the lexer.
+    def calls_imported?(translated)
+      names = translated.scan(/#{C_TOKEN}|(#{CALL})/).filter_map(&:last) - %w[less]
+      return false if names.any? { |name| name.match?(RESERVED_CALL) || Lexer.method_defined?(name) || Lexer.private_method_defined?(name) }
+
+      (names - (@functions ||= [])).uniq.each do |name|
+        @functions << name
+        warn_incomplete("FLEXR-TODO: write the function #{name} as a method of the lexer")
+      end
+      true
+    end
+
     def translate_c(body, eof:)
-      translated = body.dup
+      strings = []
+      # Numbers stand in for string literals, so that the changes below do not reach their text.
+      translated = body.gsub(C_TOKEN) do |token|
+        next token unless @flex && token.start_with?('"')
+
+        "\"#{(strings << token).size - 1}\""
+      end
       translated.gsub!(/\byytext\b/, "text")
       translated.gsub!(/\byyleng\b/, "text.bytesize")
       translated.gsub!(/\byylineno\b(?!\s*\+\+)/, "lineno")
@@ -447,6 +480,9 @@ module Flexr
       translated.gsub!(/\byymore\s*\(\s*\)/, "more")
       translated.gsub!(/\bECHO\b/, "echo")
       if @flex
+        translated.gsub!(/\bREJECT\b/, "reject!")
+        translated.gsub!(/\b(?:break|continue)\s*;/, "skip;")
+        translated.gsub!(/\b([A-Za-z_]\w*)\s+\((?=[^()]*\)\s*(?:[;)]|\z))/) { |call| call.match?(/\Areturn\b/) ? call : "#{::Regexp.last_match(1)}(" }
         translated.gsub!(LINE_COUNTER) do
           @warnings << "dropped line counter #{::Regexp.last_match(1) || ::Regexp.last_match(2)}; the lexer tracks lineno"
           ""
@@ -458,7 +494,8 @@ module Flexr
         end
       end
       translated.gsub!(/\breturn\b\s*(#{C_EXPRESSION});?\s*/) { "emit #{token_expression(::Regexp.last_match(1))}\n" }
-      translated.gsub(/\breturn\s*;/, "skip\n")
+      translated.gsub!(/\breturn\s*;/, "skip\n")
+      translated.gsub(/"(\d+)"/) { |number| strings.fetch(::Regexp.last_match(1).to_i, number) }
     end
 
     def state_expression(name)
@@ -473,6 +510,7 @@ module Flexr
       when /\Astrto(?:l|ll|ul|ull)\s*\(\s*text\s*,\s*(?:NULL|0)\s*,\s*(8|10|16)\s*\)\z/
         ::Regexp.last_match(1) == "10" ? "text.to_i" : "text.to_i(#{::Regexp.last_match(1)})"
       when /\A(?:atof\s*\(\s*text|strtod\s*\(\s*text\s*,\s*(?:NULL|0))\s*\)\z/ then "text.to_f"
+      when /\A#{CALL}\z/ then expression.strip
       end
     end
 
@@ -484,7 +522,13 @@ module Flexr
       lines << "%%"
       @rules.each { |rule| lines << render_rule(rule[:states], rule[:pattern], rule[:action]) }
       @eof_rules.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
-      lines.push("%%", "class #{@class_name || 'Lexer'} < Flexr::Lexer", "end", "").join("\n")
+      lines.push("%%", "class #{@class_name || 'Lexer'} < Flexr::Lexer", *function_stubs, "end", "").join("\n")
+    end
+
+    def function_stubs
+      (@functions || []).flat_map do |name|
+        ["  def #{name}(*)", "    raise #{"FLEXR-TODO: write the function #{name} in Ruby".inspect}", "  end"]
+      end
     end
 
     def render_rule(states, pattern, action)
@@ -494,7 +538,7 @@ module Flexr
 
     def token_expression(value)
       value = value.strip
-      value = value[1...-1].strip if @flex && value.match?(/\A\([^()]*\)\z/)
+      value = value[1...-1].strip if @flex && value.match?(/\A\((?:[^()]|\([^()]*\))*\)\z/)
       return ":#{value}" if value.match?(/\A[A-Za-z_]\w*\z/)
       return value unless @flex
       return "text[0]" if value.match?(/\A(?:\*\s*text|text\s*\[\s*0\s*\])\z/)

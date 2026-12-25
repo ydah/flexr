@@ -8,6 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - **Fixed** — A pattern with text such as `#{name}` or `#$x` no longer runs as Ruby code when a generated lexer loads. It now matches the text, as it did in runtime lexers.
 - **Fixed** — A quantifier after another one, as in `x{2}{3}` or `x+*`, repeats the repetition as in Ruby. Flexr read the second one as plain text without an error.
 - `flexr import` accepts flex patterns that can match an empty string, such as `[^*\n]*`, and keeps the meaning of `(?x:...)`, `(?#...)`, repeated quantifiers, and `{-}` without case. It was compared with flex 2.6.4 on random rules and input.
+- `flexr import` translates calls of functions that the flex scanner defines, such as `count(); return(check_type());`. It adds a method to write for each function, instead of a `FLEXR-TODO` for each rule. It also translates `REJECT;`, `break;`, and `continue;`, and reads a state block whose `{` is on the line after `<STATE>`.
 - Generated lexers with trailing context, such as `[a-z]+/[ ;]`, run `tokens` more than 10 times as fast. They now match the context in the fast loop. Regenerate your lexers to get this.
 - Runtime lexers with such trailing context run about 4 to 5 times as fast.
 

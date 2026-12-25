@@ -129,7 +129,9 @@ RSpec.describe Flexr::CLI do
         "a"      |
         "b"      return LETTER;
         "<"      BEGIN BODY;
-        <BODY>{
+        <BODY>
+
+        {
           ">"    {
             BEGIN(INITIAL);
             return CLOSE;
@@ -269,6 +271,50 @@ RSpec.describe Flexr::CLI do
       lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
       expect(lexer.new("ab").tokens).to eq([[:ID, "ab"]])
       expect { lexer.new("1").tokens }.to raise_error(RuntimeError, /FLEXR-TODO.*count = 1/)
+    end
+  end
+
+  it "imports calls of the scanner's own functions as methods to write" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, <<~'LEX')
+        %{
+        void count(); int check_type();
+        %}
+        %%
+        "if"      { count(); return(IF); }
+        [a-z]+    { count (); return(check_type()); }
+        [0-9]+    { yylval.n = value(yytext, 10); return NUMBER; }
+        "@"       REJECT;
+        "!"       { yyerror("no return value: yytext"); break; }
+        "#"       { yyerror("#{1}"); }
+        "$"       { unput('x'); }
+        "%"       { exit(1); }
+        "&"       { ECHO; REJECT; }
+        .|\n      { count(); }
+      LEX
+
+      status, _output, errors = run_cli("import", path, "--draft", "-o", output_path)
+      expect(status).to eq(1)
+      expect(errors.lines(chomp: true)).to eq([
+        *%w[count check_type value yyerror].map { |name| "warning: FLEXR-TODO: write the function #{name} as a method of the lexer" },
+        *["yyerror(\"\#{1}\");", "unput('x');", "exit(1);", "ECHO; REJECT;"].map do |action|
+          "warning: FLEXR-TODO: manual action translation required: #{action}"
+        end
+      ])
+
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect { lexer.new("if").tokens }.to raise_error(RuntimeError, "FLEXR-TODO: write the function count in Ruby")
+      messages = []
+      lexer.class_eval do
+        define_method(:count) { nil }
+        define_method(:check_type) { :NAME }
+        define_method(:value) { |digits, base| digits.to_i(base) }
+        define_method(:yyerror) { |message| messages << message }
+      end
+      expect(lexer.new("if ab 12!@").tokens).to eq([[:IF, "if"], [:NAME, "ab"], [:NUMBER, 12]])
+      expect(messages).to eq(["no return value: yytext"])
     end
   end
 
