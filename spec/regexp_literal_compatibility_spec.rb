@@ -64,7 +64,8 @@ RSpec.describe "literal regexp syntax" do
   end
 
   it "folds the characters without a property in a class that ignores case" do
-    inputs = %w[a A 1 é É あ ǅ ǆ]
+    # Ruby 3.4 folds properties only in ASCII. Flexr folds as Ruby 4.0 does.
+    inputs = RUBY_VERSION < "4.0" ? %w[a A 1 あ] : %w[a A 1 é É あ ǅ ǆ]
     ['[\P{Ll}]', '[^\P{Ll}]', '[\p{^Lu}]', '[^\P{Lt}a]', '[\P{Ll}&&a-z]', '\P{Ll}'].each do |source|
       native = Regexp.new("\\A#{source}\\z", Regexp::IGNORECASE)
       dfa = Flexr.compile_pattern(Regexp.new(source, Regexp::IGNORECASE))
