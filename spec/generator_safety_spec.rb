@@ -172,7 +172,7 @@ RSpec.describe "generated artifact safety" do
         # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 512 bytes for the generated next_token loop, 256 bytes for the expectation and location caches, and 1 KiB for loading an IO and finding character boundaries in invalid UTF-8.
         expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (22 * 1024) + 512 + 256 + 1024
         expect(incremental_bytes).to be < 14 * 1024
-        expect(parallel_bytes).to be < 17 * 1024
+        expect(parallel_bytes).to be < 18 * 1024
         expect(tape_bytes).to be < 12 * 1024
         expect(generated).not_to include("\r\n", "module Keywords", "module Firstmatch", "def push_input(", "module Indentation", "module Captures", "module DelegatedTokens", "def scan_until(")
         expect(generated).not_to include(

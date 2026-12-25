@@ -51,8 +51,16 @@ module Flexr
 
         spec = lexer_class.__flexr_spec
         spec.backend != :firstmatch && spec.eof_rules.empty? && !spec.options[:input_stack] &&
-          spec.rules.all? { |rule| rule.emit? || rule.skip? } &&
+          (spec.rules.all? { |rule| rule.emit? || rule.skip? } || simple_actions?(lexer_class)) &&
           (spec.encoding != Encoding::UTF_8 || input.b.force_encoding(Encoding::UTF_8).valid_encoding?)
+      end
+
+      # The generated loop has a type for each action that only emits the text or a plain conversion of it.
+      def self.simple_actions?(lexer_class)
+        return false unless lexer_class.const_defined?(:FLEXR_BATCH_TYPES) && String.instance_method(:upcase).source_location.nil?
+
+        types = lexer_class.const_get(:FLEXR_BATCH_TYPES)
+        lexer_class.__flexr_rules.each_with_index.all? { |rule, index| rule.skip? || types[index] }
       end
 
       # A serial scan collects these tokens in one loop, which is faster than joining worker tapes.
@@ -113,7 +121,7 @@ module Flexr
         nil while lexer.__send__(:__flexr_generated_token_chunk, source, limit, tables, tokens, progress)
         tokens if progress.first == limit
       end
-      private_class_method :eligible?, :batched?, :sliceable?, :context_free?, :slice_tokens
+      private_class_method :eligible?, :simple_actions?, :batched?, :sliceable?, :context_free?, :slice_tokens
 
       def self.scan_chunk(lexer_class, source, chunk, filename, type_ids)
         # Layout and the previous token are unknown at a seed, so those lexers

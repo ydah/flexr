@@ -3,6 +3,10 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+- **Changed** — `parallel_tokens` uses workers for generated lexers whose actions emit a plain conversion, such as `emit :NUMBER, text.to_i`. With four workers and YJIT, it takes about half the time of a serial scan for array tokens and a third for struct tokens.
+
 ## [4.2.2](https://github.com/ydah/flexr/compare/v4.2.1...v4.2.2) - 2026-12-25
 
 - **Changed** — `parallel_tokens` is faster than a serial scan again for generated lexers. With four workers and YJIT, the TOML example takes about 10 ms for 1.3 MB, down from 48 ms. A serial scan takes 19 ms. Lexers from 4.0.0 and later benefit without regeneration. Lexers whose serial scan is faster than workers now use it.

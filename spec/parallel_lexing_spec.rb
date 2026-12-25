@@ -147,6 +147,29 @@ RSpec.describe "parallel lexing" do
     expect(lexer.parallel_tokens("word" * 12, workers: 3, min_bytes: 0)).to eq(lexer.new("word" * 12).tokens)
   end
 
+  { "text.to_i" => 3, "text.to_i + 0" => 0 }.each do |value, workers|
+    it "starts #{workers} workers for an action that emits #{value}", :requires_ractors do
+      Dir.mktmpdir("flexr-parallel-") do |directory|
+        specification = File.join(directory, "values.flexr")
+        File.write(specification, <<~FLEXR)
+          %%
+          [0-9]+  emit :INTEGER, #{value}
+          [a-zé]+  emit(:NAME, text.upcase)
+          \\n  skip
+          %%
+          class ParallelValuesLexer < Flexr::Lexer
+          end
+        FLEXR
+        artifact = File.join(directory, "values.rb")
+        File.write(artifact, Flexr::Generator.new(specification).generate)
+        lexer = load_fixture(artifact)::ParallelValuesLexer
+
+        expect(Ractor).to receive(:new).exactly(workers).times.and_call_original
+        expect(lexer.parallel_tokens("é\n12\n" * 40, workers: 3, min_bytes: 0)).to eq([[:NAME, "É"], [:INTEGER, 12]] * 40)
+      end
+    end
+  end
+
   # Workers scan slices, or join scans of the whole input in standalone lexers with struct tokens.
   # A match that depends on text around it needs the whole input, and the serial loop is faster there.
   [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:table, false, :struct, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 3],

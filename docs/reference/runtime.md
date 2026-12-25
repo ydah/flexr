@@ -169,12 +169,15 @@ String. The caller specifies a positive number of workers and a nonnegative
 minimum input size in bytes.
 
 On CRuby 4.0.6 and later, table and direct lexers with declarative `emit:` and
-`skip:` rules can use Ractors. Flexr chooses one of these methods:
+`skip:` rules can use Ractors. In a generated lexer, an action can also emit
+`true`, `false`, `nil`, `text.to_i`, `text.to_f`, `text.upcase`, or
+`text.byteslice(1...-1)`, as in `emit :NUMBER, text.to_i`. Flexr chooses one of these methods:
 
 - **Separate slices.** Generated lexers use this method when no rule depends on
   text around its match. Standalone lexers use it for `:array` tokens. Flexr cuts
   the input after newlines where every token must end, and each worker scans one
-  slice.
+  slice. A token that can contain a newline, such as `"[^"]*"`, can leave no such
+  place. The scan is then serial.
 - **A serial scan.** Other lexers whose tokens `tokens` collects in one fast loop
   use it. Workers would take longer. Most runtime lexers belong here, and so do
   most generated lexers with anchors, lookaround, or trailing context.
