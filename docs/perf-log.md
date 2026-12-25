@@ -1610,3 +1610,21 @@ The setup is the one above, with 4.1.0 as the base, at a load average between 20
 
 The artifact of this lexer grows from 21.8 to 25.5 KB. Lexers without trailing context do not change.
 With `[a-z]+/[a-z]*;` and words of 1,000 to 8,000 letters, both versions take the same, linear time.
+
+## Trailing context in runtime lexers (2026-12-25)
+
+The scan that checks only the last accepting state also gave up where trailing context could start.
+It now compares each such body itself. After 256 bytes of context in one token, the general
+scan takes over, so the time stays linear in the length of a word.
+
+Times are nanoseconds for each token with `tokens` on one lexer with a rule for `[a-z]+` as well: the median
+(range) of five alternating processes, at a load average between 20 and 32.
+
+| Rule and input | Before | After |
+| --- | ---: | ---: |
+| `[a-z]+/[ ;]`, 6 letters, YJIT | 4,986 (4,727–6,248) | 950 (889–1,070) |
+| `[a-z]+/[ ;]`, 6 letters, no JIT | 17,763 (14,815–20,383) | 4,282 (3,883–4,396) |
+| `[a-z]+/[a-z]*;`, 12 letters and `;`, YJIT | 18,028 (16,382–18,544) | 4,108 (3,892–4,496) |
+| `[a-z]+/[a-z]*;`, 40 letters without `;`, YJIT | 54,772 (51,261–66,721) | 59,874 (54,557–76,432) |
+
+The last row passes the limit in each word, so it pays for both scans.

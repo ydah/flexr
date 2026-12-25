@@ -4,11 +4,13 @@ module Flexr
   module Runtime
     # Anchors, lookaround, and trailing context need conditions at the end of
     # a match. The longest match wins, so this scan checks only the last
-    # accepting state. The full scan handles a failed condition and a body
-    # whose trailing context can start at the next byte.
+    # accepting state. It compares each body whose trailing context can start
+    # at the next byte. The full scan handles a failed condition and trailing
+    # context that is long or has conditions.
     module LastAcceptance
-      # The rule of a state without conditions, whether other rules have them, and the DFAs of trailing contexts.
-      Outcome = Struct.new(:rule, :conditional, :trailers) unless const_defined?(:Outcome, false)
+      # The rule of a state without conditions, whether other rules have them, the DFAs of trailing contexts,
+      # and the rules with those DFAs if none of them has conditions.
+      Outcome = Struct.new(:rule, :conditional, :trailers, :trailing) unless const_defined?(:Outcome, false)
       private_constant :Outcome
 
       def scan(expected = nil)
@@ -54,11 +56,12 @@ module Flexr
       def acceptance_outcome(acceptances)
         trailing, others = acceptances.partition { |acceptance| @rules.fetch(acceptance.rule_index).trailing }
         conditional = others.any? { |acceptance| acceptance.bol_only || acceptance.end_anchor }
-        trailers = trailing.map do |acceptance|
-          rule = @rules.fetch(acceptance.rule_index)
-          rule.trailing_dfa || trailing_dfa(rule.trailing)
-        end
-        Outcome.new(others.first && @rules.fetch(others.first.rule_index), conditional, (trailers unless trailers.empty?))
+        trailing_rules = trailing.map { |acceptance| @rules.fetch(acceptance.rule_index) }
+        trailers = trailing_rules.map { |rule| rule.trailing_dfa || trailing_dfa(rule.trailing) }
+        plain = trailers.none?(&:starts) &&
+          (trailing + trailers.flat_map { |dfa| dfa.accepts.to_a.flatten }).none? { |entry| entry.bol_only || entry.end_anchor }
+        Outcome.new(others.first && @rules.fetch(others.first.rule_index), conditional,
+                    (trailers unless trailers.empty?), (trailing_rules.zip(trailers) if plain))
       end
 
       def trailer_starts?(trailers, source, body_end, position)

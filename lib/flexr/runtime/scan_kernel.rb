@@ -244,16 +244,31 @@ module Flexr
           .push("private :scan_fixed_source")
       end
 
+      # Bytes of trailing context that a token can read before the linear scan takes over.
+      TRAILING_STEPS = 256
+
       # Longest match over a fixed source whose last accepting state has end conditions.
       def last_acceptance_source(layouts)
         accept = ["next unless acceptance", "outcome = outcomes[current]", "if outcome.trailers",
-                  "  return if trailer_starts?(outcome.trailers, source, cursor, position)", "  next unless outcome.rule", "end",
+                  "  if trailer_starts?(outcome.trailers, source, cursor, position)", "    return unless outcome.trailing",
+                  "    outcome.trailing.each do |rule, trailer|", "      state = trailer.start", "      ending = cursor",
+                  "      total = nil",
+                  "      while (byte = source.getbyte(ending)) && (state = trailer.transition(state, byte))",
+                  "        return if (trailing_steps -= 1).zero?",
+                  "        ending += 1", "        total = ending unless trailer.accepts[state].empty?", "      end",
+                  "      next if !total || total < trailed_total || (total == trailed_total && rule.loses_priority_tie?(trailed))",
+                  "      trailed = rule", "      trailed_end = cursor", "      trailed_total = total", "    end", "  end",
+                  "  next unless outcome.rule", "end",
                   "winner = outcome", "winner_state = current", "winner_end = cursor"]
-        tail = ["return unless winner",
+        tail = ["if trailed && (!winner || trailed_total >= winner_end)",
+                "  if !winner || trailed_total > winner_end || (!winner.conditional && winner.rule.loses_priority_tie?(trailed))",
+                "    return reusable_match(trailed, position, trailed_end, trailed_total)", "  end",
+                "  return if winner.conditional", "end", "return unless winner",
                 "return consider_acceptances(machine, winner_state, winner_end, position, @lexer.buffer, nil) if winner.conditional",
                 "reusable_match(winner.rule, position, winner_end, winner_end)"]
         head = ["def scan_last_acceptance(machine, position, source, outcomes)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
-                "  current = @lexer.__flexr_dfa_start(dfa, position)", "  winner = nil"]
+                "  current = @lexer.__flexr_dfa_start(dfa, position)", "  winner = nil", "  trailed = trailed_end = nil",
+                "  trailed_total = position", "  trailing_steps = #{TRAILING_STEPS}"]
         [*fixed_scanner(layouts, head, accept: accept, tail: tail), ""].join("\n")
       end
 

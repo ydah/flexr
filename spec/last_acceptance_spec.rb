@@ -6,6 +6,10 @@ RSpec.describe "matches with end conditions" do
   rules = {
     "trailing context" => ["[a-z]+/[ ]*\\(  emit :CALL", [%i[CALL ID ID]], "f (g) h"],
     "a trailer that starts but does not match" => ["[a-z]+/ab  emit :BODY", [%i[BODY ID ID]], "xab abz"],
+    "competing bodies of trailing context" => ["[a-z]+/[a-z]*;  emit :BODY", [%i[BODY ID]], "abc; de"],
+    "a trailer as long as another match" => ["ab/cd  emit :SHORT", [%i[SHORT ID ID]], "abcd abcde"],
+    "a trailer beyond the step limit" => ["[a-z]+/[a-z]*;  emit :BODY", [%i[BODY ID]], "#{'a' * 300}; de"],
+    "a trailer with a condition" => ["[a-z]+/;$  emit :LAST", [%i[ID LAST]], "ab;c;"],
     "lookahead" => ["[a-z]+(?=\\()  emit :CALL", [%i[CALL ID ID]], "f(g) h"],
     "a failed condition on the longest match" => ["[a-z]+[0-9]+$  emit :LAST", [%i[ID LAST]], "ab1 ab1"],
     "a line start" => ["^[a-z]+  [priority: 1] emit :FIRST", [%i[FIRST ID FIRST]], "ab cd\nab"],

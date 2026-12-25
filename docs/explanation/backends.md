@@ -62,6 +62,7 @@ loops only if the whole input fits in `max_lookahead_size`.
 With trailing context, a shorter text can win, so the loops compare each accepting
 state that the match passes. They leave a match to the general scan if it reads more
 than 64 bytes of context, or if the context contains an anchor, `\b`, or lookaround.
+Runtime lexers do the same with a limit of 256 bytes for each token.
 
 Explicit `accel :strscan` also derives complete-token expressions from the DFA.
 For each starting-byte branch, all accepting states must select the same rule.
