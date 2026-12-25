@@ -188,8 +188,10 @@ module Flexr
         return FAIL if predicate == FAIL || body == FAIL
         return body if predicate == UNIVERSE
 
-        kind, nested, tail = @expressions.fetch(body)
+        kind, nested, tail = expression = @expressions.fetch(body)
         return guard(intersection([predicate, nested]), tail) if kind == :guard
+        # Keeps the same predicate from piling up around the terms of a repeated lookahead.
+        return union(expression.drop(1).map { |part| guard(predicate, part) }) if kind == :union
 
         term(:guard, [predicate, body]) { |left| intersection([predicate, nullability(body, left)]) }
       end
