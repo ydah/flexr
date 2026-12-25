@@ -10,6 +10,9 @@ RSpec.describe "parallel lexing" do
     skip "requires CRuby 4.0.6 or newer" unless parallel_ruby
   end
 
+  # A lookbehind keeps a runtime lexer out of the serial token loop, so workers scan and the coordinator joins.
+  joined_rule = proc { rule(/(?<=@)#/, emit: :TAGGED) }
+
   def count_coordinator_scans(&)
     count = 0
     trace = TracePoint.new(:call) do |event|
@@ -24,6 +27,7 @@ RSpec.describe "parallel lexing" do
       rule(/[a-z]+/, emit: :WORD)
       rule("\n", emit: :NEWLINE)
       rule(/ +/, skip: true)
+      instance_exec(&joined_rule)
     end
     input = "alpha beta\n" * 12
     expected = lexer.new(input).tokens
@@ -42,6 +46,7 @@ RSpec.describe "parallel lexing" do
       rule("é", emit: :SINGLE)
       rule("!", emit: :MARK)
       rule("\n", emit: :NEWLINE)
+      instance_exec(&joined_rule)
     end
     input = "#{'é' * 2350}!\n#{'éééé!' * 811}!!!!!"
     expected = lexer.new(input, filename: "blocks.txt").tokens
@@ -66,7 +71,10 @@ RSpec.describe "parallel lexing" do
     it "#{parallel ? 'starts Ractors' : 'uses the serial path'} on Windows CRuby #{version} while another thread is alive" do
       stub_const("RUBY_VERSION", version)
       stub_const("RUBY_PLATFORM", "x64-mingw-ucrt")
-      lexer = Class.new(Flexr::Lexer) { rule(/./, emit: :LETTER) }
+      lexer = Class.new(Flexr::Lexer) do
+        rule(/./, emit: :LETTER)
+        instance_exec(&joined_rule)
+      end
       input = "word" * 12
       expected = lexer.new(input).tokens
       thread = Thread.new { sleep }
@@ -120,6 +128,7 @@ RSpec.describe "parallel lexing" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/[a-z]+/, emit: :WORD)
       rule("\n", skip: true)
+      instance_exec(&joined_rule)
     end
     input = "#{"word\n" * 12}?"
 
@@ -131,19 +140,30 @@ RSpec.describe "parallel lexing" do
     }
   end
 
-  [[:table, false], [:direct, true]].each do |backend, standalone|
-    it "matches a full scan in generated #{backend} mode with standalone=#{standalone}" do
-      source = <<~'RUBY'
-        %token_kind struct
+  it "keeps the serial path for runtime lexers whose serial scan collects tokens in one loop" do
+    lexer = Class.new(Flexr::Lexer) { rule(/./, emit: :LETTER) }
+
+    expect(Ractor).not_to receive(:new)
+    expect(lexer.parallel_tokens("word" * 12, workers: 3, min_bytes: 0)).to eq(lexer.new("word" * 12).tokens)
+  end
+
+  # Workers scan separate slices for array tokens and the whole input for struct tokens.
+  # A match that depends on text around it needs the whole input, and the serial loop is faster there.
+  [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 3],
+   [:table, false, :array, "^é+  emit :LINE_START", 0], [:table, false, :array, "é+$  emit :LINE_END", 0],
+   [:table, false, :array, "é+(?=!)  emit :MARKED", 0], [:table, false, :array, "\\Aé+  emit :FIRST", 0]].each do |backend, standalone, kind, extra, workers|
+    it "matches a full scan in generated #{backend} mode with standalone=#{standalone}, #{kind} tokens and #{extra.inspect}" do
+      source = <<~FLEXR
+        %token_kind #{kind}
         %%
-        ^é+  emit :LINE_START
+        #{extra}
         é+  emit :WORD
         "!"  emit :MARK
-        \r?\n  skip
+        \\r?\\n  skip
         %%
         class ParallelParityLexer < Flexr::Lexer
         end
-      RUBY
+      FLEXR
       runner = <<~'RUBY'
         load ARGV.fetch(0)
         started = 0
@@ -152,12 +172,20 @@ RSpec.describe "parallel lexing" do
           started += 1
           launch.call(*args, **kwargs, &block)
         end
+        scan = ->(input, **options) { ParallelParityLexer.parallel_tokens(input, workers: 3, min_bytes: 0, **options) }
         input = "éé!é\r\n" * 30 + "é!é"
         expected = ParallelParityLexer.new(input, filename: "lines.txt").tokens
-        actual = ParallelParityLexer.parallel_tokens(input, workers: 3, min_bytes: 0, filename: "lines.txt")
-        abort "parallel tokens differ" unless actual == expected
-        expected_workers = Integer(ARGV.fetch(1))
+        2.times { abort "parallel tokens differ" unless scan.call(input, filename: "lines.txt") == expected }
+        expected_workers = Integer(ARGV.fetch(1)) * 2
         abort "expected #{expected_workers} Ractors, started #{started}" unless started == expected_workers
+
+        broken = "éé!é\n" * 30 + "?" + "é\n" * 30
+        errors = [-> { ParallelParityLexer.new(broken, filename: "bad.txt").tokens }, -> { scan.call(broken, filename: "bad.txt") }].map do |run|
+          run.call && abort("missing lexical error")
+        rescue Flexr::LexError => error
+          [error.message, error.byte_pos, error.line, error.filename]
+        end
+        abort "errors differ: #{errors.inspect}" unless errors.uniq.size == 1
       RUBY
 
       Dir.mktmpdir("flexr-parallel-") do |directory|
@@ -167,7 +195,7 @@ RSpec.describe "parallel lexing" do
         Flexr::Generator.new(specification, output: artifact, options: {backend: backend, standalone: standalone}).generate
         command = [RbConfig.ruby, *(standalone ? ["--disable-gems"] : %w[-Ilib -rflexr])]
         environment = standalone ? {"BUNDLER_SETUP" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil} : {}
-        _output, error, status = Open3.capture3(environment, *command, "-e", runner, artifact, parallel_ruby ? "3" : "0")
+        _output, error, status = Open3.capture3(environment, *command, "-e", runner, artifact, parallel_ruby ? workers.to_s : "0")
 
         expect(status).to be_success, error
       end

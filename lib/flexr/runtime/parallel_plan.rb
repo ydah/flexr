@@ -15,7 +15,7 @@ module Flexr
 
       def initialize(lexer_class, input, workers:)
         compiled = lexer_class.compile!
-        @lexer_class = shareable_lexer(lexer_class, compiled)
+        @lexer_class = cached_copy(lexer_class, compiled)
         @bytes = input.b
         @utf8 = lexer_class.__flexr_config.encoding == Encoding::UTF_8
         machine = compiled.machines.fetch(:initial)
@@ -25,6 +25,18 @@ module Flexr
       end
 
       private
+
+      # One copy per compiled lexer keeps the code that YJIT compiled for the workers.
+      def cached_copy(original, compiled)
+        return shareable_lexer(original, compiled) if original.frozen? || !Ractor.main?
+
+        source, copy = original.instance_variable_get(:@__flexr_parallel_copy)
+        return copy if source.equal?(compiled)
+
+        shareable_lexer(original, compiled).tap do |created|
+          original.instance_variable_set(:@__flexr_parallel_copy, [compiled, created])
+        end
+      end
 
       def shareable_lexer(original, compiled)
         rules = compiled.rules.map do |rule|
@@ -38,6 +50,10 @@ module Flexr
         fields[:@__flexr_compiled] = copy
         fields[:@__flexr_rules] = rules
         original.dup.tap do |substitute|
+          if substitute.const_defined?(:FLEXR_BATCH_OWNER, false)
+            substitute.send(:remove_const, :FLEXR_BATCH_OWNER)
+            substitute.const_set(:FLEXR_BATCH_OWNER, substitute)
+          end
           shared = Ractor.make_shareable(fields, copy: true)
           shared.each do |name, value|
             substitute.instance_variable_set(name, value)

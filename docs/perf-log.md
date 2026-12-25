@@ -1628,3 +1628,33 @@ Times are nanoseconds for each token with `tokens` on one lexer with a rule for 
 | `[a-z]+/[a-z]*;`, 40 letters without `;`, YJIT | 54,772 (51,261–66,721) | 59,874 (54,557–76,432) |
 
 The last row passes the limit in each word, so it pays for both scans.
+
+## Parallel scans on separate slices (2026-12-25)
+
+`benchmark/parallel_lexing.rb` stopped loading when the examples moved to rule files in 4.0.0.
+It works again and shows that 4.0.0 made serial scans about six times faster, but not the workers.
+From then on, `parallel_tokens` took longer than `tokens` for most lexers.
+
+Workers now call `tokens` on their own slice when no match depends on text around it, and lexers with
+a fast serial loop that cannot do this stay serial. All runs use Ruby 4.0.10 on arm64-darwin25 with
+8 performance cores, at a load average between 8 and 13. Other programs used some of the cores.
+
+The benchmark with four workers and YJIT, as the median of seven runs (range) in milliseconds. The middle one of three processes:
+
+| Scan | Before | After |
+| --- | ---: | ---: |
+| `tokens` | 19.4 (18.1–20.6) | 19.6 (18.9–20.3) |
+| `parallel_tokens` | 48.0 (42.8–55.3) | 9.6 (7.8–24.5) |
+
+The same lexer by input size after the change, as the median in milliseconds:
+
+| Input | JIT | `tokens` | 2 workers | 4 workers | 8 workers |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 256 KB | YJIT | 3.7 | 2.2 | 2.0 | 1.6 |
+| 1 MB | YJIT | 14.0 | 8.6 | 5.6 | 5.2 |
+| 8 MB | YJIT | 121.5 | 75.3 | 48.9 | 43.1 |
+| 1 MB | none | 72.1 | 38.3 | 20.9 | 15.5 |
+| 8 MB | none | 592.3 | 314.0 | 167.5 | 108.0 |
+
+About 15,300 comparisons with random rules and inputs found no difference from a serial scan. Workers
+returned the tokens in about 1,100 of them. The others used a serial scan or ended in the same lexical error.

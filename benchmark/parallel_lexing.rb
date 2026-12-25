@@ -1,8 +1,14 @@
 # frozen_string_literal: true
 
 require "json"
-require_relative "../examples/toml/lexer.flexr"
+require "tempfile"
+require "flexr"
 
+Tempfile.create(["flexr-toml-", ".rb"]) do |file|
+  file.write(Flexr::Generator.new(File.expand_path("../examples/toml/lexer.flexr", __dir__)).generate)
+  file.close
+  load file.path
+end
 lexer = TomlExample::Lexer
 workers = Integer(ARGV.fetch(0, "4"), 10)
 input = (0...32_000).map { |i| "field_#{i} = \"value #{i} UTF-8 é\" # note\n" }.join.freeze

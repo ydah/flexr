@@ -27,6 +27,10 @@ module Flexr
           workers == 1 || input.bytesize < min_bytes || !eligible?(lexer_class, input, filename)
 
         source = String.new(input).freeze
+        tokens = slice_tokens(lexer_class, source, workers) if sliceable?(lexer_class)
+        return tokens if tokens
+        return lexer_class.new(source, filename: filename).tokens if batched?(lexer_class)
+
         plan = ParallelPlan.new(lexer_class, source, workers: workers)
         return lexer_class.new(source, filename: filename).tokens if plan.chunks.size <= 1
 
@@ -50,7 +54,49 @@ module Flexr
           spec.rules.all? { |rule| rule.emit? || rule.skip? } &&
           (spec.encoding != Encoding::UTF_8 || input.b.force_encoding(Encoding::UTF_8).valid_encoding?)
       end
-      private_class_method :eligible?
+
+      # A serial scan collects these tokens in one loop, which is faster than joining worker tapes.
+      def self.batched?(lexer_class)
+        return lexer_class.private_method_defined?(:__flexr_generated_token_batch) if lexer_class.__flexr_generated?
+
+        !lexer_class.__flexr_token_filters && context_free?(lexer_class)
+      end
+
+      # Workers can scan separate Strings when no match depends on text outside its own bytes.
+      # ponytail: struct tokens hold locations, so slices need a start position before they can produce them.
+      def self.sliceable?(lexer_class)
+        config = lexer_class.__flexr_config
+        lexer_class.__flexr_generated? && config.token_kind == :array && !config.options[:indentation] &&
+          !lexer_class.__flexr_token_filters && context_free?(lexer_class)
+      end
+
+      def self.context_free?(lexer_class)
+        compiled = lexer_class.compile!
+        dfa = compiled.machines.fetch(:initial).dfa
+        !dfa.starts && !dfa.context_dependent_end? && compiled.rules.none? do |rule|
+          rule.trailing || rule.capture_patterns ||
+            rule.pattern_conditions.any? { |condition| condition&.bol_only || condition&.end_anchor }
+        end
+      end
+
+      # Every token ends at a certified cut, so the tokens of the slices are the tokens of the input.
+      # Returns nil after a lexical error or without such a cut.
+      def self.slice_tokens(lexer_class, source, workers)
+        plan = ParallelPlan.new(lexer_class, source, workers: workers)
+        cuts = plan.chunks.select(&:certified).map { |chunk| chunk.seeds.first.position }
+        return if cuts.size <= 1
+
+        running = [*cuts, source.bytesize].each_cons(2).map do |from, to|
+          Ractor.new(plan.lexer_class, source.byteslice(from...to).freeze) do |worker_class, slice|
+            worker_class.new(slice).tokens
+          rescue StandardError
+            nil
+          end
+        end
+        batches = running.map(&:value)
+        batches.flatten(1) if batches.all?
+      end
+      private_class_method :eligible?, :batched?, :sliceable?, :context_free?, :slice_tokens
 
       def self.scan_chunk(lexer_class, source, chunk, filename, type_ids)
         # Layout and the previous token are unknown at a seed, so those lexers

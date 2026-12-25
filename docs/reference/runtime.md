@@ -169,13 +169,19 @@ String. The caller specifies a positive number of workers and a nonnegative
 minimum input size in bytes.
 
 On CRuby 4.0.6 and later, table and direct lexers with declarative `emit:` and
-`skip:` rules can use Ractors. Each worker sees the entire input and scans from
-a proposed start position. The coordinator checks the state and context at the join and
-relexes from the last confirmed boundary when a proposal fails. EOF has the
-same meaning for all workers. Workers can return packed token type IDs and
-byte ranges for simple declarative lexers. The coordinator materializes
-those tokens after the join. Runtime, generated, and standalone lexers
-support parallel scanning.
+`skip:` rules can use Ractors. Flexr chooses one of these methods:
+
+- **Separate slices.** Generated and standalone lexers with `:array` tokens use
+  this method when no rule depends on text around its match. Flexr cuts the input
+  after newlines where every token must end, and each worker scans one slice.
+- **A serial scan.** Other lexers whose tokens `tokens` collects in one fast loop
+  use it. Workers would take longer. Most runtime lexers belong here, and so do
+  most generated lexers with `:struct` tokens, anchors, lookaround, or trailing
+  context.
+- **Joined scans.** For the remaining lexers, each worker sees the entire input
+  and scans from a proposed start position. The coordinator checks the state and
+  context at the join and relexes from the last confirmed boundary when a proposal
+  fails. EOF has the same meaning for all workers.
 
 Earlier CRuby versions and other Ruby engines use ordinary serial scanning.
 Small inputs, a single worker, ordered `firstmatch` lexers, and opaque actions
