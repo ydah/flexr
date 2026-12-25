@@ -23,6 +23,22 @@ A one-line action can return `[kind, value]`. The kind can be a symbol,
 string, or `text`. The value can be a literal, `text`, or a call to
 `text.to_i`, `text.to_f`, or `text.to_sym` without arguments.
 
+Rules can name a state, and an action can be a state, `nil`, or
+`{ [:state, NAME] }`. oedipus_lex tries the rules without a state before the
+rules of an inclusive state, so the importer writes them in that order. Each
+transition still emits a `[:state, NAME]` token. If your parser does not read
+these tokens, remove the `emit(:state, ...)` calls.
+
+A pattern can use lookahead and `$`. A pattern that repeats one character, such
+as `/.*(?=$)/`, becomes `.+(?=$)`, because oedipus_lex repeats an empty match
+forever.
+
+The importer reports these forms:
+
+- Guard groups, predicates, and method actions
+- `option`, `inner`, and `start` sections, and superclasses
+- Lookbehind, `\b`, and `^`
+
 Unsupported input produces line-specific diagnostics and exits with status
 `1`. Use the reported lines to identify code that needs to move or change.
 The importer writes output only after the whole input passes validation.

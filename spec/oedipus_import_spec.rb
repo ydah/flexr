@@ -105,6 +105,39 @@ RSpec.describe "oedipus_lex import" do
     ])
   end
 
+  it "imports states, transitions, and lookahead like oedipus_lex 2.6.3" do
+    status, source, errors = import_source(<<~'REX')
+      class StatefulLexer
+      macro
+        NUMBER /\d+/
+      rule
+        :quote /x/       { [:shadowed, text] }
+        /rpn/            :RPN # sets the state
+        /"/              { [:state, :quote] }
+        /#.*(?=$)/
+        /#{NUMBER}/      { [:number, text.to_i] }
+        /[x\s]/
+        :quote /[^"\s]*(?=")/ { [:text, text] }
+        :RPN   /\s+/
+        :RPN   /#{NUMBER}(?!\d)/ { [:number2, text.to_i] }
+        :RPN   /alg/     nil # clears the state
+      end
+    REX
+    expect(status).to eq(0), errors
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", source))
+    expect(scope::StatefulLexer.new(%(1 # 2\nrpn 34 alg 5 "xab" 6)).tokens).to eq([
+      [:number, 1], %i[state RPN], [:number2, 34], [:state, nil], [:number, 5],
+      %i[state quote], [:text, "ab"], %i[state quote], [:number, 6]
+    ])
+  end
+
+  it "keeps a name in braces literal" do
+    status, source, errors = import_source("class BraceLexer\nrule\n  /{{NAME}}/ { [:BRACES, text] }\nend\n")
+    expect(status).to eq(0), errors
+    scope = Flexr::Source.load_ruby(Flexr::Source.ruby_source("lexer.flexr", source))
+    expect(scope::BraceLexer.new("{{NAME}}").tokens).to eq([[:BRACES, "{{NAME}}"]])
+  end
+
   it "rejects executable interpolation and extra statements in a returned pair" do
     input = <<~'REX'
       class OriginalLexer
@@ -138,9 +171,9 @@ RSpec.describe "oedipus_lex import" do
         active? /x/ handle_x
         : /y/
         | /y/ { [:Y, text] }
-        :STRING /z/ :STRING
+        :initial /z/ :STRING
         /a/ { [:A, Kernel.system("invalid")] }
-        /b/ nil
+        /b/ :MISSING
       end
     REX
 
@@ -171,8 +204,8 @@ RSpec.describe "oedipus_lex import" do
         /#{MISSING}/ { [:X, text] }
         /#{raise "do not run"}/ { [:X, text] }
         /^a/ { [:X, text] }
-        /a*/ { [:X, text] }
-        /a(?=b)/ { [:X, text] }
+        /(?:ab)*/ { [:X, text] }
+        /a(?<=b)/ { [:X, text] }
         /a/n { [:X, text] }
         /".*?"/ { [:X, text] }
       end
@@ -182,6 +215,6 @@ RSpec.describe "oedipus_lex import" do
 
     expect(status).to eq(1)
     expect(source).to be_empty
-    expect(errors).to include("MISSING", "interpolation", "anchor", "empty", "lookahead", "flag", "lazy quantifiers")
+    expect(errors).to include("MISSING", "interpolation", "anchor", "empty", "lookbehind", "flag", "lazy quantifiers")
   end
 end

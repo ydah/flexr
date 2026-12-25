@@ -13,6 +13,9 @@ module Flexr
                               never-interactive batch 8bit warn nowarn noline nodefault stack
                               outfile prefix header-file].freeze
     CLASS = /\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]/m
+    # One repeated character, alone or before lookahead.
+    REPEATED = /\A(\\[^bBAzZGKkgpP1-9]|#{CLASS}|[^\\()\[\]{}|*+?^$])\*(?=\z|\(\?=)/
+    LITERAL_NAME = /\\[pPu]\{[^}]*\}|\\.|\{(?=[A-Z][a-zA-Z0-9_]*\})/m
     REGEXP_ATOM = /\\.|#{CLASS}/m
     FLEX_ATOM = /\\(?:[0-7]{1,3}|x\h{1,2}|.)|"(?:\\.|[^"\\])*"|#{CLASS}/m
     FLEX_TOKEN = %r{#{FLEX_ATOM}|\{[^{}]*\}|\(\?[a-z-]*:|\(\?\#[^)]*\)|/\*.*?\*/|.}m
@@ -54,7 +57,9 @@ module Flexr
     end
 
     # Quote rule-file delimiters without doubling existing regexp escapes.
-    def self.rule_pattern(pattern)
+    def self.rule_pattern(pattern, references: false)
+      # A name in braces is literal in a Ruby regexp, but it refers to a definition in a rule file.
+      pattern = pattern.gsub(LITERAL_NAME) { |part| part.start_with?("\\") ? part : "\\{" } unless references
       pattern.gsub(%r{\\.|["/ \t]}) { |part| part.start_with?("\\") ? part : "\\#{part.tr("\t", 't')}" }
         .sub(/\A[<#]/) { |char| "\\#{char}" }
     end
@@ -283,12 +288,12 @@ module Flexr
         head = "(?:)"
       end
       head = "(?:#{head})" if anchored && head.include?("|")
-      body = "#{'^' if anchored}#{Importer.rule_pattern(head)}"
+      body = "#{'^' if anchored}#{Importer.rule_pattern(head, references: true)}"
       return [body] if slash >= tokens.length
 
       trailing, consuming = consuming_regexp(flex_regexp(tokens.drop(slash + 1)))
       patterns = []
-      patterns << "#{body}/#{Importer.rule_pattern(consuming)}" if consuming
+      patterns << "#{body}/#{Importer.rule_pattern(consuming, references: true)}" if consuming
       patterns << body unless consuming == trailing
       patterns
     end

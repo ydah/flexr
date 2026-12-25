@@ -14,6 +14,8 @@ module Flexr
       KIND = /#{SYMBOL}|#{STRING}|text/
       VALUE = /#{KIND}|#{NUMBER}|true|false|nil|text\.(?:to_i|to_f|to_sym)(?:\(\s*\))?/
       PAIR = /\A\[\s*(#{KIND})\s*,\s*(#{VALUE})\s*,?\s*\]\z/
+      TRANSITION = /:([A-Za-z_]\w*)|nil/
+      STATE_PAIR = /\A\[\s*:state\s*,\s*(#{TRANSITION})\s*,?\s*\]\z/
       BLOCK = /\A(?:\{(.*?)\}|do\b(.*?)\bend)\s*(?:#.*)?\z/
 
       def self.regexp(literal, macros)
@@ -38,6 +40,8 @@ module Flexr
         @source = source.force_encoding(Encoding::UTF_8)
         @macros = {}
         @rules = []
+        @states = {}
+        @targets = {}
         @warnings = []
       end
 
@@ -47,6 +51,7 @@ module Flexr
           warn_at(1, "add a lexer class declaration") unless @class_name
           warn_at(1, "close the specification with end") unless @closed
           warn_at(1, "add an importable rule to the rule section") if @rules.empty? && @warnings.empty?
+          @targets.except(*@states.keys).each { |name, number| warn_at(number, "state #{name} has no rules. Add a rule for it") }
         else
           warn_at(1, "convert the source to UTF-8 before importing")
         end
@@ -110,8 +115,12 @@ module Flexr
         case line
         when /\A:\s/, /\A\|/
           return warn_at(number, "unsupported guard group. Preserve the group guard when rewriting its rules")
-        when /\A:\w+/
-          return warn_at(number, "unsupported rule state. Migrate state eligibility and transitions together")
+        when /\A:([A-Za-z_]\w*)\s+(.*)/
+          state = ::Regexp.last_match(1)
+          line = ::Regexp.last_match(2)
+          return warn_at(number, "rename state #{state}. Flexr reserves this name") if state.casecmp?("initial")
+
+          @states[state] = !state.match?(/\A[A-Z]/)
         when /\A\w+[?!]?\s/
           return warn_at(number, "unsupported rule predicate. Move the predicate into explicit lexer state or parser logic")
         end
@@ -121,10 +130,13 @@ module Flexr
 
         emission = translate_action(action, number)
         return unless emission
+
+        # An empty match repeats forever unless it changes the state.
+        regexp = ::Regexp.new(regexp.source.sub(REPEATED, '\1+'), regexp.options) unless emission.start_with?("begin_state")
         return unless supported_rule_regexp?(regexp, number)
 
         pattern = regexp.casefold? ? regexp.to_s : regexp.source
-        @rules << "#{Importer.rule_pattern(pattern)}  #{emission}"
+        @rules << [state, "#{"<#{state}>" if state}#{Importer.rule_pattern(pattern)}  #{emission}"]
       end
 
       def parse_regexp(line, number)
@@ -141,7 +153,6 @@ module Flexr
         return warn_at(number, "rewrite Unicode property or POSIX class patterns before importing because Ruby and flexr may use different Unicode tables") if Regexp::Matcher.reference?(regexp, encoding: Encoding::UTF_8)
 
         ast = Regexp::Parser.new(regexp.source, options: regexp.options).parse
-        return warn_at(number, "rewrite regexp lookahead as separate rules or states before importing") if Regexp::AST.lookahead?(ast)
         return warn_at(number, "rewrite regexp lookbehind as separate rules or states before importing") if Regexp::AST.lookbehind?(ast)
         return warn_at(number, "rewrite regexp anchors against the input position before importing") if anchor?(ast)
         return warn_at(number, "rewrite the regexp to consume input because it can match an empty string") if Regexp::AST.nullable?(ast)
@@ -155,7 +166,8 @@ module Flexr
       end
 
       def anchor?(node)
-        return true if node.is_a?(Regexp::AST::Anchor) || node.is_a?(Regexp::AST::WordBoundary)
+        return %i[bol line_start source_start].include?(node.kind) if node.is_a?(Regexp::AST::Anchor)
+        return true if node.is_a?(Regexp::AST::WordBoundary)
         return anchor?(node.child) if node.respond_to?(:child)
 
         node.respond_to?(:children) && node.children.any? { |child| anchor?(child) }
@@ -163,13 +175,14 @@ module Flexr
 
       def translate_action(action, number)
         return :skip if blank_or_comment?(action)
-        return warn_at(number, "unsupported state action. Translate the state transition and emitted token together") if
-          action.match?(/\A(?::\w+|nil)(?:\s|\z)/)
+        return translate_transition(::Regexp.last_match(1), number) if action.match(/\A(#{TRANSITION})\s*(?:#.*)?\z/)
 
         block = BLOCK.match(action)
         if block
           body = (block[1] || block[2]).strip.delete_suffix(";").rstrip
           return :skip if body.empty? || %w[nil next].include?(body)
+
+          return translate_transition(::Regexp.last_match(1), number) if body.match(STATE_PAIR)
 
           pair = PAIR.match(body)
           return "emit(#{pair[1]}, #{pair[2]})" if pair && !state_symbol?(pair[1])
@@ -177,8 +190,15 @@ module Flexr
         warn_at(number, "unsupported Ruby action. Translate it manually to emit(token, value) or skip")
       end
 
+      # oedipus_lex returns each transition to the parser as a :state token.
+      def translate_transition(target, number)
+        name = target.delete_prefix(":") unless target == "nil"
+        @targets[name] ||= number if name
+        "begin_state :#{name || 'initial'}; emit(:state, #{target})"
+      end
+
       def state_symbol?(kind)
-        # A state transition cannot be imported as a token. Reject ambiguous escapes.
+        # Only a literal target can be translated. Reject ambiguous escapes.
         kind.start_with?(":") && (kind.include?("\\") || %w[:state :"state" :'state'].include?(kind))
       end
 
@@ -192,7 +212,11 @@ module Flexr
       end
 
       def render
-        ["%backend firstmatch", "%%", *@rules, "%%", "class #{@class_name} < Flexr::Lexer", "end", ""].join("\n")
+        declarations = @states.map { |name, inclusive| "#{inclusive ? '%s' : '%x'} #{name}" }
+        # oedipus_lex tries the rules without a state first, then those of each state.
+        order = [nil, *@states.keys]
+        rules = order.flat_map { |state| @rules.filter_map { |name, rule| rule if name == state } }
+        ["%backend firstmatch", *declarations, "%%", *rules, "%%", "class #{@class_name} < Flexr::Lexer", "end", ""].join("\n")
       end
     end
   end

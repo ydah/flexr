@@ -5,6 +5,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+- **Added** — `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.
+- **Fixed** — Rexical and oedipus_lex imports keep a literal name in braces, such as `/{{NAME}}/`. The imported rule file did not compile before.
 - **Changed** — `parallel_tokens` uses workers for generated lexers whose actions emit a plain conversion, such as `emit :NUMBER, text.to_i`. With four workers and YJIT, it takes about half the time of a serial scan for array tokens and a third for struct tokens.
 
 ## [4.2.2](https://github.com/ydah/flexr/compare/v4.2.1...v4.2.2) - 2026-12-25

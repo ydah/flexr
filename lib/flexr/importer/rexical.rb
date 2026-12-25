@@ -11,8 +11,6 @@ module Flexr
       TRANSITION = /(?:self\.|@)state\s*=\s*(?:nil|:([A-Za-z_]\w*))/
       TEXT = /text(?:\.(?:to_[ifs]|to_sym|upcase|downcase|strip|chomp|chop)(?:\(\s*\))?|\[-?\d+(?:\.{2,3}-?\d+)?\])+/
       PAIR = /\[\s*(#{OedipusLex::KIND})\s*,\s*(#{TEXT}|#{OedipusLex::VALUE})\s*,?\s*\]/
-      # One repeated character, alone or before lookahead.
-      REPEATED = /\A(\\[^bBAzZGKkgpP1-9]|#{CLASS}|[^\\()\[\]{}|*+?^$])\*(?=\z|\(\?=)/
       ACTION = /\A(?:(#{TRANSITION})\s*(?:;\s*|\n\s*|\z))?(?:#{PAIR}|nil)?\s*;?\z/
 
       private
