@@ -1,6 +1,12 @@
 # flexr-native
 
 `flexr-native` is an optional scanner for Flexr 4.x on CRuby 3.4 and later.
+Installing it compiles a C extension, so it needs a C compiler.
+
+```sh
+gem install flexr-native
+```
+
 Load it explicitly in an application with both gems installed.
 
 ```ruby
@@ -24,7 +30,7 @@ input, lazy compilation, parser expectations, runtime guards, and recovery
 paths use Flexr's Ruby scanner. The native scanner leaves Ruby's longest-match
 ranking intact and preserves the existing backup handling.
 
-Build from the repository with CRuby and a C compiler.
+To build the gem from a checkout of the repository:
 
 ```sh
 cd native

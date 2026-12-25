@@ -161,17 +161,14 @@ for the conditions.
 
 `flexr-native` is a separate gem with a C scanner for generated DFA lexers.
 The `flexr` gem stays pure Ruby unless an application loads the native gem.
-With a compatible version of Flexr installed, build and install the add-on
-from a checkout with CRuby 3.4 or later and a C compiler:
+Install the add-on with CRuby 3.4 or later and a C compiler:
 
 ```sh
-cd native
-gem build flexr-native.gemspec
-gem install ./flexr-native-0.1.0.gem
-cd ..
+gem install flexr-native
 ```
 
-Generate the JSON example with the native action encoder. It lets
+From a checkout of the repository, generate the JSON example with the native
+action encoder. It lets
 `Lexer.new(input).tokens` scan a whole input in C when the actions are simple:
 
 ```sh
