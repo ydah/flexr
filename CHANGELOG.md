@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.3.0](https://github.com/ydah/flexr/compare/v4.2.2...v4.3.0) - 2026-12-26
 
 - **Added** — `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.
 - **Added** — `flexr export` handles lexers with keywords and names. It adds a negative lookahead to a rule that a longer match can continue, such as `if` in `iffy`, and proves that the result selects the same tokens.

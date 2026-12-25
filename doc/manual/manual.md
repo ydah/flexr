@@ -38,7 +38,7 @@ The generator and runtime require Ruby 3.4 or later. To distribute a scanner to 
 
 ### Branches and releases
 
-The documentation index and this manual describe the development branch. A release tag such as `v4.2.2` identifies the source for that gem. Check `flexr --version` when reproducing a generated file. The public [Playground](https://ydah.github.io/flexr/playground/) uses the published release.
+The documentation index and this manual describe the development branch. A release tag such as `v4.3.0` identifies the source for that gem. Check `flexr --version` when reproducing a generated file. The public [Playground](https://ydah.github.io/flexr/playground/) uses the published release.
 
 ## Getting started
 
