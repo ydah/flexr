@@ -328,6 +328,19 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "reads an empty option list" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lists.flexr")
+      specification = "%indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: [ ]\n%%\n\\n  emit :NL\n%%\n" \
+                      "class ListLexer < Flexr::Lexer\nend\n"
+      File.write(path, specification)
+      expect(Flexr::Source.read(path).config.dig(:options, :indentation, :brackets)).to eq([])
+
+      File.write(path, specification.sub("emit", "[after_token: []] emit"))
+      expect { Flexr::Source.read(path) }.to raise_error(Flexr::CompileError, /after_token: requires a Symbol or a nonempty Array/)
+    end
+  end
+
   it "reports unknown patterns and states without replacing the output" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "lexer.flexr")

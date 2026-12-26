@@ -17,6 +17,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - After `reject!`, a token has the channel of the rule that produced it. If the rejected rule had another channel, tokens were missing from `tokens`, or tokens of a channel such as comments appeared in it. `after_token:` rules could also see the wrong previous token.
 - After `reject!`, a rule whose token has `%keywords` returns the keyword type also without generating the lexer. It returned the base type.
+- Rule files accept an empty list, such as `brackets: []` in `%indentation`.
 
 ## [4.4.1](https://github.com/ydah/flexr/compare/v4.4.0...v4.4.1) - 2026-12-26
 

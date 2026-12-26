@@ -282,6 +282,7 @@ module Flexr
         return scanner.matched.to_i if scanner.scan(/-?\d+/)
         return unquote(scanner.matched) if scanner.scan(QUOTED)
         fail_at("expected a symbol, number, string or list") unless scanner.skip(/\[\s*/)
+        return [] if scanner.skip(/\]/)
         values = [attribute_value(scanner)]
         values << attribute_value(scanner) while scanner.skip(/\s*,\s*/)
         fail_at("unterminated option list") unless scanner.skip(/\s*\]/)
