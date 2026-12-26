@@ -167,17 +167,46 @@ module Flexr
         active.include?(state) || (@parsed.states.fetch(state).fetch(:inclusive) && active.include?(:initial))
       end
 
-      # Where an ordered engine takes a shorter match than Flexr, add a guard to that rule and prove the order again.
+      # Where an ordered engine takes a shorter match than Flexr, guard that rule or try the longer rule before it, and
+      # prove the order again. A guard that suits one spelling can break another, so a second attempt prefers moves.
       def verify_order!(entries)
-        first = nil
-        while (state, result = order_difference(entries))
-          first ||= [state, result, entries]
-          index, guard = next_guard(state, result, entries)
-          report_difference!(*first) unless guard
+        difference = order_difference(entries)
+        return unless difference
 
-          entries = entries.each_with_index.map { |entry, position| position == index ? entry.with(guard: guard) : entry }
+        @entries = repair_order(entries, difference, %i[guard_shorter move_longer]) ||
+                   repair_order(entries, difference, %i[move_longer guard_shorter]) ||
+                   report_difference!(*difference, entries)
+      end
+
+      # Returns entries in an order that is proven equal, or nil.
+      def repair_order(entries, difference, repairs)
+        moved = {}
+        while difference
+          state, result = difference
+          entries = repairs.lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first
+          return unless entries
+
+          difference = order_difference(entries)
         end
-        @entries = entries.freeze
+        entries.freeze
+      end
+
+      def guard_shorter(state, result, entries, _moved)
+        index, guard = next_guard(state, result, entries)
+        entries.each_with_index.map { |entry, position| position == index ? entry.with(guard: guard) : entry } if guard
+      end
+
+      # Each pair of rules moves only once, so the repair ends.
+      def move_longer(_state, result, entries, moved)
+        return unless result.input && result.left && result.right
+
+        position = result.right.rule_index
+        pair = [result.left.rule_index, entries.fetch(position).rule.index]
+        longer, rest = entries.drop(position).partition { |entry| entry.rule.index == pair.first }
+        return if pair.uniq.one? || longer.empty? || moved[pair] || moved[pair.reverse]
+
+        moved[pair] = true
+        [*entries.first(position), *longer, *rest]
       end
 
       def next_guard(state, result, entries)
@@ -186,8 +215,9 @@ module Flexr
         return unless result.input && left
 
         matched = ->(match) { result.input.byteslice(result.offset, match.length) }
-        guard = entries.fetch(left.rule_index).guard
-        return [left.rule_index, guard.with(folds: true)] if guard && !guard.folds && Guard.fold?(matched.call(left))
+        position = entries.index { |entry| entry.rule.index == left.rule_index }
+        guard = entries.fetch(position).guard
+        return [position, guard.with(folds: true)] if guard && !guard.folds && Guard.fold?(matched.call(left))
         return unless right && right.length < left.length && guardable?(entries.fetch(right.rule_index))
 
         guard = entries.fetch(right.rule_index).guard

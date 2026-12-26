@@ -152,6 +152,27 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "tries longer rules first" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      [=<>!+]  emit :OPERATOR
+      [0-9]+  emit :INTEGER
+      ==|<=|>=|!=  emit :PUNCTUATION
+      [0-9]+\.[0-9]+  emit :FLOAT
+      [a-z]+  emit :NAME
+      if  emit :KEYWORD
+      [ .]  skip
+    SPEC
+    expect(status).to eq(0), errors
+
+    # `if` still loses the tie against the earlier name rule.
+    tokens = highlights(output, "+== 1 1.5 if 2.").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([
+      ["Operator", "+"], ["Punctuation", "=="], ["Literal.Number.Integer", "1"], ["Literal.Number.Float", "1.5"],
+      ["Name", "if"], ["Literal.Number.Integer", "2"]
+    ])
+  end
+
   it "rejects a value that can change the lexer" do
     status, _output, errors = export("%%\na  emit :A, text.to_i(push(:other))\nb  emit :B, other_method")
 
@@ -162,8 +183,7 @@ RSpec.describe "Rouge export" do
   it "reports the shortest rule-selection witness and preserves an existing output on failure" do
     body = <<~SPEC
       %%
-      a  emit :SHORT
-      abc  emit :LONG
+      a|abc  emit :LONG
       [bc]  emit :TAIL
     SPEC
     path = write_file("highlight.rb", "existing\n")
@@ -173,7 +193,7 @@ RSpec.describe "Rouge export" do
     expect(output).to be_empty
     expect(errors).to match(/witness|differ|counterexample/i)
     expect(errors).to include('"abc"')
-    expect(errors).to match(/paint\.flexr:[23]:\d+/)
+    expect(errors).to match(/paint\.flexr:2:\d+/)
     expect(File.binread(path)).to eq("existing\n")
   end
 

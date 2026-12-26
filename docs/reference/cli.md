@@ -676,9 +676,10 @@ text and keeps skipped text as `Text`. It verifies rule
 selection and match lengths against the original specification. Flexr takes the
 longest match, but Rouge takes the first rule that matches. Where one more
 character continues an earlier match, such as `if` in `iffy`, the exporter adds
-a negative lookahead to the earlier rule. When Rouge's ordered rules would
-still choose a different match, the diagnostic includes a witness input and the
-relevant rule location.
+a negative lookahead to the earlier rule. Where that is not enough, as for
+`[0-9]+` before `[0-9]+\.[0-9]+`, it writes the longer rule first. When Rouge's
+ordered rules would still choose a different match, the diagnostic includes a
+witness input and the relevant rule location.
 
 Highlighting does not use token values, so an action can emit a literal or a
 plain conversion, as in `emit :NUMBER, text.to_i`.
@@ -724,7 +725,7 @@ are scope names, and Monarch values are token names. Skipped text has no
 TextMate scope and the empty Monarch token `""`.
 
 Both editors tokenize one line at a time, and they try a state's patterns in
-rule order. The exporter writes each regexp from Flexr's parsed form instead
+order. The exporter writes each regexp from Flexr's parsed form instead
 of copying its source. Character classes become explicit code point sets, so
 `/i`, `.`, and `\s` keep Flexr's meaning without engine flags. The exporter
 proves rule selection and match lengths in the same way as the Rouge

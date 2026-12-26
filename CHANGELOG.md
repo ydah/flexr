@@ -7,6 +7,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Importing and exporting
 
+- `flexr export` writes a longer rule first when a shorter one comes before it, such as `[0-9]+` before `[0-9]+\.[0-9]+` or `[=<>]` before `==`. It stopped with an error before.
 - `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
 - `flexr import` translates the token calls of Bison C++ parsers, such as `return yy::parser::make_ID(yytext, loc);`.
 - `flexr import` writes a repeated definition such as `{WS}*` as one repetition, so Ruby prints no warning when the lexer loads.

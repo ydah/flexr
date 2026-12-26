@@ -127,10 +127,16 @@ RSpec.describe "editor grammar export" do
     end
 
     it "reports the shortest input where ordered patterns select a different rule" do
-      found = diagnostic("textmate", numbers)
+      found = diagnostic("textmate", "<|<=  emit :OPERATOR")
 
       expect(found.fetch("code")).to eq("FLEXR-E036")
-      expect(found.fetch("message")).to include("TextMate").and include('"0.0"')
+      expect(found.fetch("message")).to include("TextMate").and include('"<="')
+    end
+
+    it "tries a longer rule before a shorter one" do
+      patterns = exported("textmate", numbers).dig("repository", "initial", "patterns")
+
+      expect(patterns.map { |pattern| pattern["name"] }).to eq(["constant.numeric.float", "constant.numeric", nil])
     end
 
     it "renders case-insensitive rules without regexp flags" do
@@ -230,11 +236,11 @@ RSpec.describe "editor grammar export" do
 
     it "preserves an existing output when verification fails" do
       path = write_file("paint.tmLanguage.json", "existing\n")
-      status, output, errors = export("textmate", numbers, "-o", path)
+      status, output, errors = export("textmate", "<|<=  emit :OPERATOR", "-o", path)
 
       expect(status).not_to eq(0)
       expect(output).to be_empty
-      expect(errors).to include('"0.0"')
+      expect(errors).to include('"<="')
       expect(File.binread(path)).to eq("existing\n")
     end
   end
