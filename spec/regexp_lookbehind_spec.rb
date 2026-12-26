@@ -156,6 +156,16 @@ RSpec.describe "regexp lookbehind" do
     expect(scan.next_token).to eq([:OTHER, "b"])
   end
 
+  it "runs firstmatch rules whose lookbehind is in a branch that never matches" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/(?<!a)[&&a-z]a|b/, emit: :B)
+      rule(/./, emit: :OTHER)
+    end
+
+    ["ab", StringIO.new("ab")].each { |input| expect(lexer.new(input).tokens).to eq([[:OTHER, "a"], [:B, "b"]]) }
+  end
+
   it "keeps variable-width lookbehind in generated and standalone lexers" do
     Dir.mktmpdir("flexr-lookbehind-") do |directory|
       spec = File.join(directory, "lexer.flexr")

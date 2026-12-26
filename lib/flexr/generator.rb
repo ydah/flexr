@@ -704,7 +704,7 @@ module Flexr
     end
 
     def regexp_lookbehind?(compiled)
-      !Runtime::Lookbehind.graphs(compiled).empty?
+      Runtime::Lookbehind.needed?(compiled)
     end
 
     def regexp_lookahead?(compiled)

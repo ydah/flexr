@@ -24,8 +24,13 @@ module Flexr
         end.uniq(&:object_id)
       end
 
+      # A rule keeps history for Ruby even when its DFA drops the lookbehind of a branch that never matches.
+      def self.needed?(compiled)
+        !graphs(compiled).empty? || contextual_patterns(compiled).any?(&:history_bytes)
+      end
+
       def self.install(klass, compiled)
-        klass.include(self) unless graphs(compiled).empty?
+        klass.include(self) if needed?(compiled)
       end
 
       private

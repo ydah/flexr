@@ -17,6 +17,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- `%backend firstmatch` rules no longer raise `NoMethodError` when their only lookbehind is in a branch that can never match, such as `(?<!a)[&&b]|c`.
 - `FLEXR-W001` no longer calls a rule unreachable because an earlier one matches the same text only at a line start or line end, such as `^#.*` before `#.*`, or `;$` before `;`. Its advice to remove the rule was wrong.
 - `FLEXR-W001` reports a rule for several states, such as `<A,B>x` or `<*>.`, once, and only if no state can reach it. It repeated the warning for each state where an earlier rule wins, and `--warn-as-error` failed.
 

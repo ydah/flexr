@@ -660,7 +660,7 @@ module Flexr
           save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
         end
         dispatch = cases.map { |line| "    #{line}" }.join("\n")
-        commit = "@buffer.commit_left_context(position)" unless Runtime::Lookbehind.graphs(compiled).empty?
+        commit = "@buffer.commit_left_context(position)" if Runtime::Lookbehind.needed?(compiled)
         if left_context?
           left = <<~RUBY.gsub(/^(?!\A)/, "  ")
             starts = start.starts
