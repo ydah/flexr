@@ -86,6 +86,25 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new("a=1 c=2"), chunk_size: 1).tokens).to eq(expected)
   end
 
+  it "gives assertions the text before the token in ASCII, other, and streamed input" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/\bif\b/, emit: :IF)
+      rule(/(?<=\$)[a-z]+/, emit: :NAME)
+      rule(/[a-z](?![a-z])/, emit: :LAST)
+      rule(/(?:^|,)#/, emit: :MARK)
+      rule(/(?m:.)/, emit: :OTHER)
+    end
+
+    input = "if xif $ab\n# #"
+    expected = [[:IF, "if"], [:OTHER, " "], [:OTHER, "x"], [:OTHER, "i"], [:LAST, "f"], [:OTHER, " "], [:OTHER, "$"],
+                [:NAME, "ab"], [:OTHER, "\n"], [:MARK, "#"], [:OTHER, " "], [:OTHER, "#"]]
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(input, max_lookahead_size: 8).tokens).to eq(expected)
+    expect(lexer.new("#{input}é").tokens).to eq([*expected, [:OTHER, "é"]])
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")

@@ -42,10 +42,18 @@ module Flexr
         tables = (@plain_rules ||= {}.compare_by_identity)[machine] ||= {}
         rules = tables[byte] ||= plain_rules(firstmatch_rules(machine, buffer, position))
         scanner.pos = position
-        rules.each do |regexp, rule|
+        rules.each do |regexp, rule, contextual|
           return false unless regexp
 
-          next unless (size = scanner.match?(regexp))
+          if contextual
+            return false unless (whole = context_scanner(buffer, position))
+
+            whole.pos = position
+            size = whole.match?(regexp)
+          else
+            size = scanner.match?(regexp)
+          end
+          next unless size
 
           match = reusable_match(rule, position, position + size, position + size)
           match.capture = nil
@@ -61,10 +69,23 @@ module Flexr
           next unless rule_active?(rule)
 
           regexp, _, condition, context, reference = patterns.first
-          plain = patterns.one? && !reference && !rule.trailing && !rule.capture_patterns && (!context || context.replay) &&
+          plain = patterns.one? && !reference && !rule.trailing && !rule.capture_patterns &&
             !condition.bol_only && !condition.end_anchor && [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
-          [(regexp if plain), rule]
+          [(regexp if plain), rule, context && !context.replay]
         end
+      end
+
+      # A scanner whose assertions see the text before the position. Ruby and Flexr agree on ASCII characters.
+      def context_scanner(buffer, position)
+        return if buffer.bytesize - position > @lexer.max_lookahead_size
+
+        unless @context_scanner_buffer.equal?(buffer)
+          @context_scanner_buffer = buffer
+          scanner = ::StringScanner.new(buffer.scan_source, fixed_anchor: true) if
+            buffer.scan_source.ascii_only? && ::StringScanner.method_defined?(:fixed_anchor?)
+          @context_scanner = scanner
+        end
+        @context_scanner
       end
 
       def match_literal(regexp, pattern, buffer, position)
