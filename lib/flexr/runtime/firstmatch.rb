@@ -23,6 +23,16 @@ module Flexr
         end
       end
 
+      # Ruby and Flexr can disagree on other characters, whose classes depend on the Unicode version.
+      def firstmatch_rules(machine, buffer, position)
+        byte = buffer.getbyte(position) if machine.first_rules && buffer.eof_loaded? && !@lexer.scan_steps_guarded?
+        return firstmatch_candidates unless byte && byte < 0x80
+
+        indexes = machine.first_rules.fetch(machine.dfa.ec[byte])
+        (@firstmatch_rules ||= {}.compare_by_identity)[indexes] ||=
+          firstmatch_candidates.select { |rule, _| indexes.include?(rule.index) }
+      end
+
       def match_literal(regexp, pattern, buffer, position)
         matches = pattern.each_byte.with_index.all? do |byte, offset|
           incoming = buffer.getbyte(position + offset)
@@ -60,7 +70,7 @@ module Flexr
         source = source.b unless @lexer.utf8_input?
         @source_scanner = (::StringScanner.new(source) if
           (defined?(::StringScanner) || (defined?(StringScannerSupport) && StringScannerSupport.available?)) &&
-            [Encoding::UTF_8, Encoding::BINARY].include?(source.encoding) && source.valid_encoding?)
+            [Encoding::UTF_8, Encoding::US_ASCII, Encoding::BINARY].include?(source.encoding) && source.valid_encoding?)
       end
 
       def streamed_match(pattern, buffer, position, limit:, rule:, reference: false)

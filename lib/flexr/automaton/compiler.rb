@@ -62,10 +62,14 @@ module Flexr
           dfa = compile_machine(rules, lazy: lazy, &retain)
           plans = Accel.whole_token_plans(dfa, rules) if
             @spec.backend != :firstmatch && !shortest_state?(state_name) && @spec.options[:accel] == :strscan
-          memo_states, recovery_states = Analysis.backup_memo_states(dfa) unless @spec.backend == :firstmatch
+          if @spec.backend == :firstmatch
+            first_rules = Analysis.first_rules(dfa, rules, binary: @spec.encoding == Encoding::BINARY) unless lazy
+          else
+            memo_states, recovery_states = Analysis.backup_memo_states(dfa)
+          end
           [state_name, Machine.new(dfa: dfa, state_name: state_name, whole_tokens: plans,
                                    residuals: residuals, backup_memo_states: memo_states,
-                                   backup_recovery_states: recovery_states)]
+                                   backup_recovery_states: recovery_states, first_rules: first_rules)]
         rescue CompileError => e
           e.diagnostic.location ||= @spec.states.fetch(state_name).location if e.diagnostic
           raise

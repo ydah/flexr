@@ -516,7 +516,8 @@ module Flexr
       machines = compiled.machines.map do |name, machine|
         direct = Codegen::Direct.new(compiled).generate(state: name) if backend == :direct
         data = dfa_data(machine.dfa, compression: compression, direct: direct)
-        flags = { backup_memo_states: machine.backup_memo_states, backup_recovery_states: machine.backup_recovery_states }
+        flags = { backup_memo_states: machine.backup_memo_states, backup_recovery_states: machine.backup_recovery_states,
+                  first_rules: machine.first_rules }
         flags[:push_backup_bytes] = Automaton::Analysis.backup(machine.dfa, witness: false).maximum_bytes || false if
           standalone && backend != :firstmatch
         fields = flags.compact.map { |field, states| ", #{field}: #{ruby_literal(states)}" }.join

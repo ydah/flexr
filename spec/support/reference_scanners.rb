@@ -286,7 +286,7 @@ module ReferenceScanners
       tracker.finish(best, buffer)
     end
 
-    def scan_firstmatch(position, expected)
+    def scan_firstmatch(_machine, position, expected)
       buffer = @lexer.buffer
       @rules.sort_by(&:index).each do |rule|
         next unless rule_active?(rule)

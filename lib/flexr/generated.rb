@@ -67,10 +67,8 @@ module Flexr
         dfa = load_dfa(machine.fetch(:dfa))
         plans = Automaton::Accel.whole_token_plans(dfa, klass.__flexr_rules) if
           klass.__flexr_config.backend != :firstmatch && klass.__flexr_config.options[:accel] == :strscan
-        Automaton::Machine.new(dfa: dfa, state_name: machine.fetch(:state_name).to_sym, whole_tokens: plans,
-                              backup_memo_states: machine[:backup_memo_states]&.freeze,
-                              backup_recovery_states: machine[:backup_recovery_states]&.freeze,
-                              push_backup_bytes: machine[:push_backup_bytes])
+        Automaton::Machine.new(**machine.slice(*Automaton::Machine.members), dfa: dfa,
+                              state_name: machine.fetch(:state_name).to_sym, whole_tokens: plans)
       end
       compiled = Automaton::CompiledSpec.new(
         machines: machines,

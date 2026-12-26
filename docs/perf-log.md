@@ -1758,3 +1758,28 @@ programs kept the machine busy (load average about 40), so compare the ratios.
 
 For 211 random lexers, most of them `firstmatch` with Unicode classes and lookaround, the automata,
 instructions, and diagnostics were identical before and after.
+
+## First-match rules by first byte (2026-12-26)
+
+For each token, `firstmatch` tried every rule in order until one matched. The compiler now records, for
+each character class, the rules whose automaton can start with it. The runtime tries only those. It
+still tries every rule before a non-ASCII byte, on input that is not fully loaded, and under
+`max_steps`. Rules such as `/ß/i` are always tried, because Ruby also matches `ss` for them.
+
+US-ASCII input took the path that copies the rest of the input for each rule. It now uses the
+StringScanner, as UTF-8 does. In one run without YJIT, 28 keywords took 6 µs per token instead of 130.
+
+CPU nanoseconds per token on Ruby 4.0.10, `ea771ca` against this change: median and range of five
+alternating processes at a load average near 35. The input has 3,000 words in UTF-8. The lexers also
+have `/[a-z]+/` and a rule that skips spaces.
+
+| Rules | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| 10 keywords | 7,808 (7,741–8,929) | 2,151 (1,866–2,417) | 14,074 (13,556–14,301) | 5,030 (4,597–5,997) |
+| 40 keywords | 23,730 (22,601–26,158) | 2,320 (2,174–3,143) | 42,160 (39,337–42,948) | 5,343 (5,201–6,554) |
+| 10 keywords with `\b` | 34,633 (30,718–35,373) | 5,671 (5,593–5,860) | 59,252 (53,149–62,473) | 10,473 (9,337–10,985) |
+
+Creating a lexer for a two-word input was not slower. A generated file with five rules grew by 115
+bytes. About 1,300 random lexers on 10,000 inputs gave the same tokens and errors, except that a rule
+that cannot match no longer raises a size limit or encoding error, and that some lookbehind rules no
+longer raise `NoMethodError`.

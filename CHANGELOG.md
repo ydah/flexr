@@ -11,6 +11,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
+- `%backend firstmatch` lexers try only the rules that can start with the next character, so scanning no longer slows down with each rule. Ten keywords scan about 3.5 times as fast with YJIT, and forty keywords about 10 times. Input strings in US-ASCII also use the fast path. Regenerate generated lexers to get this.
 - Lexers with `\b` compile faster, which matters most for lexers that compile at startup. Twenty keywords such as `/\bif\b/` take 0.25 seconds instead of 1.7, and 0.5 seconds instead of 10 with `%backend firstmatch`.
 - `%backend firstmatch` lexers compile faster when several rules use the same Unicode class. Twenty keywords such as `/if(?!\p{L})/` take 0.5 seconds instead of 6.7.
 - `flexr export` is faster for lexers with many rules. A lexer for Soufflé Datalog takes 19 seconds to check instead of 274, one for Kconfig files takes 7 instead of 52, and smaller ones take about half the time or less. `flexr diff` also gains when a side uses `%backend firstmatch`.

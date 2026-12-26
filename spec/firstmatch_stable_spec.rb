@@ -132,6 +132,20 @@ RSpec.describe "stable firstmatch backend" do
     end
   end
 
+  it "tries rules that the next byte alone does not rule out" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/ß/i, emit: :SHARP_S)
+      rule(/^#.*/, emit: :COMMENT)
+      rule("if", emit: :IF)
+      rule(/i(?=f)|[a-z]+/, emit: :WORD)
+      rule(/./m, emit: :OTHER)
+    end
+
+    expected = [[:COMMENT, "#a"], [:OTHER, "\n"], [:SHARP_S, "ss"], [:OTHER, "#"], [:IF, "if"], [:WORD, "xif"], [:OTHER, "é"]]
+    expect(lexer.new("#a\nss#ifxifé").tokens).to eq(expected)
+  end
+
   it "keeps generated firstmatch behavior without an experimental option" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "lexer.flexr")

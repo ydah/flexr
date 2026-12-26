@@ -30,6 +30,49 @@ module Flexr
         BackupAnalysis.new(dfa).memo_states
       end
 
+      # For each character class, the indexes of the rules that can match text starting with it.
+      def first_rules(dfa, rules, binary: false)
+        masks = dfa.accepts.map { |labels| labels.map { |label| 1 << label.rule_index }.reduce(0, :|) }
+        starts = dfa.starts&.uniq || [dfa.start]
+        labels = dfa.accepts.flatten.to_h { |label| [[label.rule_index, label.pattern_index], true] }
+        # A rule that matches the empty string, or that the DFA leaves out at least in part, is tried everywhere.
+        always = rules.select do |rule|
+          rule.patterns.each_with_index.any? do |pattern, index|
+            !labels[[rule.index, index]] || (binary && pattern.is_a?(::Regexp) && pattern.encoding == Encoding::UTF_8)
+          end
+        end
+        always = always.map { |rule| 1 << rule.index }.reduce(0, :|) | masks.values_at(*starts).reduce(0, :|)
+        folding = rules.select { |rule| rule.patterns.any? { |pattern| folds_case?(pattern) } }.map { |rule| 1 << rule.index }.reduce(0, :|)
+
+        predecessors = Array.new(dfa.states) { [] }
+        dfa.transitions.each_with_index { |row, state| row.compact.uniq.each { |target| predecessors[target] << state } }
+        queue = masks.each_index.to_a
+        while (state = queue.pop)
+          predecessors[state].each do |source|
+            next if (merged = masks[source] | masks[state]) == masks[source]
+
+            masks[source] = merged
+            queue << source
+          end
+        end
+
+        first = Array.new(dfa.class_count) do |class_id|
+          starts.filter_map { |start| dfa.transitions[start][class_id] }.map { |target| masks[target] }.reduce(0, :|)
+        end
+        always |= folding & first.values_at(*dfa.ec.values_at(*MULTIPLE_FOLD_BYTES)).reduce(0, :|)
+        first.map { |mask| rules.filter_map { |rule| rule.index if (mask | always)[rule.index] == 1 }.freeze }.freeze
+      end
+
+      # The first bytes of ß, İ, ǰ, ẞ, ﬁ, and similar characters. Ruby's /i matches ASCII letters such as ss for them.
+      MULTIPLE_FOLD_BYTES = [0xc3, 0xc4, 0xc7, 0xe1, 0xef].freeze
+      private_constant :MULTIPLE_FOLD_BYTES
+
+      def folds_case?(pattern)
+        return !pattern.is_a?(String) unless pattern.is_a?(::Regexp)
+
+        pattern.casefold? || pattern.source.match?(/\(\?[a-z]*i/)
+      end
+
       def self_loop_set(dfa, state)
         Accel.self_loop_set(dfa, state)
       end

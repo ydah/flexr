@@ -19,7 +19,7 @@ module Flexr
         machine = @compiled.machines.fetch(@lexer.state)
         position = @lexer.byte_pos
         return nil unless @lexer.valid_utf8_at?(position)
-        return scan_firstmatch(position, expected) if @config.backend == :firstmatch
+        return scan_firstmatch(machine, position, expected) if @config.backend == :firstmatch
         if !expected && fast_path?(machine)
           if machine.whole_tokens
             match = @lexer.__flexr_whole_token_match(machine.whole_tokens, position)
