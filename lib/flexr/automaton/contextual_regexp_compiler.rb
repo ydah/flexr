@@ -3,9 +3,9 @@
 module Flexr
   module Automaton
     class ContextualRegexpCompiler
-      def initialize(boundaries: {}, &state_limit)
+      def initialize(languages: {}.compare_by_identity, &state_limit)
         @instructions = []
-        @boundaries = boundaries
+        @languages = languages
         @state_limit = state_limit
         @accept = append(:accept)
       end
@@ -82,8 +82,12 @@ module Flexr
       end
 
       def predicate(node, following)
-        # Every \b in a lexer has the same DFA, which takes long to build.
-        dfa = node.is_a?(Regexp::AST::WordBoundary) ? @boundaries[[node.negative, node.binary]] ||= language(node) : language(node)
+        # Rules share the tree of \b or of a character class. Its DFA can take long to build.
+        tree = case node
+               when Regexp::AST::WordBoundary then node.binary ? :binary_word : :unicode_word
+               when Regexp::AST::Lookahead, Regexp::AST::Lookbehind then node.child
+               end
+        dfa = tree ? (@languages[tree] ||= {})[[node.class, node.negative]] ||= language(node) : language(node)
         if dfa.starts
           choices = dfa.starts.map { |state| dfa.accepts.fetch(state).first }.freeze
           return append(:context_predicate, choices, following, dfa.left_context) if dfa.left_context

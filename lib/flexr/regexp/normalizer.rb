@@ -5,13 +5,14 @@ module Flexr
     class Normalizer
       attr_reader :used_prebuilt_properties
 
-      def initialize(ast, encoding: Encoding::UTF_8, options: 0, subject_encoding: encoding, prebuilt_properties: true)
+      def initialize(ast, encoding: Encoding::UTF_8, options: 0, subject_encoding: encoding, prebuilt_properties: true, sequences: {})
         @ast = ast
         @encoding = encoding
         @options = options
         @byte_mode = [Encoding::BINARY, Encoding::US_ASCII].include?(encoding)
         @subject_byte_mode = [Encoding::BINARY, Encoding::US_ASCII].include?(subject_encoding)
         @prebuilt_properties = prebuilt_properties
+        @sequences = sequences
       end
 
       def normalize
@@ -137,9 +138,10 @@ module Flexr
           return alternatives(byte_ranges.map { |lo, hi| AST::ByteRange.new(lo: lo, hi: hi, loc: loc) })
         end
 
-        sequences = ranges.flat_map { |lo, hi| Unicode::Utf8Splitter.split(lo, hi) }
-        @trie_cache = {}
-        trie(sequences, 0)
+        @sequences[ranges] ||= begin
+          @trie_cache = {}
+          trie(ranges.flat_map { |lo, hi| Unicode::Utf8Splitter.split(lo, hi) }, 0)
+        end
       end
 
       def trie(sequences, index)

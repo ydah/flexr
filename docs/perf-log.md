@@ -1740,3 +1740,21 @@ range of five alternating processes. Both lexers also have `/[a-z]+/` and a rule
 
 For 279 random lexers with `\b`, lookaround, and trailing context, the automata, instructions, and
 diagnostics were identical before and after.
+
+## Shared Unicode classes in first-match rules (2026-12-26)
+
+`firstmatch` prepares each rule on its own. It split `\p{L}` into byte sequences again for every rule,
+and built the automaton of an equal lookaround again. Rules of a lexer now share both.
+
+CPU milliseconds of `compile!` for 20 keywords, `/[a-z]+/`, and a rule that skips spaces, on Ruby 4.0.10
+without YJIT, `22546fd` against this change: median and range of five alternating processes. Other
+programs kept the machine busy (load average about 40), so compare the ratios.
+
+| Rule for each keyword | Before | After |
+| --- | ---: | ---: |
+| `/if(?!\p{L})/` | 6,672 (6,062–6,861) | 496 (468–526) |
+| `/(?<=\P{L})if/` | 7,428 (6,747–7,576) | 662 (576–678) |
+| `/if\p{L}*/` | 5,323 (4,889–5,510) | 1,923 (1,713–1,998) |
+
+For 211 random lexers, most of them `firstmatch` with Unicode classes and lookaround, the automata,
+instructions, and diagnostics were identical before and after.

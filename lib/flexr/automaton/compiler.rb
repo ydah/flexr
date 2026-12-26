@@ -627,7 +627,8 @@ module Flexr
         # The reference matcher selects an alternative before the lexer tests the terminal anchor.
         ast = stripped if replay == :vendored
         terminal_line_end = false if replay == :vendored
-        body = Regexp::Normalizer.new(ast, encoding: encoding, subject_encoding: @spec.encoding, prebuilt_properties: false).normalize
+        body = Regexp::Normalizer.new(ast, encoding: encoding, subject_encoding: @spec.encoding,
+                                                prebuilt_properties: false, sequences: @sequences ||= {}).normalize
         options = { encoding: encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit }
         anchors = Regexp::AST.anchors(ast)
         behind = Regexp::AST.history?(ast)
@@ -640,7 +641,7 @@ module Flexr
           invalid_options = options.merge(invalid_eof: true, invalid_tail_marker: behind)
           invalid_eof = contextual_reference(regexp, invalid_options, start, invalid_ending)
         end
-        compiler = ContextualRegexpCompiler.new(boundaries: @boundaries ||= {}) do |state|
+        compiler = ContextualRegexpCompiler.new(languages: @languages ||= {}.compare_by_identity) do |state|
           if replay
             throw :firstmatch_instruction_limit if state >= FIRSTMATCH_INSTRUCTION_LIMIT
           else
