@@ -3,32 +3,24 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
-
-### Performance
-
-- Runtime lexers with `\b` or lookbehind take 10 to 18% less time per token.
-- Rules with `\b` inside a lookahead, such as `/a(?=b\b)/`, compile faster with `backend :firstmatch`: 0.5 seconds instead of 3.
-
-### Fixes
-
-- `%backend firstmatch` rules with trailing context try the other ends of their body, as Ruby does. `b+/b` did not match `bbb` at all, because its body took every `b`; now it matches `bb`. Rules such as `[a-z]+/:` are not affected. Regenerate generated lexers to get this.
-- `FLEXR-W001` no longer calls a `%backend firstmatch` rule unreachable if an earlier rule wins only with its trailing context.
-
-## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-26
+## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-27
 
 ### Upgrade from 4.4.1
 
-- Run `flexr generate` again for your generated lexers. Lexers that 4.4.1 generated keep working, but only new output gets all of the faster scanning below. Standalone lexers contain their own runtime, so they also need it for the fixes.
+- Run `flexr generate` again for your generated lexers. Lexers that 4.4.1 generated keep working, but only new output gets all of the faster scanning below. Standalone lexers contain their own runtime, so they also need it for the fixes. So do `%backend firstmatch` lexers with trailing context.
 
 ### Performance
 
 - Generated lexers with `match: :shortest` states no longer take a slow path, unless a rule has trailing context. With YJIT, `next_token` is about 3.3 times as fast.
 - Comments and other tokens on a channel no longer slow down `tokens` when it returns array tokens. With YJIT, a lexer with a comment channel is about 4.7 times as fast when generated and 4.4 times without generating. `next_token` gains about 1.2 times.
 - Generated lexers with `%indentation`, `after_token:`, `not_after_token:`, or `reject!` use the faster `next_token` loop. With YJIT, `%indentation` and the previous-token rules are about 1.4 times as fast, and `reject!` 1.2 times.
+- Lexers with `\b` or lookbehind that run without generating take 10 to 18% less time per token, with YJIT.
+- Rules with `\b` inside a lookahead, such as `/a(?=b\b)/`, compile faster with `backend :firstmatch`: 0.5 seconds instead of 3.
 
 ### Fixes
 
+- `%backend firstmatch` rules with trailing context try the other ends of their body, as Ruby does. `b+/b` did not match `bbb` at all, because its body took every `b`; now it matches `bb`. Rules such as `[a-z]+/:` are not affected.
+- `FLEXR-W001` no longer calls a `%backend firstmatch` rule unreachable if an earlier rule wins only with its trailing context.
 - After `reject!`, a token has the channel of the rule that produced it. If the rejected rule had another channel, tokens were missing from `tokens`, or tokens of a channel such as comments appeared in it. `after_token:` rules could also see the wrong previous token.
 - After `reject!`, a rule whose token has `%keywords` returns the keyword type also without generating the lexer. It returned the base type.
 - Rule files accept an empty list, such as `brackets: []` in `%indentation`.
