@@ -5,6 +5,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Performance
+
+- Runtime lexers with `\b` or lookbehind take 10 to 18% less time per token.
+- Rules with `\b` inside a lookahead, such as `/a(?=b\b)/`, compile faster with `backend :firstmatch`: 0.5 seconds instead of 3.
+
 ### Fixes
 
 - `%backend firstmatch` rules with trailing context try the other ends of their body, as Ruby does. `b+/b` did not match `bbb` at all, because its body took every `b`; now it matches `bb`. Rules such as `[a-z]+/:` are not affected. Regenerate generated lexers to get this.

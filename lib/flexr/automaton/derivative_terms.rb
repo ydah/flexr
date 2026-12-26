@@ -330,7 +330,24 @@ module Flexr
         end
       end
 
-      def build_lookahead(start, ec, representatives, left)
+      # Left contexts often lead to the same successors, and then to the same lookahead.
+      def build_lookahead(start, ec, representatives, left, &)
+        return explore_lookahead(start, ec, representatives, nil, &) unless left
+
+        successors = lookahead_successors(start, left, representatives)
+        (@lookaheads_by_successors ||= {}).fetch([successors, nullability(start, left) == UNIVERSE]) do |key|
+          @lookaheads_by_successors[key] = explore_lookahead(start, ec, representatives, left, &)
+        end
+      end
+
+      def lookahead_successors(term, context, representatives)
+        representatives.each_with_index.map do |byte, class_id|
+          target = derivative(term, byte, class_id, context)
+          context && uses_left_context?(target) ? [target, next_left(context, byte)] : target
+        end
+      end
+
+      def explore_lookahead(start, ec, representatives, left)
         start = [start, left] if left
         ids = { start => 0 }
         states = [start]
@@ -342,9 +359,7 @@ module Flexr
           row = if [FAIL, UNIVERSE].include?(term)
             term == UNIVERSE
           else
-            representatives.each_with_index.map do |byte, class_id|
-              target = derivative(term, byte, class_id, context)
-              target = [target, next_left(context, byte)] if context && target != FAIL && target != UNIVERSE
+            lookahead_successors(term, context, representatives).map do |target|
               ids[target] ||= begin
                 yield states.length, "lookahead"
                 states.push(target).length - 1
