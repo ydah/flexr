@@ -37,7 +37,10 @@ module Flexr
         ast = regexp_ast(regexp, rule)
         unsupported!("Rouge export cannot represent this context-dependent regexp", rule.span) if Regexp::AST.absence?(ast)
         # Ruby's /i can fold one character to several, but Flexr folds one to one. Explicit sets keep Flexr's meaning.
-        regexp = ::Regexp.new(RegexpSource.new(:onigmo).render(ast)) if regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/)
+        # So do they for Unicode properties.
+        regexp = ::Regexp.new(RegexpSource.new(:onigmo).render(ast)) if
+          regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
+          Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
         Entry.new(rule: rule, effect: effect, projection: regexp, source: nil)
       rescue RegexpSource::Unrenderable => e
         unsupported!("Rouge export cannot represent #{e.message} in this regexp", rule.span)

@@ -152,6 +152,21 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "writes Unicode properties and POSIX classes as code points" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      [[:space:]]+  skip
+      (?i:[[:upper:]])  emit :KEYWORD
+      \p{L}{2,}  emit :NAME
+      [^\p{L}[:space:]]  emit :OPERATOR
+    SPEC
+    expect(status).to eq(0), errors
+    expect(output).not_to match(/\\p|\[:/)
+
+    tokens = highlights(output, "a\u3000éß+É").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([%w[Keyword a], %w[Name éß], %w[Operator +], %w[Keyword É]])
+  end
+
   it "tries longer rules first" do
     status, output, errors = export(<<~'SPEC')
       %%

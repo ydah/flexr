@@ -133,6 +133,13 @@ RSpec.describe "editor grammar export" do
       expect(found.fetch("message")).to include("TextMate").and include('"<="')
     end
 
+    it "writes POSIX classes as code points" do
+      match = exported("textmate", "[[:blank:]]+  skip").dig("repository", "initial", "patterns", 0, "match")
+
+      expect(match).not_to include("[:")
+      expect(onigmo(match).match(" \t\u3000x").to_s).to eq(" \t\u3000")
+    end
+
     it "tries a longer rule before a shorter one" do
       patterns = exported("textmate", numbers).dig("repository", "initial", "patterns")
 

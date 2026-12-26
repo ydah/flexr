@@ -152,10 +152,7 @@ module Flexr
       def regexp_ast(regexp, rule)
         unsupported!("#{label} export cannot represent this regexp encoding", rule.span) if
           ![Encoding::US_ASCII, @encoding].include?(regexp.encoding) || regexp.options.anybits?(::Regexp::NOENCODING)
-        unsupported!("#{label} export cannot represent Flexr Unicode property matching", rule.span) if
-          Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
-
-        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding,
+        ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding, unicode: @options[:unicode] == true,
                                  **@options.slice(:max_backreference_expansion)).parse
         unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
           Regexp::AST.contextual?(ast) || Regexp::AST.anchors(ast).any?
@@ -247,7 +244,7 @@ module Flexr
         projected_options = @options.except(:shortest_states)
         spec = IR::Spec.new(class_name: @parsed.class_name, backend: :firstmatch, token_kind: :array, encoding: @encoding,
                             options: projected_options, declared_tokens: [], states: states, rules: rules, eof_rules: {})
-        projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile
+        projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile(diagnostics: false)
         left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend, values: false)
         right = Source::SemanticDiff::Input.new(compiled: projected, backend: :firstmatch, encoding: @encoding, options: projected_options,
                                                inclusive_states: left.inclusive_states,

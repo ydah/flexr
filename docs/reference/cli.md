@@ -681,6 +681,9 @@ a negative lookahead to the earlier rule. Where that is not enough, as for
 ordered rules would still choose a different match, the diagnostic includes a
 witness input and the relevant rule location.
 
+Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
+written as sets of code points, because each engine has its own Unicode tables.
+
 Highlighting does not use token values, so an action can emit a literal or a
 plain conversion, as in `emit :NUMBER, text.to_i`.
 

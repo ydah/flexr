@@ -60,11 +60,16 @@ module Flexr
         case node
         when Regexp::AST::CodepointRange then normalize([[node.lo, node.hi]])
         when Regexp::AST::CharClass
-          raise Unrenderable, "property class" unless node.ranges.all? { |range| range.all?(Integer) }
-
-          ranges = normalize(node.ranges)
+          ranges = normalize(node.ranges.flat_map { |range| range.first == Regexp::AST::Property ? property(*range.drop(1)) : [range] })
           node.negated ? complement(ranges) : ranges
         end
+      end
+
+      # Written as code points because each engine has its own Unicode tables.
+      def self.property(negated, name, fold)
+        ranges = Unicode::Property.ranges(name)
+        ranges = ranges.flat_map { |lo, hi| Unicode::CaseFold.ranges(lo, hi) } if fold
+        negated ? complement(ranges) : ranges
       end
 
       def self.normalize(ranges)

@@ -8,6 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Importing and exporting
 
 - `flexr export` writes a longer rule first when a shorter one comes before it, such as `[0-9]+` before `[0-9]+\.[0-9]+` or `[=<>]` before `==`. It stopped with an error before.
+- `flexr export` accepts Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`. It writes them as sets of code points, so every engine matches the same characters.
 - `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
 - `flexr import` translates the token calls of Bison C++ parsers, such as `return yy::parser::make_ID(yytext, loc);`.
 - `flexr import` writes a repeated definition such as `{WS}*` as one repetition, so Ruby prints no warning when the lexer loads.
@@ -16,6 +17,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Performance
 
 - Code generation is faster for large rule files. A Verilog lexer with 898 rules and 26 states takes 14 seconds instead of 78, and two other lexers with more than 200 rules take about a third of the time.
+- `flexr export` is faster for lexers with many rules. A Thrift lexer with 52 rules takes 2 seconds to check instead of 16.
 
 ### Fixes
 

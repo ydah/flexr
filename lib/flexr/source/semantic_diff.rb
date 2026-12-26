@@ -28,7 +28,7 @@ module Flexr
                 copy.capture_patterns = nil
               end
             end
-            compiled = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile
+            compiled = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile(diagnostics: false)
           end
           effects = compiled.rules.to_h do |rule|
             effect = if rule.skip?

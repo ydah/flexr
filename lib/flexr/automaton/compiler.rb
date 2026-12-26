@@ -21,19 +21,20 @@ module Flexr
         @retain_firstmatch_order = retain_firstmatch_order
       end
 
-      def compile(lazy: false)
+      # diagnostics: false suits a compilation that only proves something, because finding warnings can take most of the time.
+      def compile(lazy: false, diagnostics: true)
         @prebuilt_properties = true
-        compile_spec(lazy: lazy)
+        compile_spec(lazy: lazy, diagnostics: diagnostics)
       rescue CompileError => e
         raise unless @used_prebuilt_properties && e.diagnostic&.code == "FLEXR-E006"
 
         @prebuilt_properties = false
-        compile_spec(lazy: lazy)
+        compile_spec(lazy: lazy, diagnostics: diagnostics)
       end
 
       private
 
-      def compile_spec(lazy:)
+      def compile_spec(lazy:, diagnostics:)
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         @used_prebuilt_properties = false
         @regexp_asts = {}
@@ -78,6 +79,8 @@ module Flexr
           [name, stat]
         end
         compiled = CompiledSpec.new(machines: machines, rules: @spec.rules, states: state_names, stats: stats)
+        return compiled.tap { compiled.diagnostics = [] } unless diagnostics
+
         compiled.diagnostics = diagnostics_for(compiled, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) +
           @pattern_diagnostics
         compiled.diagnostics.concat(KeywordTables.diagnostics(compiled, @spec)) if @spec.options.key?(:keyword_tables)
