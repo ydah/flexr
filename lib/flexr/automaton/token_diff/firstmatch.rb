@@ -9,7 +9,8 @@ module Flexr
         Program = Data.define(:instructions, :entry, :condition, :rule)
         Proposal = Data.define(:candidate, :eligible)
         Span = Data.define(:address, :state)
-        Slot = Data.define(:active, :proposal)
+        # Only programs that can still select the token have a slot, in rule order.
+        Slot = Data.define(:program, :active, :proposal)
         Scan = Data.define(:slots) do
           def settled? = slots.all? { |slot| slot.active.empty? }
 
@@ -38,6 +39,7 @@ module Flexr
               @programs.length.tap { @programs << program_for(rule, index) }
             end
           end
+          @group_ids = @groups.each_with_index.flat_map { |indices, id| indices.map { id } }
           @labels = @programs.map(&:condition)
           @graphs = []
           spans = []
@@ -68,29 +70,65 @@ module Flexr
         def track_edge? = @track_edge
 
         def start(bol)
-          Scan.new(slots: @programs.map do |program|
-            active = program.entry && (bol || !program.condition.bol_only) ? [program.entry] : []
-            Slot.new(active: active, proposal: nil)
+          Scan.new(slots: @programs.each_with_index.filter_map do |program, index|
+            Slot.new(program: index, active: [program.entry], proposal: nil) if program.entry && (bol || !program.condition.bol_only)
           end)
         end
 
-        def advance(scan, pos, byte, right, graph_ids, &)
-          Scan.new(slots: scan.slots.each_with_index.map do |slot, index|
-            next slot if slot.active.empty?
+        # Follows every step that reads no byte. The active steps of the result are the byte and span instructions.
+        def expand(scan, pos, right, graph_ids, &)
+          scan.slots.map do |slot|
+            slot.active.empty? ? slot : expand_slot(@programs.fetch(slot.program), slot, pos, right, graph_ids, &)
+          end
+        end
 
-            advance_slot(@programs.fetch(index), slot, pos, byte, right, graph_ids, &)
-          end)
+        def targets(slots, byte)
+          slots.map do |slot|
+            slot.active.filter_map do |address|
+              span = address.is_a?(Span) ? address : nil
+              _, first, second, following = @programs.fetch(slot.program).instructions.fetch(span ? span.address : address)
+              if span
+                target = byte && first.transition(span.state, byte)
+                span.with(state: target) if target
+              elsif byte&.between?(first, second)
+                following
+              end
+            end.uniq
+          end
+        end
+
+        def advance(slots, targets)
+          following = slots.zip(targets).filter_map do |slot, active|
+            slot.with(active: active) unless active.empty? && !slot.proposal
+          end
+          Scan.new(slots: drop_losers(following))
         end
 
         def winner(scan)
-          @groups.each do |indices|
-            best = indices.filter_map { |index| scan.slots.fetch(index).proposal }.max_by { |proposal| proposal.candidate.end_pos }
+          each_rule(scan.slots) do |slots|
+            best = best_proposal(slots)
             return best.candidate if best&.eligible
           end
           nil
         end
 
         private
+
+        # A rule that has finished with a match wins over every later rule.
+        def drop_losers(slots)
+          return slots unless slots.any? { |slot| slot.active.empty? && slot.proposal.eligible }
+
+          count = 0
+          each_rule(slots) do |group|
+            count += group.length
+            return slots.first(count) if group.all? { |slot| slot.active.empty? } && best_proposal(group)&.eligible
+          end
+          slots
+        end
+
+        def each_rule(slots, &) = slots.slice_when { |left, right| @group_ids[left.program] != @group_ids[right.program] }.each(&)
+
+        def best_proposal(slots) = slots.filter_map(&:proposal).max_by { |proposal| proposal.candidate.end_pos }
 
         def program_for(rule, index)
           pattern = rule.patterns.fetch(index)
@@ -107,7 +145,7 @@ module Flexr
                       condition: rule.pattern_conditions.fetch(index), rule: rule)
         end
 
-        def advance_slot(program, slot, pos, byte, right, graph_ids)
+        def expand_slot(program, slot, pos, right, graph_ids)
           pending = slot.active.reverse.map { |address| [address, 0] }
           seen = {}
           active = []
@@ -130,12 +168,11 @@ module Flexr
                 pending.clear
                 break
               when :byte
-                active << following if following && byte&.between?(first, second)
+                active << pc if following
                 break
               when :span
                 state = span ? span.state : span_start(first, pos.left, graph_ids)
-                target = byte && first.transition(state, byte)
-                active << Span.new(address: pc, state: target) if target
+                active << Span.new(address: pc, state: state)
                 break unless first.accepts.fetch(state).any? { |label| right.accepts?(label.end_anchor, pos.right) }
 
                 address = second
@@ -151,7 +188,7 @@ module Flexr
               end
             end
           end
-          Slot.new(active: active.uniq, proposal: proposal)
+          Slot.new(program: slot.program, active: active, proposal: proposal)
         end
 
         def assertion_target(kind, first, second, following, pos, right, graph_ids)

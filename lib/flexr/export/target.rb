@@ -276,7 +276,7 @@ module Flexr
         projected_options = @options.except(:shortest_states)
         spec = IR::Spec.new(class_name: @parsed.class_name, backend: :firstmatch, token_kind: :array, encoding: @encoding,
                             options: projected_options, declared_tokens: [], states: states, rules: rules, eof_rules: {})
-        projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile(diagnostics: false)
+        projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile(lazy: true)
         left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend, values: false)
         right = Source::SemanticDiff::Input.new(compiled: projected, backend: :firstmatch, encoding: @encoding, options: projected_options,
                                                inclusive_states: left.inclusive_states,

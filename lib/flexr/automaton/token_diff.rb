@@ -246,6 +246,8 @@ module Flexr
           scans = resolve(path, eof: false) if pos.scans
           return if scans && settled_equal?(scans)
 
+          expanded = scans&.each_with_index&.map { |scan, index| expand_ordered(scan, path, index) if @ordered[index] }
+          moved = {}
           bytes.each do |byte, right_key|
             utf8 = @utf8_rows.fetch(pos.utf8).fetch(byte)
             next unless utf8
@@ -253,17 +255,27 @@ module Flexr
             tails = pos.scans ? @right.tails(pos.right, right_key) : [nil]
             next if tails.empty?
 
-            next_scans = scans&.each_with_index&.map do |scan, index|
-              next advance_ordered(scan, path, index, byte) if @ordered[index]
+            targets = scans&.each_with_index&.map do |scan, index|
+              next @ordered[index].targets(expanded[index], byte) if @ordered[index]
 
-              dfa = @sides.fetch(index).dfa
-              state = dfa.transition(scan.state, byte) if scan.state
-              pending = advance_pending(scan.pending, @sides.fetch(index).rules, byte)
-              Scan.new(state: state, pending: pending, winner: scan.winner)
+              state = @sides.fetch(index).dfa.transition(scan.state, byte) if scan.state
+              [state, advance_pending(scan.pending, @sides.fetch(index).rules, byte)]
             end
             keyword = pos.keyword && @keyword_rows.fetch(pos.keyword)[byte]
             left = advance_left(pos.left, byte) if pos.left
+            # Most bytes lead to a position that an earlier byte reached.
+            reached = moved[[utf8, targets, keyword, left]] ||= {}
+            tails -= reached.keys
+            next if tails.empty?
+
+            next_scans = scans&.each_with_index&.map do |scan, index|
+              next @ordered[index].advance(expanded[index], targets[index]) if @ordered[index]
+
+              state, pending = targets[index]
+              Scan.new(state: state, pending: pending, winner: scan.winner)
+            end
             tails.each do |right|
+              reached[right] = true
               current = pos.with(right: right, utf8: utf8, scans: next_scans, keyword: keyword, left: left)
               enqueue(Path.new(position: current, parent: id, byte: byte, length: path.length + 1, offset: path.offset), following)
             end
@@ -289,16 +301,19 @@ module Flexr
           @sides.each_with_index.map do |side, index|
             if @ordered[index]
               scan = pos.scans.fetch(index)
-              eof ? advance_ordered(scan, path, index, nil) : scan
+              next scan unless eof
+
+              slots = expand_ordered(scan, path, index)
+              @ordered[index].advance(slots, @ordered[index].targets(slots, nil))
             else
               resolve_scan(path, side, index)
             end
           end
         end
 
-        def advance_ordered(scan, path, index, byte)
+        def expand_ordered(scan, path, index)
           pos = path.position
-          @ordered.fetch(index).advance(scan, pos, byte, @right, @graph_ids) do |rule, eligible|
+          @ordered.fetch(index).expand(scan, pos, @right, @graph_ids) do |rule, eligible|
             if eligible && (dfa = rule.trailing_dfa)
               bol = !pos.left || pos.left.first != LeftContext::OTHER
               eligible = @right.accepts_prefix?(dfa, start_state(dfa, pos.left), bol, pos.right)

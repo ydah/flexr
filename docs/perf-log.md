@@ -1692,3 +1692,27 @@ keywords beside `[a-z]+`. Thrift and libpcap are imported scanners that read 30 
 
 Copying every row was about a tenth faster still, but a lexer with 272,840 slots would then hold 2 MB.
 `direct` stays the choice of `auto` for these tables.
+
+## Smaller search for ordered rules (2026-12-26)
+
+`flexr export` proves that ordered rules select the same tokens as the lexer, and repeats the proof
+after each repair. A Soufflé scanner needs 74 proofs. Nearly all the time went to hashing search
+positions, which held a slot for every rule, even for rules that the first byte had ruled out. Now:
+
+- A position holds only rules that can still win. A finished match drops every later rule.
+- Steps that read no byte are followed once per position, not once per byte.
+- Bytes that lead to the same position are merged before the position is built.
+- The ordered side no longer builds a DFA, because the proof reads only its instructions.
+
+CPU seconds for `flexr export --to rouge` on Ruby 4.0.10 without YJIT, `1134c98` against this change:
+
+| Lexer | Before | After | Runs |
+| --- | ---: | ---: | --- |
+| bison_code | 1.18 | 0.64 | median of 3, alternating |
+| Thrift | 2.16 | 0.44 | median of 3, alternating |
+| jq (refused) | 30.65 | 4.85 | median of 3, alternating |
+| Kconfig | 52.0 | 6.9 | 1 |
+| Soufflé | 274.0 | 19.2 | 1 |
+
+All 93 exports of the examples and test lexers were byte-identical, including the error messages. About
+850 comparisons of random rule files gave the same status, input, and rule numbers.

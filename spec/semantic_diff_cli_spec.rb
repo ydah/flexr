@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "flexr/source/semantic_diff"
 require "stringio"
 
 RSpec.describe "flexr diff" do
@@ -26,7 +27,6 @@ RSpec.describe "flexr diff" do
 
   # The runtime DSL also supports several patterns within a single firstmatch rule.
   def compare_lexers(left, right)
-    require "flexr/source/semantic_diff"
     inputs = [left, right].map do |lexer|
       Flexr::Source::SemanticDiff::Input.from_lexer(lexer)
     end
@@ -206,6 +206,23 @@ RSpec.describe "flexr diff" do
     expect(states.first).to include(status: "different", input: "ab", offset: 0)
     expect(states.first[:left]).to include(length: 1, effect: hash_including(token: "SHORT"))
     expect(states.first[:right]).to include(length: 2, effect: hash_including(token: "LONG"))
+  end
+
+  it "stops following firstmatch rules that an earlier rule has already beaten" do
+    left = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/a/, emit: :A)
+      rule(/a{200}b/, emit: :LONG)
+    end
+    right = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/a/, emit: :A)
+    end
+    inputs = [left, right].map { |lexer| Flexr::Source::SemanticDiff::Input.from_lexer(lexer) }
+
+    results = Flexr::Source::SemanticDiff.new(*inputs, limit: 50).states
+
+    expect(results.map { |state| state.result.status }).to eq([:equal])
   end
 
   it "preserves declaration order across local and inherited firstmatch rules" do

@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- `flexr export` is faster for lexers with many rules. A lexer for Soufflé Datalog takes 19 seconds to check instead of 274, one for Kconfig files takes 7 instead of 52, and smaller ones take about half the time or less. `flexr diff` also gains when a side uses `%backend firstmatch`.
+
 ## [4.4.0](https://github.com/ydah/flexr/compare/v4.3.0...v4.4.0) - 2026-12-26
 
 ### Importing and exporting
