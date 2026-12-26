@@ -3,6 +3,13 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Fixes
+
+- `%backend firstmatch` rules with trailing context try the other ends of their body, as Ruby does. `b+/b` did not match `bbb` at all, because its body took every `b`; now it matches `bb`. Rules such as `[a-z]+/:` are not affected. Regenerate generated lexers to get this.
+- `FLEXR-W001` no longer calls a `%backend firstmatch` rule unreachable if an earlier rule wins only with its trailing context.
+
 ## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-26
 
 ### Upgrade from 4.4.1

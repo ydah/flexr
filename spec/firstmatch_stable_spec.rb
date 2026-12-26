@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "stringio"
 
 RSpec.describe "stable firstmatch backend" do
@@ -28,6 +29,47 @@ RSpec.describe "stable firstmatch backend" do
     [1, 2, 3].each do |chunk_size|
       input = StringIO.new("abcab")
       expect(lexer.new(input, chunk_size: chunk_size, retain_input: false).tokens).to eq(expected)
+    end
+  end
+
+  it "tries the other ends of a body as Ruby does when its trailing context does not match" do
+    source = <<~'SPEC'
+      %backend firstmatch
+      %%
+      b+/b  emit :RUN
+      (?:c|cc)/d  emit :SHORT_FIRST
+      (?<name>é+)/é  emit :NAMED, captures[:name]
+      [0-9]+/\.\.  emit :FROM
+      (?m:.)  emit :OTHER
+      %%
+      class TrailingEnds < Flexr::Lexer
+      end
+    SPEC
+    runner = <<~RUBY
+      load ARGV.first
+      require "stringio"
+      input = "bbbccdééé12..1.b"
+      whole = TrailingEnds.new(input).tokens
+      stream = TrailingEnds.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens
+      abort "stream differs" unless stream == whole
+      print whole
+    RUBY
+    expected = [[:RUN, "bb"], [:OTHER, "b"], [:SHORT_FIRST, "cc"], [:OTHER, "d"], [:NAMED, "éé"], [:OTHER, "é"],
+                [:FROM, "12"], [:OTHER, "."], [:OTHER, "."], [:OTHER, "1"], [:OTHER, "."], [:OTHER, "b"]]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "ends.flexr")
+      generated = File.join(directory, "ends.generated.rb")
+      standalone = File.join(directory, "ends.standalone.rb")
+      File.write(path, source)
+      Flexr::Generator.new(path, output: generated).generate
+      Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
+      [runtime_file(path), generated, standalone].each do |file|
+        command = [RbConfig.ruby, "-Ku"]
+        command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
+        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)
+        expect(status).to be_success, stderr
+        expect(stdout.force_encoding(Encoding::UTF_8)).to eq(expected.to_s)
+      end
     end
   end
 

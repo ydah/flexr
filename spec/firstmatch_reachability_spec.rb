@@ -28,6 +28,7 @@ RSpec.describe "firstmatch rule warnings" do
   it "keeps a rule that wins where an earlier rule fails its context" do
     expect(warnings(["(a|ab)/c  emit :A", "ab  emit :AB"]).map(&:first)).not_to include("FLEXR-W001")
     expect(warnings(["=$  emit :LAST", "==  emit :EQUAL"]).map(&:first)).not_to include("FLEXR-W001")
+    expect(warnings(["(?:a[ac]|[ac])/a  emit :A", "[bc]  emit :C"]).map(&:first)).not_to include("FLEXR-W001")
   end
 
   it "does not pair rules that select the same tokens under longest match" do

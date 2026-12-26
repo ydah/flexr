@@ -60,6 +60,13 @@ module Flexr
         nil
       end
 
+      # A plan that includes the trailing context can use its regexp directly if no check depends on reading in order.
+      def loaded_trailing?(rule, context, buffer, position)
+        rule.trailing && !context.replay && !context.left_context && !rule.capture_patterns && buffer.eof_loaded? &&
+          buffer.bytesize - position <= @lexer.max_lookahead_size && !@lexer.scan_steps_guarded? &&
+          !@lexer.token_limit_required? && source_scanner(buffer)
+      end
+
       def source_scanner(buffer)
         return @source_scanner if defined?(@source_scanner) && @scanner_buffer.equal?(buffer)
 

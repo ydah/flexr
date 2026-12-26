@@ -382,9 +382,16 @@ module Flexr
         nil
       end
 
+      def with_trailing(regexp, trailing)
+        trailing = ::Regexp.new(::Regexp.escape(trailing)) if trailing.is_a?(String)
+        flags = (regexp.options | trailing.options) & (::Regexp::FIXEDENCODING | ::Regexp::NOENCODING)
+        ::Regexp.new("#{regexp}(?=#{trailing})", flags)
+      end
+
       def firstmatch_length(rule, input, encoding:, unicode:, max_backreference_expansion: nil)
         matches = rule.patterns.each_with_index.filter_map do |pattern, index|
           regexp = pattern.is_a?(::Regexp) ? pattern : ::Regexp.new(::Regexp.escape(pattern.to_s))
+          regexp = with_trailing(regexp, rule.trailing) if rule.trailing && !rule.trailing.is_a?(Pattern)
           reference = Regexp::Matcher.reference?(regexp, encoding: encoding, unicode: unicode)
           match = Regexp::Matcher.match(regexp, input, encoding: encoding, unicode: unicode, reference: reference,
                                                        max_backreference_expansion: max_backreference_expansion)

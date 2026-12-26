@@ -554,7 +554,9 @@ module Flexr
             contextual = Regexp::AST.contextual?(ast)
             firstmatch = @spec.backend == :firstmatch
             known_order = !@retain_firstmatch_order || !firstmatch || !uncertain_repeat_order?(ast)
-            if known_order && contextual && (firstmatch || !regexp.names.empty?)
+            if firstmatch && rule.trailing && (body = regexp_with_trailing(rule, regexp, ast))
+              (rule.contextual_patterns ||= [])[index] = prepare_contextual_regexp(rule, body, parse_regexp(body))
+            elsif known_order && contextual && (firstmatch || !regexp.names.empty?)
               contexts = rule.contextual_patterns ||= []
               contexts[index] = prepare_contextual_regexp(rule, regexp, ast)
             elsif known_order && firstmatch
@@ -574,6 +576,32 @@ module Flexr
           e.diagnostic.location ||= rule.location if e.diagnostic
           raise
         end
+      end
+
+      # Ruby tries the other ends of a body when the text after the first one does not match.
+      # Returns the body with its trailing context as a lookahead, or nil if no other end can match.
+      def regexp_with_trailing(rule, regexp, ast)
+        Analysis.with_trailing(regexp, rule.trailing) if !rule.trailing.is_a?(Pattern) && body_ends_vary?(rule, regexp, ast)
+      end
+
+      def body_ends_vary?(rule, regexp, ast)
+        body, = strip_anchors(ast)
+        @active_rules = [rule]
+        dfa = determinize([[normalize_regexp(regexp, body), Acceptance.new(rule_index: 0, pattern_index: 0)]])
+        # Greedy repeats of one byte class stop where the class ends, so only shorter ends remain.
+        *fixed, last = ast.is_a?(Regexp::AST::Seq) ? ast.children : [ast]
+        longest_first = last.is_a?(Regexp::AST::Repeat) && last.maximum.nil? && simple_byte?(last.child) && fixed.all? { |node| simple_byte?(node) }
+        following = if !longest_first then 0..255
+        elsif rule.trailing_dfa then trailing_bytes(rule.trailing_dfa)
+        else [rule.trailing.getbyte(0)]
+        end
+        dfa.accepts.each_with_index.any? do |labels, state|
+          labels.any? && following.any? { |byte| dfa.transition(state, byte) }
+        end
+      end
+
+      def trailing_bytes(dfa)
+        (0..255).select { |byte| (dfa.starts&.uniq || [dfa.start]).any? { |state| dfa.transition(state, byte) } }
       end
 
       def uncertain_repeat_order?(node)
@@ -607,14 +635,15 @@ module Flexr
       end
 
       def simple_byte_repeat?(ast)
-        return false unless ast.is_a?(Regexp::AST::Repeat) && ast.maximum.nil? && ast.minimum == 1
+        ast.is_a?(Regexp::AST::Repeat) && ast.maximum.nil? && ast.minimum == 1 && simple_byte?(ast.child)
+      end
 
-        range = ast.child
+      def simple_byte?(node)
         maximum = @spec.encoding == Encoding::BINARY ? 0xff : 0x7f
-        case range
-        when Regexp::AST::ByteRange, Regexp::AST::CodepointRange then range.hi <= maximum
+        case node
+        when Regexp::AST::ByteRange, Regexp::AST::CodepointRange then node.hi <= maximum
         when Regexp::AST::CharClass
-          !range.negated && range.ranges.all? { |lo, hi| lo.is_a?(Integer) && hi <= maximum }
+          !node.negated && node.ranges.all? { |lo, hi| lo.is_a?(Integer) && hi <= maximum }
         else false
         end
       end
@@ -1180,13 +1209,17 @@ module Flexr
 
       # A rule that loses only to filtered rules still wins after tokens that disable them.
       def row_winners(dfa)
-        rows = accepting_rows(dfa)
-        return rows.filter_map { |acceptances| acceptances.first&.rule_index }.uniq unless
-          @spec.rules.any? { |rule| rule.after_token || rule.not_after_token }
+        rows = accepting_rows(dfa).map { |acceptances| acceptances.map(&:rule_index) }
+        if @spec.rules.any? { |rule| rule.after_token || rule.not_after_token }
+          masks = Runtime::TokenFilters::Table.build(@spec.rules).masks
+          rows = rows.flat_map { |ids| masks.map { |mask| ids.select { |id| mask[id] } } }
+        end
+        return rows.filter_map(&:first).uniq unless @spec.backend == :firstmatch
 
-        masks = Runtime::TokenFilters::Table.build(@spec.rules).masks
-        rows.flat_map do |acceptances|
-          masks.filter_map { |mask| acceptances.find { |acceptance| mask[acceptance.rule_index] }&.rule_index }
+        # An earlier rule hides a later one that ends here unless its own trailing context can fail.
+        trailing = @spec.rules.to_h { |rule| [rule.index, rule.trailing] }
+        rows.uniq.flat_map do |ids|
+          ids.reject.with_index { |id, rank| ids.first(rank).any? { |earlier| [nil, trailing[id]].include?(trailing[earlier]) } }
         end.uniq
       end
 

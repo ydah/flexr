@@ -405,7 +405,9 @@ module Flexr
       def firstmatch_source
         candidate = [
           "next if condition.bol_only && !@lexer.beginning_of_line?",
-          "match = if literal", "  match_literal(regexp, literal, buffer, position)", "elsif context && (!context.replay || !buffer.eof_loaded?)",
+          "match = if context && loaded_trailing?(rule, context, buffer, position)",
+          "  scan_loaded_source(source_scanner(buffer), context.regexp, position)", "elsif literal",
+          "  match_literal(regexp, literal, buffer, position)", "elsif context && (!context.replay || !buffer.eof_loaded?)",
           "  context.match(@lexer, rule, position)", "else",
           "  streamed_match(regexp, buffer, position, reference: reference, limit: :token, rule: rule)", "end",
           "next unless match && ((context && !context.replay) || match.begin(0).zero?)",
