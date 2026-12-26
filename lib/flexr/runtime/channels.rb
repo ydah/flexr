@@ -64,6 +64,7 @@ module Flexr
 
       def execute(rule)
         super
+        rule = @active_rule || rule # reject! may have selected another rule.
         @__flexr_token_channel = rule.channel unless @pending.equal?(@__flexr_recovery_token)
       end
     end

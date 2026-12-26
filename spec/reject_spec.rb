@@ -135,6 +135,44 @@ RSpec.describe "reject!" do
     expect(filtered.new("/x/").tokens).to eq([[:SLASH, "/"], [:IDENT, "x"], [:DIV, "/"]])
   end
 
+  it "uses the channel, keywords, and token type of the rule that a rejection selects" do
+    source = <<~SPEC
+      %keywords WORD "if"
+      %%
+      [a-z]+  [channel: :noise] reject!
+      [a-z]+  emit :WORD
+      [0-9]+  reject!
+      [0-9]  [channel: :digits] emit :DIGIT
+      "!"  [after_token: :WORD] emit :AFTER
+      "!"  emit :BANG
+      %%
+      class RejectHookLexer < Flexr::Lexer
+      end
+    SPEC
+    runner = <<~RUBY
+      load ARGV.first
+      print [RejectHookLexer.new("!ab!if12").tokens, RejectHookLexer.new("12").tokens(channels: :all)]
+    RUBY
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "hooks.flexr")
+      generated = File.join(directory, "hooks.generated.rb")
+      standalone = File.join(directory, "hooks.standalone.rb")
+      File.binwrite(path, source)
+      Flexr::Generator.new(path, output: generated).generate
+      Flexr::Generator.new(path, output: standalone, options: { standalone: true }).generate
+
+      [runtime_file(path), generated, standalone].each do |file|
+        command = [RbConfig.ruby]
+        command.push("-I", File.expand_path("../lib", __dir__)) unless file == standalone
+        stdout, stderr, status = Open3.capture3(*command, "-e", runner, file)
+        expect(status).to be_success, stderr
+        expect(stdout).to eq([
+          [[:BANG, "!"], [:WORD, "ab"], [:AFTER, "!"], [:IF, "if"]], [[:DIGIT, "1"], [:DIGIT, "2"]]
+        ].to_s)
+      end
+    end
+  end
+
   it "replays named captures for the selected candidate" do
     scanner = lexer do
       rule(/(?<all>a+)/) { reject! }

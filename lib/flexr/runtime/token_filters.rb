@@ -334,6 +334,7 @@ module Flexr
       def execute(rule)
         super
         pending = @pending
+        rule = @active_rule || rule # reject! may have selected another rule.
         return unless pending && (!rule.channel || pending.equal?(@__flexr_recovery_token))
         return if __flexr_dropped_newline?(pending)
 

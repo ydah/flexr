@@ -276,6 +276,7 @@ module Flexr
 
       def execute(rule)
         result = super
+        rule = @active_rule || rule # reject! may have selected another rule.
         if rule.channel && @pending && !@pending.equal?(@__flexr_recovery_token) &&
             (entry = @tape_emissions[@pending])
           entry[2] = rule.channel

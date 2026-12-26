@@ -133,7 +133,11 @@ module Flexr
         # Including the module while declaring rules lets the first instance
         # accept max_reject_candidates:.
         def __flexr_enable_reject!
-          __flexr_mutate! { include Reject }
+          __flexr_mutate! do
+            # Keyword tables apply to the rule that a rejection selects, so they go below this module.
+            include Keywords::Emission if defined?(Keywords::Emission)
+            include Reject
+          end
         end
 
         def freeze_specification!
