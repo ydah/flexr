@@ -263,6 +263,28 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "stops the stable loop at the first match in shortest-match states" do
+    shortest = <<~SPEC
+      %backend direct
+      %x BODY
+      %shortest BODY
+      %%
+      "<"  push_state :BODY; emit :OPEN
+      [a-z]+  emit :WORD
+      <BODY>^"--"  emit :RULE
+      <BODY>"-"  emit :DASH
+      <BODY>[a-z]+  emit :CHAR
+      <BODY>">"  pop_state; emit :CLOSE
+      [ \\n]+  skip
+      <BODY>\\n  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    SPEC
+    expected = [[:WORD, "ab"], [:OPEN, "<"], [:CHAR, "a"], [:CHAR, "b"], [:DASH, "-"], [:DASH, "-"], [:DASH, "-"], [:CLOSE, ">"]]
+    expect_stable_loop(shortest, "ab <ab-\n--> " * 16, expected * 16)
+  end
+
   it "omits the stable loop for previous-token rules beside trailing context" do
     with_lexer(source.sub("[0-9]+  emit :NUMBER, text.to_i", "[0-9]+/x  [after_token: :WORD] emit :NUMBER")) do |lexer|
       expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(false)

@@ -46,7 +46,7 @@ module Flexr
           else :lazy_rows
           end
           stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= Automaton::BackendCostModel::DENSE_SCAN_CELL_LIMIT
-          lines.concat(stable_scan_source(indent, stable_layout, memoized_body, token_filters))
+          lines.concat(stable_scan_source(indent, stable_layout, memoized_body, token_filters, shortest_states))
         end
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
@@ -438,8 +438,9 @@ module Flexr
         ["current = transitions[current][byte]", "break unless current"]
       end
 
-      def stable_loop(layout, memoized, hand_back:)
+      def stable_loop(layout, memoized, hand_back:, shortest: false)
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
+        accept << "  break if shortest" if shortest
         # A false winner hands the entire attempt back to the memoizing scanner before a suffix can repeat.
         accept.push("elsif rule == false", *hand_back.map { |line| "  #{line}" }) if memoized
         Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: stable_transition(layout),
@@ -775,7 +776,7 @@ module Flexr
         ["def self.__flexr_set_compiled!(compiled)", "  @__flexr_generated_tables = nil", "  super", "end", ""]
       end
 
-      def stable_scan_source(indent, layout, memoized, token_filters)
+      def stable_scan_source(indent, layout, memoized, token_filters, shortest_states)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
         winner = "entries.first&.rule_index"
         winner = "(entries.first&.bol_only || entries.first&.end_anchor ? entries : #{winner})" if conditional_ends?
@@ -792,6 +793,7 @@ module Flexr
           winners = "winners = __flexr_token_filters.masks.each_index.map do |context|\n#{rows.gsub(/^/, '  ')}\n  row.freeze\nend"
           select_winners = "winners = winners[__flexr_token_context]"
         end
+        select_policy = "shortest = #{shortest_states.map { |state| "scan_state == #{state.inspect}" }.join(' || ')}" if shortest_states&.any?
         execution = "execute(winner)"
         if captures?
           # A rule of a rule file has one pattern.
@@ -834,10 +836,11 @@ module Flexr
               scan_state = @state
               #{locals} = #{'table = ' if trailing?}tables.fetch(scan_state)
               #{select_winners}
+              #{select_policy}
               current = #{dfa_start}
               cursor = position
               winner = nil
-          #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('table', ['return false']))}
+          #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('table', ['return false']), shortest: shortest_states&.any?)}
               return false unless winner
 
               #{resolve_condition('return false').join("\n    ")}

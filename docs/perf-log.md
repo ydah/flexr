@@ -1880,3 +1880,20 @@ spaces, and one more rule that the 8,000 words do not match.
 About 530 random lexers with filters matched `6a730c8` and the runtime lexer. About 470 with `reject!`
 matched the runtime lexer. Three of them differed from `6a730c8`, where a token had the channel of the
 rejected rule.
+
+## Fast loop for shortest-match states (2026-12-26)
+
+A generated lexer with a `match: :shortest` state had no generated `next_token` loop, also for its other
+states. The loop now stops at the first match if the current state is a shortest-match state. Lexers that
+also have trailing context keep the general path, and shortest-match lexers do not use token batches.
+
+CPU nanoseconds per `next_token` on Ruby 4.0.10, `523dc25` against this change: median and range of
+five alternating processes at a load average near 24. The input has 9,000 tokens, of which two thirds are
+words in the `BODY` state, whose action calls `less`.
+
+| `BODY` state | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| Shortest match | 1,423 (1,404–1,568) | 426 (412–429) | 4,426 (4,305–4,647) | 1,614 (1,598–1,625) |
+| Longest match | 418 (412–434) | 417 (417–429) | 1,638 (1,596–1,645) | 1,628 (1,596–1,663) |
+
+About 760 random lexers with shortest-match states matched `523dc25` and the runtime lexer.
