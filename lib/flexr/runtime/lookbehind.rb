@@ -57,6 +57,7 @@ module Flexr
           @replay_bytes = replay_bytes
           @replay_prefix = "".b if replay_bytes
           @left_prefixes = {}.compare_by_identity
+          @left_commit = 0
           graphs.each { |graph| @left_prefixes[graph] = Prefix.new(0, 0, 0, 0, 0) }
         end
 
@@ -64,24 +65,34 @@ module Flexr
           prefix = @left_prefixes.fetch(graph)
           return graph.advance(self, prefix.base_state, base_offset, ending) if @live_left_input
           if ending < prefix.cursor
-            return graph.advance(self, prefix.committed_state, prefix.committed, ending) if
-              prefix.committed.between?(base_offset, ending)
-
-            return graph.advance(self, prefix.base_state, base_offset, ending)
+            save_left_state(graph, prefix) if prefix.committed < @left_commit && @left_commit <= ending
+            return rewound_left_state(graph, prefix, ending)
           end
 
           prefix.state = graph.advance(stable_source || self, prefix.state, prefix.cursor, ending)
           prefix.cursor = ending
+          if ending == @left_commit
+            prefix.committed_state = prefix.state
+            prefix.committed = ending
+          end
           prefix.state
         end
 
+        # The state is saved by the first query that needs it, which is usually the start of the next scan.
         def commit_left_context(ending)
-          return if @live_left_input
+          @left_commit = ending
+        end
 
-          @left_prefixes.each do |graph, prefix|
-            prefix.committed_state = left_state_at(graph, ending)
-            prefix.committed = ending
-          end
+        def save_left_state(graph, prefix)
+          prefix.committed_state = rewound_left_state(graph, prefix, @left_commit)
+          prefix.committed = @left_commit
+        end
+
+        def rewound_left_state(graph, prefix, ending)
+          return graph.advance(self, prefix.committed_state, prefix.committed, ending) if
+            prefix.committed.between?(base_offset, ending)
+
+          graph.advance(self, prefix.base_state, base_offset, ending)
         end
 
         def left_bytes_at(ending, count)
@@ -100,6 +111,7 @@ module Flexr
         end
 
         def restore_relex_left_context(ending, states)
+          @left_commit = ending
           @left_prefixes.each_key.with_index do |graph, index|
             state = states.fetch(index)
             @left_prefixes[graph] = Prefix.new(0, ending, state, ending, state)
