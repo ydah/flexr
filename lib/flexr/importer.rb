@@ -27,6 +27,9 @@ module Flexr
                       \A(?:#{FLEX_ATOM}|\g<comment>|\g<extended>|\S)+}mx
     # A regexp that flex_regexp wrote, which escapes every bracket inside a class.
     REGEXP_TOKEN = /\\.|(?<class>\[(?:\\.|\[:\^?\w+:\]|\g<class>|[^\[\]\\])*\])|\(\?[a-z-]*:|\{\d+(?:,\d*)?\}|./m
+    # A repeated character or class that is repeated again, such as {WS}* if WS is [ \t]+. Ruby warns about it.
+    NESTED_REPEAT = /(?<class>\[(?:\\.|\[:\^?\w+:\]|\g<class>|[^\[\]\\])*\]){0}
+                     \(\?:(?<atom>\g<class>|\\[^bBAzZGKkgpP1-9]|[^\\()\[\]{}|*+?^$])(?<inner>[*+?])\)(?<outer>[*+?])(?![*+?{])|\\.|\g<class>/mx
     LETTERS = [*"a".."z", *"A".."Z"].freeze
     C_TOKEN = %r{"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*}m
     C_EXPRESSION = /(?:'(?:\\.|[^'\\])*'|[^;'])+/
@@ -47,7 +50,7 @@ module Flexr
     TRANSLATED_ACTION = /\A\s*(?:(?:#{TRANSLATED_STATEMENT})?\s*(?:[;\n]\s*|\z))*\z/
     PATTERN_LITERAL = /[^\[\](){}|*+?.^$\\]/
     private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN,
-                     :FLEX_PATTERN, :REGEXP_TOKEN, :LETTERS, :C_EXPRESSION, :CALL_ARGUMENT, :CALL, :RESERVED_CALL,
+                     :FLEX_PATTERN, :REGEXP_TOKEN, :NESTED_REPEAT, :LETTERS, :C_EXPRESSION, :CALL_ARGUMENT, :CALL, :RESERVED_CALL,
                      :EFFECT_BEFORE_REJECT,
                      :MADE_TOKEN, :TOKEN_LOCATION, :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
@@ -368,7 +371,12 @@ module Flexr
         else token
         end
       end
-      parts.join
+      parts.join.gsub(NESTED_REPEAT) do |source|
+        atom, inner, outer = ::Regexp.last_match.values_at(:atom, :inner, :outer)
+        next source unless atom
+
+        "#{atom}#{inner == outer ? inner : '*'}"
+      end
     end
 
     # Without case, flex removes both cases of each letter.

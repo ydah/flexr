@@ -206,6 +206,29 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "imports a repeated definition as one repetition" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      File.write(path, <<~'LEX')
+        WS  [ \t]+
+        A   a?
+        %%
+        {WS}*x      return X;
+        {A}?b       return B;
+        {A}{2}c     return C;
+        [({WS}*]d   return D;
+      LEX
+
+      _status, output, _errors = run_cli("import", path)
+      expect(output.lines.grep(/emit/).join).to eq(<<~'RULES')
+        [\ \t]*x  emit :X
+        a?b  emit :B
+        (?:a?){2}c  emit :C
+        [({WS}*]d  emit :D
+      RULES
+    end
+  end
+
   it "imports the token calls of Bison C++ parsers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")
