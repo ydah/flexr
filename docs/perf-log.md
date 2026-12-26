@@ -1709,10 +1709,13 @@ CPU seconds for `flexr export --to rouge` on Ruby 4.0.10 without YJIT, `1134c98`
 | Lexer | Before | After | Runs |
 | --- | ---: | ---: | --- |
 | bison_code | 1.18 | 0.64 | median of 3, alternating |
-| Thrift | 2.16 | 0.44 | median of 3, alternating |
+| Thrift (refused) | 2.16 | 0.44 | median of 3, alternating |
 | jq (refused) | 30.65 | 4.85 | median of 3, alternating |
 | Kconfig | 52.0 | 6.9 | 1 |
 | Soufflé | 274.0 | 19.2 | 1 |
+
+The proof then also stopped at the first state that differs, instead of comparing every state first. The
+refused jq export went from 4.87 to 1.54 seconds (median of 3, alternating). The others changed little.
 
 All 93 exports of the examples and test lexers were byte-identical, including the error messages. About
 850 comparisons of random rule files gave the same status, input, and rule numbers.

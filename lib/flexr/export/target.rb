@@ -281,7 +281,8 @@ module Flexr
         right = Source::SemanticDiff::Input.new(compiled: projected, backend: :firstmatch, encoding: @encoding, options: projected_options,
                                                inclusive_states: left.inclusive_states,
                                                effects: rules.to_h { |rule| [rule.index, entries.fetch(rule.index).effect] })
-        found = Source::SemanticDiff.new(left, right, limit: @options.fetch(:max_dfa_states, 100_000)).states
+        diff = Source::SemanticDiff.new(left, right, limit: @options.fetch(:max_dfa_states, 100_000))
+        found = (@compiled.states | projected.states).lazy.flat_map { |name| diff.states([name]) }
           .find { |state_result| state_result.result.status != :equal }
         [found.state, found.result] if found
       end
