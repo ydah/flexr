@@ -76,12 +76,29 @@ RSpec.describe "unreachable rule examples" do
   it "escapes newlines in examples and permits anchors at the input boundaries" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/^\n$/, emit: :NEWLINE)
-      rule("\n", emit: :HIDDEN)
+      rule("\n", emit: :OTHER_NEWLINE)
+      rule(/\n/, emit: :HIDDEN)
     end
 
-    expect(warnings(lexer).first.note)
-      .to eq('example: "\n" selects rule /^\n$/ (same length, earlier rule wins)')
+    expect(warnings(lexer).map(&:note))
+      .to eq(['example: "\n" selects rule /^\n$/ (same length, earlier rule wins)'])
     expect(lexer.new("\n").tokens).to eq([[:NEWLINE, "\n"]])
+    expect(lexer.new("\na").next_token).to eq([:OTHER_NEWLINE, "\n"])
+  end
+
+  %i[table firstmatch].each do |backend|
+    it "does not report a rule that wins where ^ or $ fails with backend #{backend}" do
+      lexer = Class.new(Flexr::Lexer) do
+        backend backend
+        rule(/^#/, emit: :DIRECTIVE)
+        rule(/#/, emit: :HASH)
+        rule(/;$/, emit: :LAST)
+        rule(/;/, emit: :SEPARATOR)
+      end
+
+      expect(warnings(lexer)).to be_empty
+      expect(lexer.new("##;;").tokens.map(&:first)).to eq(%i[DIRECTIVE HASH SEPARATOR LAST])
+    end
   end
 
   it "finds a nonempty example when the DFA start state is accepting and loops" do

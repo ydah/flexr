@@ -113,6 +113,21 @@ module Flexr
         diagnostic.dup.tap { |item| item.location = original_span(item.location) }
       end
 
+      def original_diagnostics(diagnostics) = rule_diagnostics(diagnostics).map { |item| original_diagnostic(item) }
+
+      # The Ruby source has a copy of a rule for each of its states, but a warning is about the rule.
+      # Such a rule is unreachable only if every copy is.
+      def rule_diagnostics(diagnostics)
+        copies = @rules.map { |rule| original_span(rule.span) }.tally
+        found = diagnostics.filter_map { |item| original_diagnostic(item).location if item.code == "FLEXR-W001" }.tally
+        diagnostics.filter_map do |item|
+          unreachable = item.code == "FLEXR-W001"
+          location = original_diagnostic(item).location
+          [[item.code, item.message, location, (item.note unless unreachable)], item] unless
+            unreachable && found.fetch(location, 1) < copies.fetch(location, 1)
+        end.uniq(&:first).map(&:last)
+      end
+
       def original_error(error)
         diagnostic = error.diagnostic
         return error if error.byte_pos || !diagnostic || !diagnostic.location

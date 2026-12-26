@@ -1172,12 +1172,21 @@ module Flexr
 
       # A rule that loses only to filtered rules still wins after tokens that disable them.
       def row_winners(dfa)
-        return dfa.accepts.filter_map { |acceptances| acceptances.first&.rule_index } unless
+        rows = accepting_rows(dfa)
+        return rows.filter_map { |acceptances| acceptances.first&.rule_index }.uniq unless
           @spec.rules.any? { |rule| rule.after_token || rule.not_after_token }
 
         masks = Runtime::TokenFilters::Table.build(@spec.rules).masks
-        dfa.accepts.flat_map do |acceptances|
+        rows.flat_map do |acceptances|
           masks.filter_map { |mask| acceptances.find { |acceptance| mask[acceptance.rule_index] }&.rule_index }
+        end.uniq
+      end
+
+      # Where ^ or $ does not hold, a later rule in the row wins.
+      def accepting_rows(dfa)
+        rows = dfa.accepts.uniq
+        [true, false].product(dfa.context_dependent_end? ? [nil] : [nil, 0x0a, 0x20]).flat_map do |bol, byte|
+          rows.map { |labels| labels.select { |label| (bol || !label.bol_only) && label.valid_end?(byte) } }
         end.uniq
       end
 
@@ -1186,8 +1195,7 @@ module Flexr
         compiled.machines.each do |state_name, machine|
           next if shortest_state?(state_name)
 
-          machine.dfa.accepts.each do |acceptances|
-            acceptances = acceptances.select { |label| label.valid_end?(nil) } if machine.dfa.context_dependent_end?
+          accepting_rows(machine.dfa).each do |acceptances|
             winner = acceptances.first&.rule_index
             next unless winner
 

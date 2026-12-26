@@ -608,6 +608,25 @@ RSpec.describe Flexr::CLI do
     expect(explanation).to include("rule 0:")
   end
 
+  it "reports a rule for several states once, and only if no state can reach it" do
+    Dir.mktmpdir("flexr-states-") do |directory|
+      path = File.join(directory, "states.flexr")
+      rules = "%x a b\n%%\nx  emit :X\n<a>k  emit :KA\n<a,b>k  emit :K\n"
+      ending = "%%\nclass StatesLexer < Flexr::Lexer\nend\n"
+
+      File.write(path, rules + ending)
+      expect(run_cli("check", path, "--warn-as-error")).to eq([0, "", ""])
+      expect(run_cli("generate", path, "--warn-as-error").values_at(0, 2)).to eq([0, ""])
+      expect(run_cli("trace", path, "--input", "x", "--warn-as-error").values_at(0, 2)).to eq([0, ""])
+
+      File.write(path, "#{rules}<a,b>k  emit :DEAD\n#{ending}")
+      status, output, = run_cli("check", path, "--format", "json", "--warn-as-error")
+      expect(status).to eq(1)
+      expect(JSON.parse(output).map { |item| item.fetch("message") }).to eq(["rule /k/ is unreachable (shadowed by rule /k/)"])
+      expect(run_cli("trace", path, "--input", "x", "--warn-as-error").first).to eq(1)
+    end
+  end
+
   it "renders warning diagnostics as one JSON document" do
     path = File.join(Dir.tmpdir, "flexr-warning-#{Process.pid}.flexr")
     File.write(path, <<~RUBY)

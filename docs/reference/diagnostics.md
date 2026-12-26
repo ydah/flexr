@@ -62,6 +62,10 @@ the patterns in the state being compiled. String trailing context is shown as
 its compiled literal regexp. These labels also appear in JSON messages and when
 source ranges are unavailable.
 
+A rule that names several states, such as `<A,B>x`, gets one `FLEXR-W001`, and only if
+it is unreachable in all of them. A rule after `^x` or `x$` is reachable if it wins where
+the anchor fails.
+
 `FLEXR-W001` notes include a shortest nonempty input, measured in bytes, and
 the rule selected for that input. Examples for named lexical states
 include the state name. Control characters and binary bytes are escaped, and

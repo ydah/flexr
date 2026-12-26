@@ -12,7 +12,7 @@ module Flexr
     attr_reader :portability
 
     def diagnostics
-      @rule_file ? @diagnostics.map { |item| @rule_file.original_diagnostic(item) } : @diagnostics
+      @rule_file ? @rule_file.original_diagnostics(@diagnostics) : @diagnostics
     end
 
     INLINE_EMIT = /\Aemit(?:\s+(.+?))?\z/
@@ -899,7 +899,9 @@ module Flexr
     def validate_diagnostics!(compiled)
       return unless @options[:warn_as_error]
 
-      diagnostic = Array(compiled.diagnostics).find do |item|
+      diagnostics = Array(compiled.diagnostics)
+      diagnostics = @rule_file.rule_diagnostics(diagnostics) if @rule_file
+      diagnostic = diagnostics.find do |item|
         item.warning? && (@options.fetch(:warn_level, :default) == :all || item.code != "FLEXR-W016")
       end
       return unless diagnostic

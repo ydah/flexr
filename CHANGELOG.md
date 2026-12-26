@@ -13,6 +13,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr export` is faster for lexers with many rules. A lexer for Soufflé Datalog takes 19 seconds to check instead of 274, one for Kconfig files takes 7 instead of 52, and smaller ones take about half the time or less. `flexr diff` also gains when a side uses `%backend firstmatch`.
 
+### Fixes
+
+- `FLEXR-W001` no longer calls a rule unreachable because an earlier one matches the same text only at a line start or line end, such as `^#.*` before `#.*`, or `;$` before `;`. Its advice to remove the rule was wrong.
+- `FLEXR-W001` reports a rule for several states, such as `<A,B>x` or `<*>.`, once, and only if no state can reach it. It repeated the warning for each state where an earlier rule wins, and `--warn-as-error` failed.
+
 ## [4.4.0](https://github.com/ydah/flexr/compare/v4.3.0...v4.4.0) - 2026-12-26
 
 ### Importing and exporting

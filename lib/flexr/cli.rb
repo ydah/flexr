@@ -506,16 +506,16 @@ module Flexr
       portable = portability_diagnostics(parsed, compiled, options) if options.portable
       diagnostics.concat(portable) if portable
       set = DiagnosticSet.new
-      diagnostics.each { |diagnostic| set << parsed.rule_file.original_diagnostic(diagnostic) }
+      parsed.rule_file.original_diagnostics(diagnostics).each { |diagnostic| set << diagnostic }
       if options.format == :json
         out.puts set.render(format: :json)
       elsif options.format == :github
         set.each { |diagnostic| out.puts github_annotation(diagnostic, parsed.rule_file.source, spec) }
-      elsif !diagnostics.empty?
+      elsif !set.empty?
         out.puts set.render(format: :human, color: options.color, path: spec,
                             source: parsed.rule_file.source)
       end
-      return EXIT_FAILURE if options.warn_as_error && diagnostics.any?(&:warning?)
+      return EXIT_FAILURE if options.warn_as_error && set.any?(&:warning?)
       return EXIT_FAILURE if portable&.any?(&:error?)
 
       EXIT_OK
@@ -558,7 +558,7 @@ module Flexr
       end
       stats = { states: stats } if stats.key?("capabilities")
       stats[:capabilities] = lexer_capabilities(parsed, compiled, options).names.to_a
-      stats[:diagnostics] = Array(compiled.diagnostics).map { |diagnostic| parsed.rule_file.original_diagnostic(diagnostic).to_h } if options.format == :json
+      stats[:diagnostics] = parsed.rule_file.original_diagnostics(Array(compiled.diagnostics)).map(&:to_h) if options.format == :json
       out.puts JSON.pretty_generate(stats)
       EXIT_OK
     end
@@ -785,9 +785,9 @@ module Flexr
           klass.public_send(name, value) if %i[backend token_kind accel].include?(name)
         end
         klass.__flexr_config.options.merge!(options.overrides.slice(:max_dfa_states, :warn_level))
-        compiled = klass.compile!
+        klass.compile!
         if options.warn_as_error
-          diagnostic = Array(compiled.diagnostics).find do |item|
+          diagnostic = parsed.rule_file.rule_diagnostics(Array(compile(parsed, overrides: options.overrides).diagnostics)).find do |item|
             item.warning? && (options.warn_level == :all || item.code != "FLEXR-W016")
           end
           raise CompileError.new(diagnostic.message, diagnostic: diagnostic) if diagnostic
