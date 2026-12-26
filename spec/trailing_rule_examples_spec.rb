@@ -54,6 +54,18 @@ RSpec.describe "trailing context rule examples" do
     expect(lexer.new("ab").next_token).to eq([:CONTEXT, "a"])
   end
 
+  it "reports only the lost rule among rules that lose to a trailing rule without its context" do
+    lexer = lexer_class do
+      rule(/edge/, followed_by: /\[/, emit: :EDGE_LIST)
+      rule(/edge/, emit: :EDGE)
+      rule(/[a-z]+/, emit: :NAME)
+      rule(/end/, emit: :HIDDEN)
+    end
+
+    expect(warnings(lexer).map(&:message)).to eq(["rule /end/ is unreachable"])
+    expect(lexer.new("edge").tokens).to eq([[:EDGE, "edge"]])
+  end
+
   it "keeps the unreachable warning when trailing absence requires a line start" do
     lexer = lexer_class do
       rule("x", emit: :PLAIN)

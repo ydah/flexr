@@ -194,6 +194,32 @@ module Flexr
         examples
       end
 
+      # Maps each rule in the rows, one row for each state, to a shortest input for a state that lists it, if possible first.
+      def candidate_inputs(dfa, rows)
+        first = {}
+        later = {}
+        queue = [[dfa.start, nil, nil]]
+        visited = {}
+        bytes = joint_byte_representatives(dfa, dfa)
+        cursor = 0
+        while cursor < queue.length
+          state = queue.fetch(cursor).first
+          rows.fetch(state).each_with_index do |index, rank|
+            inputs = rank.zero? ? first : later
+            inputs[index] ||= example_input(queue, cursor) if cursor.positive?
+          end
+          bytes.each do |byte|
+            target = dfa.transition(state, byte)
+            next if target.nil? || visited[target]
+
+            visited[target] = true
+            queue << [target, cursor, byte]
+          end
+          cursor += 1
+        end
+        later.merge(first)
+      end
+
       def example_input(paths, cursor)
         bytes = []
         while (parent = paths.fetch(cursor)[1])

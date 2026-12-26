@@ -1129,6 +1129,10 @@ module Flexr
         trailers = diagnostic_trailing_dfas(rules)
         return dfa.rule_ids unless trailers
 
+        won, lost = shortest || @spec.backend == :firstmatch ? [[], []] : decided_rules(dfa, rules, trailers)
+        undecided = dfa.rule_ids - won - lost
+        return won if undecided.empty?
+
         effects = rules.to_h { |rule| [rule.index, rule.index] }
         prepared = rules.to_h do |rule|
           [rule.index, rule.trailing ? rule.dup.tap { |copy| copy.trailing_dfa = trailers.fetch(rule.index) } : rule]
@@ -1139,7 +1143,28 @@ module Flexr
           TokenDiff::Side.new(dfa: dfa, rules: prepared, effects: effects, keyword_effects: {},
                               allow_empty_match: @spec.options[:allow_empty_match], shortest: shortest)
         end
-        TokenDiff.reachable_rules(side, encoding: @spec.encoding, limit: @state_limit)
+        won + TokenDiff.reachable_rules(side, encoding: @spec.encoding, limit: @state_limit, among: undecided)
+      end
+
+      # Rules that win a short input, and rules that lose to an unconditional rule wherever they match.
+      def decided_rules(dfa, rules, trailers)
+        return [[], []] if dfa.context_dependent_end? || dfa.starts
+
+        open = dfa.accepts.map do |labels|
+          certain = labels.index { |label| !label.bol_only && !label.end_anchor && !trailers.key?(label.rule_index) }
+          (certain ? labels.first(certain + 1) : labels).map(&:rule_index).uniq
+        end
+        by_index = rules.to_h { |rule| [rule.index, rule] }
+        won = Analysis.candidate_inputs(dfa, open).filter_map do |index, input|
+          input += Analysis.shortest_input(trailers[index]).to_s if trailers[index]
+          input.force_encoding(@spec.encoding)
+          next unless input.valid_encoding?
+
+          winner, length = Analysis.trailing_example(dfa, rules, by_index.fetch(index), input, trailers,
+                                                     encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, firstmatch: false)
+          index if winner == index && length.positive?
+        end
+        [won, dfa.rule_ids - open.flatten - trailers.keys]
       end
 
       # A rule that loses only to filtered rules still wins after tokens that disable them.

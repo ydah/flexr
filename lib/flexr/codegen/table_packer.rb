@@ -13,6 +13,7 @@ module Flexr
         next_table = []
         check = []
         next_offset = {}
+        occupied = 0
         rows.each_with_index do |row, state|
           if full
             candidate, matches = rows.each_index.take(state).map do |other_state|
@@ -25,7 +26,9 @@ module Flexr
             row[class_id] == (inherited ? inherited[class_id] : default[state])
           end
           offset = next_offset.fetch(entries, 0)
-          offset += 1 while entries.any? { |class_id| check[offset + class_id] }
+          # Bit n is set if an entry collides at offset + n, so the first clear bit is the first offset that fits.
+          collisions = entries.reduce(0) { |bits, class_id| bits | (occupied >> (offset + class_id)) }
+          offset += (~collisions & (collisions + 1)).bit_length - 1
           # Slots never become free, so this shape can resume past its last placement.
           next_offset[entries] = offset + 1 unless entries.empty?
           base[state] = offset
@@ -34,6 +37,7 @@ module Flexr
             next_table[index] = row[class_id]
             check[index] = state
           end
+          occupied |= entries.reduce(0) { |bits, class_id| bits | (1 << class_id) } << offset
         end
         result = { base: base.freeze, default: default.freeze, next: next_table.freeze, check: check.freeze }
         result[:fallback] = fallback.freeze if fallback

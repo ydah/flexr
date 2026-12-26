@@ -70,12 +70,13 @@ module Flexr
         Result.new(status: :inconclusive, input: nil, offset: nil, left: nil, right: nil, reason: "search limit reached")
       end
 
-      def reachable_rules(side, encoding:, limit: 100_000)
-        search = ReachabilitySearch.new(side, encoding, limit)
+      # The rules among the given ones that can win. All of them if the search does not finish.
+      def reachable_rules(side, encoding:, limit: 100_000, among: side.rule_ids)
+        search = ReachabilitySearch.new(side, encoding, limit, among)
         result = search.compare
-        result.status == :inconclusive ? side.rule_ids : search.reachable.keys
+        result.status == :inconclusive ? among : among & search.reachable.keys
       rescue SearchLimit, UnsupportedFirstmatch
-        side.rule_ids
+        among
       end
 
       class Search
@@ -459,18 +460,21 @@ module Flexr
       class ReachabilitySearch < Search
         attr_reader :reachable
 
-        def initialize(side, encoding, limit)
+        def initialize(side, encoding, limit, rules)
           super([side], encoding, limit)
           @reachable = {}
-          @rule_count = side.rule_ids.length
+          @unseen = rules.to_h { |index| [index, true] }
         end
 
         private
 
         def different?(candidates)
           winner = candidates.first
-          @reachable[winner.rule_index] = true if winner
-          @reachable.length == @rule_count
+          if winner
+            @reachable[winner.rule_index] = true
+            @unseen.delete(winner.rule_index)
+          end
+          @unseen.empty?
         end
       end
 
