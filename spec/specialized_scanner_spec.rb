@@ -96,6 +96,29 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "collects the default channel in one batch, with other channels as trivia of struct tokens" do
+    channels = source.sub("%%\n", "%%\n\"#\"[a-z]*  [channel: :comment] emit :COMMENT\n\"!\"  [channel: :mark] @marks = @marks.to_i + 1; emit :MARK\n")
+    input = "abc 123 #note " * 20
+    with_lexer(channels) do |lexer|
+      scanner = lexer.new(input)
+      calls = Hash.new(0)
+      trace = TracePoint.new(:call) { |event| calls[event.method_id] += 1 if event.self.equal?(scanner) }
+      expect(trace.enable(target_thread: Thread.current) { scanner.tokens }).to eq([[:WORD, "abc"], [:NUMBER, 123]] * 20)
+      expect(calls[:execute]).to eq(0)
+      expect(lexer.new(input).tokens(channels: :all).length).to eq(60)
+
+      marked = lexer.new("#{input}!" * 3)
+      expect(marked.tokens.length).to eq(120)
+      expect(marked.instance_variable_get(:@marks)).to eq(3)
+    end
+    with_lexer(channels.sub("%%", "%token_kind struct\n%%")) do |lexer|
+      tokens = lexer.new("#{input}x").tokens
+      expect(tokens.map(&:type)).to eq((%i[WORD NUMBER] * 20) + [:WORD])
+      expect(tokens[2].leading_trivia.map { |trivia| [trivia.channel, trivia.value] }).to eq([[:comment, "#note"]])
+      expect(tokens[1].leading_trivia).to be_empty
+    end
+  end
+
   it "keeps exact floating values and independent mutable strings in collected tokens" do
     specification = <<~'RUBY'
       %backend direct

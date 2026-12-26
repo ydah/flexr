@@ -64,8 +64,8 @@ module Flexr
 
         BATCH_HOOK_SOURCES.all? do |name, source|
           method = lexer.method(name)
-          # Generated batches report their end to the left context themselves.
-          method = method.super_method if method.owner.equal?(Lookbehind)
+          # Batches keep to the default channel, and generated ones report their end to the left context themselves.
+          method = method.super_method while method.owner.equal?(Lookbehind) || (defined?(Channels) && method.owner.equal?(Channels))
           method.owner.equal?(Runtime) && method.source_location == source
         end
       end

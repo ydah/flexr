@@ -1914,3 +1914,25 @@ at up to four levels.
 | Same rules without it | 234 (232–243) | 234 (232–235) | 1,237 (1,231–1,247) | 1,245 (1,236–1,271) |
 
 About 1,100 random indentation lexers matched `6f372bb` and the runtime lexer.
+
+## Token batches for lexers with channels (2026-12-26)
+
+`tokens` left its batch at every rule on another channel, and did not start one, because the channel
+module overrides two of the methods that a batch checks. `tokens` returns only the default channel, so
+a batch can drop the other tokens like skipped text if their actions only emit. Struct tokens carry them
+as trivia, so there `next_token` still handles each one. `Channels#next_token` also used `loop`; it now
+uses `while`.
+
+CPU nanoseconds per returned token on Ruby 4.0.10, `1fccf66` against this change: median and range of
+five alternating processes at a load average near 20. The input has 1,500 lines of four words and a
+comment on another channel.
+
+| Lexer and method | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| Generated, `tokens` | 620 (597–636) | 132 (127–139) | 2,167 (2,113–2,216) | 663 (587–684) |
+| Generated, `next_token` | 495 (486–511) | 389 (387–399) | 2,117 (2,106–2,138) | 2,034 (1,978–2,048) |
+| Runtime, `tokens` | 880 (863–902) | 199 (193–215) | 3,146 (3,141–3,175) | 875 (852–897) |
+| Runtime, `next_token` | 708 (685–720) | 590 (566–598) | 3,126 (3,097–3,162) | 3,050 (2,979–3,064) |
+
+About 690 random lexers matched `1fccf66` and the runtime lexer. Locations, trivia, and parallel tokens
+also matched for array, struct, and yield tokens.

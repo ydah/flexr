@@ -309,7 +309,6 @@ module Flexr
 
       keyword_tables = parsed.config.dig(:options, :keyword_tables)
       actions = parsed.rules.map do |rule|
-        next [:fallback] if rule.channel
         next [:skip] if rule.action == :skip
         next [:keyword, rule.action[1]] if rule.action.is_a?(Array) && keyword_tables&.key?(rule.action[1])
         next [:text, rule.action[1]] if rule.action.is_a?(Array) && rule.action.first == :emit
@@ -322,6 +321,9 @@ module Flexr
         kind, value = BATCH_VALUES.fetch(match[2])
         [kind, match[1].to_sym, value]
       end
+      # Batches return only the default channel. Struct tokens there carry the tokens of other channels as trivia.
+      dropped = effective_token_kind(parsed) == :struct ? [:fallback] : [:skip]
+      actions = actions.zip(parsed.rules).map { |action, rule| rule.channel && action != [:fallback] ? dropped : action }
       actions if actions.any? { |kind,| kind != :fallback }
     end
 

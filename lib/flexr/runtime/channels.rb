@@ -28,7 +28,7 @@ module Flexr
       end
 
       def next_token(...)
-        loop do
+        while true # rubocop:disable Style/InfiniteLoop -- the block of loop costs about 60 ns per token
           @__flexr_token_channel = nil
           @__flexr_recovery_token = nil
           token = super

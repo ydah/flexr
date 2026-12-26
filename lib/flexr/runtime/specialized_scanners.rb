@@ -85,7 +85,8 @@ module Flexr
         # Types by rule index. A skipped rule has nil, and a rule that needs next_token has false.
         def token_types
           self.class::SHARED_TABLES[:types] ||= @rules.map do |rule|
-            next false if rule.channel || !(rule.emit? || rule.skip?)
+            next false unless rule.emit? || rule.skip?
+            next (false if @config.token_kind == :struct) if rule.channel
 
             rule.action[1] if rule.emit?
           end.freeze
