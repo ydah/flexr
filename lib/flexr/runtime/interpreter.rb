@@ -75,7 +75,7 @@ module Flexr
         @fast_path = paths.fetch(machine) do
           rules = machine.dfa.rule_ids.map { |rule_index| @rules.fetch(rule_index) }
           paths[machine] = !@config.options[:allow_empty_match] && !machine.dfa.starts && !machine.dfa.context_dependent_end? &&
-            rules.none?(&:trailing) && rules.none?(&:capture_patterns) &&
+            rules.none?(&:trailing) &&
             rules.none? { |rule| rule.pattern_conditions.any? { |condition| condition&.bol_only || condition&.end_anchor } }
         end
         @fast_path_machine = machine

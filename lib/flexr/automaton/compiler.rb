@@ -695,7 +695,10 @@ module Flexr
         raise UnsupportedRegexpError.new(diagnostic.message, diagnostic: diagnostic)
       end
 
+      # Ruby reads the captures again from the matched text, unless that could take exponential time.
       def prepare_tagged_capture_program(rule, index, regexp)
+        return if Array(rule.capture_patterns.fetch(index)).all? { |pattern| ::Regexp.linear_time?(pattern) }
+
         require_relative "tagged_compiler"
 
         result = TaggedCompiler.compile(regexp, encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)

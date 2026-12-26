@@ -51,7 +51,7 @@ RSpec.describe "lexer capabilities" do
       expect(report).to include("incremental reuse needs `pure_actions: true`", "parallel_tokens scans serially")
       expect(JSON.parse(run_cli("stats", path)).fetch("capabilities")).to eq(%w[
         captures channels delegation delimiters end_anchors eof_actions input_stack keywords longest lookahead
-        lookbehind more_less opaque_actions priority start_anchors tagged_captures trailing_context word_boundary
+        lookbehind more_less opaque_actions priority start_anchors trailing_context word_boundary
       ])
     end
   end

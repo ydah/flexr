@@ -1783,3 +1783,28 @@ Creating a lexer for a two-word input was not slower. A generated file with five
 bytes. About 1,300 random lexers on 10,000 inputs gave the same tokens and errors, except that a rule
 that cannot match no longer raises a size limit or encoding error, and that some lookbehind rules no
 longer raise `NoMethodError`.
+
+## Named captures read on demand (2026-12-26)
+
+A lexer with named captures updated tag registers for each byte of each token, and could not use the
+fixed-source loop. The scanners now record only the winning pattern, and `captures` matches the body
+again. The [implementation note](implementations/20261124_tagged_capture_programs.md) describes when
+a tagged automaton does that instead of Ruby.
+
+CPU nanoseconds per token on Ruby 4.0.10, `a2e5149` against this change: median and range of five
+alternating processes at a load average between 20 and 70. The input has 8,000 tokens. One rule has
+two groups, its action reads both, and it matches about a fifth of the words.
+
+| Lexer | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| Generated, `tokens` | 1,724 (1,663–1,761) | 629 (600–732) | 4,165 (3,958–4,249) | 1,891 (1,881–1,997) |
+| Runtime, `tokens` | 4,844 (4,767–5,164) | 1,103 (988–1,118) | 12,886 (12,111–13,433) | 2,322 (2,211–2,622) |
+
+Runtime lexers without captures now also assign the empty capture for each token. Alone in a process,
+their median changed from 491 to 479 nanoseconds with YJIT and from 2,101 to 2,174 without, with
+overlapping ranges in seven runs. Skipping the assignment left the capture of the previous token in
+place, so it stays.
+
+About 150 random lexers gave the same tokens and captures in nine modes, except where the old
+registers were wrong: `/(?<y>b)+cc?/` captured `bc` in `bbbcc`. Tagged automata agreed with Ruby on
+about 7,200 random regexps.

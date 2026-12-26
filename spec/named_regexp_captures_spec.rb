@@ -184,11 +184,11 @@ RSpec.describe "named regexp captures" do
     expect(outcomes(source, "\xFF".b)).to all(eq([["BYTE", [255]]]))
   end
 
-  it "uses saved tag offsets in runtime, generated, and standalone with streamed input" do
-    source = <<~'RUBY'
+  it "reads captures that Ruby cannot match in linear time in runtime, generated, and standalone lexers" do
+    source = <<~RUBY
       %accel strscan
       %%
-      (?<word>[\p{L}]+)(?<suffix>!)?  raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset); emit :WORD, captures
+      (?<word>(?:(?:[a-z]|é|日本){1,2}|本){1,3})(?<suffix>!)?  emit :WORD, captures
       [ ]+  skip
       %%
       class NamedCaptureLexer < Flexr::Lexer
@@ -205,7 +205,7 @@ RSpec.describe "named regexp captures" do
     source = <<~RUBY
       %encoding BINARY
       %%
-      (?<letter>a)  raise "named captures were replayed" unless @capture_match.capture.respond_to?(:byteoffset); emit :ENCODING, captures.fetch(:letter).encoding.name
+      (?<letter>a)  emit :ENCODING, captures.fetch(:letter).encoding.name
       %%
       class NamedCaptureLexer < Flexr::Lexer
       end
@@ -214,16 +214,14 @@ RSpec.describe "named regexp captures" do
     expect(outcomes(source, "a")).to all(eq([%w[ENCODING ASCII-8BIT]]))
   end
 
-  it "uses the winning pattern's tag plan or replay descriptor within one rule" do
+  it "reads the captures of the winning pattern within one rule" do
     lexer = Class.new(Flexr::Lexer) do
       backend :direct
-      rule([/(?<first>ab)/, /(?<second>a)(?=c)/]) do
-        emit :CAPTURE, [@capture_match.capture.respond_to?(:byteoffset), captures]
-      end
+      rule([/(?<first>ab)/, /(?<second>a)(?=c)/]) { emit :CAPTURE, captures }
       rule(/[!c]/, skip: true)
     end
 
-    expected = [[:CAPTURE, [true, {first: "ab"}]], [:CAPTURE, [false, {second: "a"}]]]
+    expected = [[:CAPTURE, {first: "ab"}], [:CAPTURE, {second: "a"}]]
     expect(lexer.new(StringIO.new("ab!ac"), chunk_size: 1).tokens).to eq(expected)
   end
 

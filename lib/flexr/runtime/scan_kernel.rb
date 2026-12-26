@@ -52,13 +52,12 @@ module Flexr
         lines.push("  end", "end")
       end
 
-      def acceleration(test, acceptance:, call:, consider:, region: nil, token_rule: false, tags: nil)
+      def acceleration(test, acceptance:, call:, consider:, region: nil, token_rule: false)
         lines = ["if #{test}"]
         lines << "  region = #{region}" if region
         lines << "  acceptance = #{acceptance}"
         lines << "  token_rule = acceptance&.rule_index" if token_rule
         lines.push("  accelerated_end = #{call}", "  if accelerated_end && accelerated_end > cursor")
-        lines << "    #{tags}&.advance_region(buffer, cursor, accelerated_end)" if tags
         lines.push("    cursor = accelerated_end", *consider.map { |line| "    #{line}" }, "    next", "  end", "end")
       end
 
@@ -75,17 +74,15 @@ module Flexr
       end
 
       # Record the first acceptance of the state as the current longest match.
-      def first_acceptance(match:, captures: false, track_tags: false)
+      def first_acceptance(match:, captures: false)
         lines = ["rule = rules.fetch(acceptance.rule_index)", *record(match: match, start: "position")]
         lines << "best.capture = rule.capture_patterns&.[](acceptance.pattern_index)" if captures
-        lines << "running_tags&.remember(acceptance, cursor)" if track_tags
         lines
       end
 
       # Longest match over a fixed byte source.
-      def loop_source(layout:, backup: false, lazy: nil, winners: false, defer: true, track_tags: false,
-                      profile_loops: false, captures: false, lexer: "", match: "@__flexr_generated_match",
-                      result: "best", indent: "", tail: nil, accept: nil)
+      def loop_source(layout:, backup: false, lazy: nil, winners: false, profile_loops: false,
+                      captures: false, lexer: "", match: "@__flexr_generated_match", indent: "", tail: nil, accept: nil)
         after = []
         if profile_loops
           after.push("if profile_loops && (strategy = profile_loops[current])",
@@ -93,18 +90,14 @@ module Flexr
         end
         after << "acceptance = #{winners ? 'winners[current]' : 'accepts[current].first'}"
         after.concat(backup_suffix("acceptance", lexer: lexer, update: true)) if backup
-        if accept
-          # The caller selects the token after the loop.
-        elsif defer
+        # A caller that passes accept selects the token after the loop.
+        unless accept
           accept = ["next unless acceptance", "winner = acceptance", "winner_end = cursor"]
+          capture = ["best.capture = rule.capture_patterns&.[](winner.pattern_index)"] if captures
           tail ||= ["return unless winner", "rule = #{winners ? 'winner' : 'rules.fetch(winner.rule_index)'}",
-                  *record(match: match, start: "position", finish: "winner_end", assign: "="), "return best"]
-        else
-          accept = ["next unless acceptance", *first_acceptance(match: match, captures: captures, track_tags: track_tags)]
-          tail = ["return #{result}"]
+                    *record(match: match, start: "position", finish: "winner_end", assign: "="), *capture, "return best"]
         end
         lines = scan_loop(condition: "(byte = source.getbyte(cursor))", transition: transition(layout, lazy: lazy),
-                          after_transition: track_tags ? ["running_tags&.advance(byte, cursor)"] : [],
                           after_advance: after, accept: accept)
         (lines + tail).map { |line| "#{indent}#{line}" }
       end
@@ -157,7 +150,7 @@ module Flexr
       # limited, mutable, streaming, push, and relex input. Each accepting
       # state either goes through a selection method (`consider`) or records
       # its first acceptance (`first`).
-      def buffer_loop(layout:, accelerate:, select:, lexer: "", tags: nil, backup: false, lazy: nil,
+      def buffer_loop(layout:, accelerate:, select:, lexer: "", backup: false, lazy: nil,
                       acceptance: "resource_acceptance", accepts: "dfa.accepts", captures: false,
                       match: "@__flexr_generated_match", after: [])
         after_advance = ["#{acceptance} = #{accepts}[current].first"]
@@ -170,13 +163,12 @@ module Flexr
         after_advance.concat(token_limit(rule, lexer: lexer))
         after_advance.concat(backup_suffix(acceptance, lexer: lexer, update: select == :first)) if backup
         accept = if select == :first
-          ["next unless acceptance", *first_acceptance(match: match, captures: captures, track_tags: !tags.nil?)]
+          ["next unless acceptance", *first_acceptance(match: match, captures: captures)]
         else
           ["best = #{select}"]
         end
         after_transition = []
         after_transition << "memo_states = #{lazy}" if lazy
-        after_transition << "#{tags}&.advance(byte, cursor)" if tags
         scan_loop(condition: BUFFER_CONDITION, head: accelerate, fetch: [BUFFER_FETCH, step(lexer)],
                   transition: transition(layout), after_transition: after_transition, after_advance: after_advance,
                   accept: accept + after)
@@ -186,7 +178,7 @@ module Flexr
       # parser expectations, trailing context, then length, priority, and
       # definition order.
       def selection(accepts:, rules:, match:, lexer: "", start: "position", conditions: [], trailing: false,
-                    tie: "rule.loses_priority_tie?(best.rule)", captures: false, tags: nil, token_limit: nil)
+                    tie: "rule.loses_priority_tie?(best.rule)", captures: false, token_limit: nil)
         lines = ["#{accepts}.each do |acceptance|"]
         body = []
         body << "rule = #{rules}.fetch(acceptance.rule_index)" if trailing
@@ -204,7 +196,6 @@ module Flexr
         body << "#{token_limit}(cursor, #{start}, rule: rule)" if token_limit
         body.concat(record(match: match, start: start, total: total))
         body << "best.capture = rule.capture_patterns&.[](acceptance.pattern_index)" if captures
-        body << "#{tags}&.remember(acceptance, cursor)" if tags
         lines.concat(body.map { |line| "  #{line}" })
         lines.push("end", "best")
       end
@@ -240,7 +231,7 @@ module Flexr
 
       def fixed_source(layouts)
         fixed_scanner(layouts, ["def scan_fixed_source(machine, position, source)", "  dfa = machine.dfa", "  accepts = dfa.accepts",
-                                "  rules = @rules", "  current = dfa.start"], match: "@fast_match")
+                                "  rules = @rules", "  current = dfa.start"], match: "@fast_match", captures: true)
           .push("private :scan_fixed_source")
       end
 
@@ -305,9 +296,7 @@ module Flexr
         lines.push(
           "  push = buffer.push_source", "  current = @lexer.__flexr_dfa_start(dfa, position)",
           "  memo_states = backup_memo_states_for(machine, #{lazy ? 'lazy' : 'false'})", "  best = nil", "  cursor = position",
-          "  tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)",
-          "  tags = tracker if tracker&.tracking?",
-          "  best = consider_acceptances(machine, current, cursor, position, buffer, best, expected, tags) if " \
+          "  best = consider_acceptances(machine, current, cursor, position, buffer, best, expected) if " \
           "@config.options[:allow_empty_match]",
           "  acceleration_regions = acceleration_regions_for(machine) if !simple && !expected && #{'!lazy && ' if lazy}" \
           "acceleration_enabled?",
@@ -317,29 +306,28 @@ module Flexr
         accelerate = acceleration(
           "acceleration_regions && !memo_states&.[](current) && (region = acceleration_regions[current]) && " \
           "!@disabled_auto_acceleration&.key?(region)",
-          acceptance: "dfa.accepts[current].first", token_rule: true, tags: "tags",
+          acceptance: "dfa.accepts[current].first", token_rule: true,
           call: "accelerate(region, buffer, cursor, token_rule: token_rule, token_start: position)",
-          consider: ["best = consider_acceptances(machine, current, cursor, position, buffer, best, nil, tags)"]
+          consider: ["best = consider_acceptances(machine, current, cursor, position, buffer, best)"]
         )
         push = ["next unless push && cursor == buffer.bytesize", "break if dfa.transitions.fetch(current).none?",
                 "limit_push_refill(push, machine, cursor, best.end_pos) if simple && best"]
         lines.concat(indent(buffer_loop(
-          layout: :method, accelerate: accelerate, lexer: "@lexer.", tags: "tags", backup: true,
+          layout: :method, accelerate: accelerate, lexer: "@lexer.", backup: true,
           lazy: ("backup_memo_states_for(machine, lazy) if lazy" if lazy), after: push,
-          select: "consider_acceptances(machine, current, cursor, position, buffer, best, expected, tags, check_boundary: !simple)"
+          select: "consider_acceptances(machine, current, cursor, position, buffer, best, expected, check_boundary: !simple)"
         )))
-        lines.push("  tracker ? tracker.finish(best, buffer) : best", "end", "private :scan_with_conditions")
+        lines.push("  best", "end", "private :scan_with_conditions")
       end
 
       def consider_source
-        lines = ["def consider_acceptances(machine, state, cursor, position, buffer, best, expected = nil, tags = nil, " \
-                 "check_boundary: true)"]
+        lines = ["def consider_acceptances(machine, state, cursor, position, buffer, best, expected = nil, check_boundary: true)"]
         lines.concat(indent(selection(
           accepts: "machine.dfa.accepts[state]", rules: "@rules", lexer: "@lexer.", match: "@match", trailing: true,
           conditions: ["if check_boundary && !@lexer.utf8_boundary?(cursor)",
                        "if expected && !expected_rule?(rule, expected, buffer, position, cursor)",
                        "unless acceptance.valid_end_at?(buffer, cursor, @lexer, rule)"],
-          captures: true, tags: "tags", token_limit: "ensure_token_size!"
+          captures: true, token_limit: "ensure_token_size!"
         )))
         lines.push("end", "private :consider_acceptances")
       end
@@ -353,19 +341,18 @@ module Flexr
         lines = [
           "def scan_shortest(dfa, start, expected)", "  buffer = @lexer.buffer", "  source = nil", "  cursor = start",
           "  current = @lexer.__flexr_dfa_start(dfa, start)", "  utf8 = @config.encoding == Encoding::UTF_8", "  scalar = 0",
-          "  tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)",
-          "  tags = tracker if tracker&.tracking?", "  guarded_steps = @lexer.scan_steps_guarded?",
+          "  guarded_steps = @lexer.scan_steps_guarded?",
           "  check_token_limit = @lexer.token_limit_required?", "  token_start = @lexer.more_text_start || start",
           "  token_limit = @lexer.max_token_size", "  if @config.options[:allow_empty_match]",
-          "    match = shortest_acceptance(dfa.accepts[current], cursor, start, buffer, expected, tracker)",
+          "    match = shortest_acceptance(dfa.accepts[current], cursor, start, buffer, expected)",
           "    return match if match", "  end"
         ]
         lines.concat(indent(scan_loop(
           condition: BUFFER_CONDITION, fetch: [BUFFER_FETCH, step("@lexer.")], transition: transition(:method),
-          after_transition: ["scalar = UTF8_ROWS[scalar][byte] if utf8", "break unless scalar", "tags&.advance(byte, cursor)"],
+          after_transition: ["scalar = UTF8_ROWS[scalar][byte] if utf8", "break unless scalar"],
           after_advance: token_limit("dfa.accepts[current].first&.rule_index", lexer: "@lexer."),
           accept: ["next unless scalar.zero?",
-                   "match = shortest_acceptance(dfa.accepts[current], cursor, start, buffer, expected, tracker)",
+                   "match = shortest_acceptance(dfa.accepts[current], cursor, start, buffer, expected)",
                    "return match if match"]
         )))
         lines.push("  nil", "end", "private :scan_shortest", *trailer_source(:shortest_trailing_length, scalar: true), "")
@@ -378,39 +365,36 @@ module Flexr
         accept = [
           "if current && (cursor != position || @config.options[:allow_empty_match])",
           "  each_body_acceptance(dfa.accepts[current], cursor, position, buffer, expected) do |acceptance, rule|",
-          "    if rule.trailing", "      start_tagged_trailer(frontier, acceptance, rule, cursor, position, tags)",
+          "    if rule.trailing", "      start_tagged_trailer(frontier, acceptance, rule, cursor, position)",
           "    elsif preferred_tagged_match?(best, rule, cursor, cursor)", "      best = reusable_match(rule, position, cursor, cursor)",
-          "      best.capture = rule.capture_patterns&.[](acceptance.pattern_index)", "      tags&.remember(acceptance, cursor)",
+          "      best.capture = rule.capture_patterns&.[](acceptance.pattern_index)",
           "    end", "  end", "end",
           "frontier.each do |(_, trailer_state, _), boundary|",
           "  next unless preferred_tagged_match?(best, boundary.rule, boundary.body_end, cursor)",
           "  next unless trailing_accept?(boundary.dfa, trailer_state, buffer, cursor, boundary.body_end, boundary.rule)",
-          "  best = reusable_match(boundary.rule, position, boundary.body_end, cursor)", "  best.capture = boundary.capture",
-          "  snapshot = boundary.snapshot", "end"
+          "  best = reusable_match(boundary.rule, position, boundary.body_end, cursor)", "  best.capture = boundary.capture", "end"
         ]
         lines = [
           "def scan_tagged_trailing(machine, position, expected)", "  dfa = machine.dfa", "  buffer = @lexer.buffer",
           "  current = @lexer.__flexr_dfa_start(dfa, position)",
-          "  tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)",
-          "  tags = tracker if tracker&.tracking?", "  regions = acceleration_regions_for(machine) if !expected && acceleration_enabled?",
-          "  frontier = {}", "  next_frontier = {}", "  cursor = position", "  best = nil", "  snapshot = nil",
+          "  regions = acceleration_regions_for(machine) if !expected && acceleration_enabled?",
+          "  frontier = {}", "  next_frontier = {}", "  cursor = position", "  best = nil",
           *indent(accept)
         ]
         accelerate = acceleration(
           "current && frontier.empty? && (region = regions&.[](current)) && !@disabled_auto_acceleration&.key?(region)",
-          acceptance: "dfa.accepts[current].first", token_rule: true, tags: "tags", consider: accept,
+          acceptance: "dfa.accepts[current].first", token_rule: true, consider: accept,
           call: "accelerate(region, buffer, cursor, token_rule: token_rule, token_start: position)"
         )
         lines.concat(indent(scan_loop(
           condition: "cursor < buffer.bytesize", head: accelerate, fetch: ["byte = buffer.getbyte(cursor)"],
           # The body may die while a trailer is still running.
           transition: ["current = transition(dfa, current, byte) if current"],
-          after_transition: ["tags&.advance(byte, cursor) if current", "advance_tagged_trailers(frontier, next_frontier, byte)",
+          after_transition: ["advance_tagged_trailers(frontier, next_frontier, byte)",
                              "frontier, next_frontier = next_frontier, frontier", "break unless current || !frontier.empty?"],
           accept: accept
         )))
-        lines.push("  return best unless tracker", "  return tracker.finish(best, buffer) { snapshot } if best&.rule&.trailing",
-                   "  tracker.finish(best, buffer)", "end", "private :scan_tagged_trailing", "")
+        lines.push("  best", "end", "private :scan_tagged_trailing", "")
         lines.join("\n")
       end
 

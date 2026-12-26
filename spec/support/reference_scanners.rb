@@ -74,9 +74,7 @@ module ReferenceScanners
       memo_states = backup_memo_states_for(machine, lazy)
       best = nil
       cursor = position
-      tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-      tags = tracker if tracker&.tracking?
-      best = consider_acceptances(machine, state, cursor, position, buffer, best, expected, tags) if @config.options[:allow_empty_match]
+      best = consider_acceptances(machine, state, cursor, position, buffer, best, expected) if @config.options[:allow_empty_match]
       acceleration_regions = acceleration_regions_for(machine) if
         !simple && !expected && !lazy && acceleration_enabled?
 
@@ -87,9 +85,8 @@ module ReferenceScanners
           token_rule = acceptance&.rule_index
           accelerated_end = accelerate(region, buffer, cursor, token_rule: token_rule, token_start: position)
           if accelerated_end && accelerated_end > cursor
-            tags&.advance_region(buffer, cursor, accelerated_end)
             cursor = accelerated_end
-            best = consider_acceptances(machine, state, cursor, position, buffer, best, nil, tags)
+            best = consider_acceptances(machine, state, cursor, position, buffer, best)
             next
           end
         end
@@ -100,7 +97,6 @@ module ReferenceScanners
         break unless state
         memo_states = backup_memo_states_for(machine, lazy) if lazy
 
-        tags&.advance(byte, cursor)
         cursor += 1
         acceptance = dfa.accepts[state].first
         ensure_token_size!(cursor, position, rule: acceptance&.rule_index)
@@ -110,14 +106,14 @@ module ReferenceScanners
 
           state, cursor = result if result
         end
-        best = consider_acceptances(machine, state, cursor, position, buffer, best, expected, tags,
+        best = consider_acceptances(machine, state, cursor, position, buffer, best, expected,
                                     check_boundary: !simple)
         next unless push && cursor == buffer.bytesize
         break if dfa.transitions.fetch(state).none?
 
         limit_push_refill(push, machine, cursor, best.end_pos) if simple && best
       end
-      tracker ? tracker.finish(best, buffer) : best
+      best
     end
 
     def trailing_length(rule, buffer, position)
@@ -141,7 +137,7 @@ module ReferenceScanners
       longest
     end
 
-    def consider_acceptances(machine, state, cursor, position, buffer, best, expected = nil, tags = nil, check_boundary: true)
+    def consider_acceptances(machine, state, cursor, position, buffer, best, expected = nil, check_boundary: true)
       machine.dfa.accepts[state].each do |acceptance|
         candidate = @rules.fetch(acceptance.rule_index)
         next if acceptance.bol_only && !@lexer.beginning_of_line?
@@ -166,7 +162,6 @@ module ReferenceScanners
         best.end_pos = cursor
         best.total_end_pos = total_end
         best.capture = candidate.capture_patterns&.[](acceptance.pattern_index)
-        tags&.remember(acceptance, cursor)
       end
       best
     end
@@ -177,12 +172,10 @@ module ReferenceScanners
       state = @lexer.__flexr_dfa_start(dfa, start)
       utf8 = @config.encoding == Encoding::UTF_8
       scalar = 0
-      tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-      tags = tracker if tracker&.tracking?
 
       loop do
         if scalar.zero? && (cursor > start || @config.options[:allow_empty_match])
-          match = shortest_acceptance(dfa.accepts[state], cursor, start, buffer, expected, tracker)
+          match = shortest_acceptance(dfa.accepts[state], cursor, start, buffer, expected)
           return match if match
         end
         return unless buffer.ensure_available?(cursor + 1)
@@ -195,7 +188,6 @@ module ReferenceScanners
         scalar = Flexr::Runtime::ShortestMatch::UTF8_ROWS[scalar][byte] if utf8
         return unless scalar
 
-        tags&.advance(byte, cursor)
         cursor += 1
         ensure_token_size!(cursor, start, rule: dfa.accepts[state].first&.rule_index)
       end
@@ -229,24 +221,20 @@ module ReferenceScanners
       dfa = machine.dfa
       buffer = @lexer.buffer
       state = @lexer.__flexr_dfa_start(dfa, position)
-      tracker = @lexer.__send__(:__flexr_tagged_captures, dfa) if @lexer.respond_to?(:__flexr_tagged_captures, true)
-      tags = tracker if tracker&.tracking?
       regions = acceleration_regions_for(machine) if !expected && acceleration_enabled?
       frontier = {}
       next_frontier = {}
       cursor = position
       best = nil
-      snapshot = nil
 
       loop do
         if state && (cursor != position || @config.options[:allow_empty_match])
           each_body_acceptance(dfa.accepts[state], cursor, position, buffer, expected) do |acceptance, rule|
             if rule.trailing
-              start_tagged_trailer(frontier, acceptance, rule, cursor, position, tags)
+              start_tagged_trailer(frontier, acceptance, rule, cursor, position)
             elsif preferred_tagged_match?(best, rule, cursor, cursor)
               best = reusable_match(rule, position, cursor, cursor)
               best.capture = rule.capture_patterns&.[](acceptance.pattern_index)
-              tags&.remember(acceptance, cursor)
             end
           end
         end
@@ -256,7 +244,6 @@ module ReferenceScanners
 
           best = reusable_match(boundary.rule, position, boundary.body_end, cursor)
           best.capture = boundary.capture
-          snapshot = boundary.snapshot
         end
         break if cursor >= buffer.bytesize
 
@@ -264,7 +251,6 @@ module ReferenceScanners
           ending = accelerate(region, buffer, cursor,
                               token_rule: dfa.accepts[state].first&.rule_index, token_start: position)
           if ending && ending > cursor
-            tags&.advance_region(buffer, cursor, ending)
             cursor = ending
             next
           end
@@ -272,7 +258,6 @@ module ReferenceScanners
 
         byte = buffer.getbyte(cursor)
         state = transition(dfa, state, byte) if state
-        tags&.advance(byte, cursor) if state
         advance_tagged_trailers(frontier, next_frontier, byte)
         frontier, next_frontier = next_frontier, frontier
         break unless state || !frontier.empty?
@@ -280,10 +265,7 @@ module ReferenceScanners
         cursor += 1
       end
 
-      return best unless tracker
-      return tracker.finish(best, buffer) { snapshot } if best&.rule&.trailing
-
-      tracker.finish(best, buffer)
+      best
     end
 
     def scan_firstmatch(_machine, position, expected)

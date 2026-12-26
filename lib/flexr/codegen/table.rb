@@ -67,14 +67,8 @@ module Flexr
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
         captures = compiled.rules.any?(&:capture_patterns)
-        tagged_programs = compiled.rules.filter_map(&:tagged_capture_programs)
-        tagged = !tagged_programs.empty?
-        track_tags = tagged_programs.any? { |programs| programs.any? { |program| program && !program.whole_capture } }
-        tag_argument = track_tags ? ", running_tags" : ""
-        scan_result = tagged ? "tags ? tags.finish(best, buffer) : best" : "best"
         contextual_end = compiled.machines.values.any? { |machine| machine.dfa.context_dependent_end? }
-        defer_match = !captures && !track_tags
-        fast_winners = small_table && defer_match && !memoized_body
+        fast_winners = small_table && !captures && !memoized_body
         scan_cache = direct ? "@__flexr_generated_scan_layout" : "@__flexr_generated_scan_fast"
         fast_path = direct ? "__flexr_generated_direct_layout" : "__flexr_generated_fast_path?"
         expectation = "(parser_context&.expected)" if parser_contexts
@@ -162,10 +156,6 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan"
           lines << "#{indent}  end"
         end
-        if tagged
-          lines << "#{indent}  tags = __flexr_tagged_captures(dfa) if respond_to?(:__flexr_tagged_captures, true)"
-          lines << "#{indent}  running_tags = tags if tags&.tracking?" if track_tags
-        end
         lines << "#{indent}  cursor = position"
         lines << "#{indent}  current = dfa.start"
         if direct
@@ -186,25 +176,19 @@ module Flexr
           lines << "#{indent}  accelerate = false if @__flexr_generated_recover_simple && source && " \
             "!guarded_steps && !check_token_limit && accel_mode == :auto"
         end
-        consider = "__flexr_generated_acceptance(dfa, current, position, cursor, best#{tag_argument})"
+        consider = "__flexr_generated_acceptance(dfa, current, position, cursor, best)"
         buffer_layout = direct ? :direct_value : :dfa
-        running_tags = "running_tags" if track_tags
         accelerated = Runtime::ScanKernel.acceleration(
           accelerate, region: "__flexr_generated_acceleration_region(dfa, current)", acceptance: "dfa.accepts[current].first",
           token_rule: true, call: "__flexr_generated_accelerate(region, cursor, token_rule, position) if region",
-          tags: running_tags, consider: ["best = #{consider}"]
+          consider: ["best = #{consider}"]
         )
-        loop_lines = Runtime::ScanKernel.buffer_loop(layout: buffer_layout, accelerate: accelerated, select: consider,
-                                                     tags: running_tags, backup: memoized)
+        loop_lines = Runtime::ScanKernel.buffer_loop(layout: buffer_layout, accelerate: accelerated, select: consider, backup: memoized)
         lines.concat(loop_lines.map { |line| "#{indent}  #{line}" })
-        lines << "#{indent}  #{scan_result}"
+        lines << "#{indent}  best"
         lines << "#{indent}end"
         parser_parameter = ", parser_accepts = nil" if parser_contexts
         lines << "#{indent}def __flexr_generated_scan_simple(dfa, position#{parser_parameter})"
-        if tagged
-          lines << "#{indent}  tags = __flexr_tagged_captures(dfa) if respond_to?(:__flexr_tagged_captures, true)"
-          lines << "#{indent}  running_tags = tags if tags&.tracking?" if track_tags
-        end
         if direct
           lines << "#{indent}  current, direct_nxt, direct_classes, ec, accepts, rules = #{scan_cache}"
         elsif dense_rows
@@ -250,8 +234,8 @@ module Flexr
         # Tables too large to copy build each row when a scan first enters its state.
         layout = direct ? :direct : :rows
         lines.concat(Runtime::ScanKernel.loop_source(
-          layout: layout, backup: memoized_body, winners: fast_winners, defer: defer_match, track_tags: track_tags,
-          profile_loops: profile_loops, captures: captures, result: scan_result, indent: "#{indent}    "
+          layout: layout, backup: memoized_body, winners: fast_winners,
+          profile_loops: profile_loops, captures: captures, indent: "#{indent}    "
         ))
         lines << "#{indent}  end"
         lines << "#{indent}  token_start = more_text_start || position"
@@ -259,15 +243,15 @@ module Flexr
         lines << "#{indent}  accelerate = @accel_mode != :none && !(@accel_mode == :auto && @__flexr_generated_auto_accel_off)"
         accelerated = Runtime::ScanKernel.acceleration(
           memoized_body ? accelerate : "accelerate", region: "__flexr_generated_acceleration_region(dfa, current)",
-          acceptance: "accepts[current].first", tags: running_tags, consider: ["best = #{consider}"],
+          acceptance: "accepts[current].first", consider: ["best = #{consider}"],
           call: "__flexr_generated_accelerate(region, cursor, acceptance&.rule_index, position) if region"
         )
         loop_lines = Runtime::ScanKernel.buffer_loop(
-          layout: buffer_layout, accelerate: accelerated, select: :first, tags: running_tags, backup: memoized_body,
+          layout: buffer_layout, accelerate: accelerated, select: :first, backup: memoized_body,
           acceptance: "acceptance", accepts: "accepts", captures: captures
         )
         lines.concat(loop_lines.map { |line| "#{indent}  #{line}" })
-        lines << "#{indent}  #{scan_result}"
+        lines << "#{indent}  best"
         lines << "#{indent}end"
         lines << "#{indent}def __flexr_generated_acceleration_region(dfa, state)"
         lines << "#{indent}  @__flexr_generated_accel_regions ||= {}"
@@ -362,7 +346,7 @@ module Flexr
         lines << "#{indent}    rule.pattern_conditions.all? { |condition| condition && !condition.bol_only && !condition.end_anchor }"
         lines << "#{indent}  end"
         lines << "#{indent}end"
-        lines << "#{indent}def __flexr_generated_acceptance(dfa, state, start_position, cursor, best#{tag_argument})"
+        lines << "#{indent}def __flexr_generated_acceptance(dfa, state, start_position, cursor, best)"
         next_byte_check = if contextual_end
           "!acceptance.valid_end?(buffer.getbyte(cursor))"
         else
@@ -373,7 +357,7 @@ module Flexr
           accepts: "dfa.accepts[state]", rules: "self.class.__flexr_rules", match: "@__flexr_generated_match",
           start: "start_position", conditions: ["if acceptance.end_anchor && #{next_byte_check}"],
           tie: priority_check ? "rule.loses_priority_tie?(best.rule)" : "rule.index > best.rule.index",
-          captures: captures, tags: running_tags
+          captures: captures
         )
         lines.concat(selection.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}end"

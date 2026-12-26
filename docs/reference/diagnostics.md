@@ -369,8 +369,8 @@ accepts the full spellings without anchors in the same states.
 with informational diagnostics.
 
 `flexr check --warn all` reports `FLEXR-I005` for named-capture patterns that
-exceed the tagged DFA's state, work, or register limit. Those patterns use
-regexp replay.
+Ruby cannot match in linear time and that exceed the tagged DFA's state, work,
+or register limit. Reading their captures can take exponential time.
 
 `flexr check --warn all` reports `FLEXR-I007` for each rule regexp whose
 [lazy quantifier](regexp.md#lazy-quantifiers) Flexr lowers. The note shows the

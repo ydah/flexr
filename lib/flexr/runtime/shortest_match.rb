@@ -19,7 +19,7 @@ module Flexr
 
       private
 
-      def shortest_acceptance(acceptances, ending, start, buffer, expected, tracker)
+      def shortest_acceptance(acceptances, ending, start, buffer, expected)
         acceptances.each do |acceptance|
           next if acceptance.bol_only && !@lexer.beginning_of_line?
           next unless @lexer.utf8_boundary?(ending)
@@ -34,9 +34,8 @@ module Flexr
           ensure_token_size!(ending, start, rule: rule)
           match = reusable_match(rule, start, ending, ending + trailing)
           match.capture = rule.capture_patterns&.[](acceptance.pattern_index)
-          tracker&.remember(acceptance, ending)
           @lexer.instance_variable_get(:@flexr_trace)&.select_shortest(match, expected)
-          return tracker ? tracker.finish(match, buffer) : match
+          return match
         end
         nil
       end

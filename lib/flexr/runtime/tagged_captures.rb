@@ -2,136 +2,47 @@
 
 module Flexr
   module Runtime
+    # Captures of a matched body from the rule's tagged DFA, for regexps that Ruby could take exponential time to match.
     class TaggedCaptures
-      def self.for_dfa(dfa, rules)
-        plans = {}
-        whole = {}
-        dfa.rule_ids.each do |index|
-          rule = rules.fetch(index)
-          next unless rule.tagged_capture_programs
+      def self.read(match, buffer)
+        rule = match.rule
+        program = rule.tagged_capture_programs&.[](rule.capture_patterns.index(match.capture))
+        return unless program
 
-          cursors = rule.tagged_capture_programs.each_with_index.map do |program, pattern|
-            next unless program
-            next program.cursor unless program.whole_capture
+        subject = buffer.byteslice(match.start_pos, match.end_pos - match.start_pos).b
+        ranges = ranges(program, subject)
+        return unless ranges
 
-            (whole[index] ||= {}.compare_by_identity)[rule.capture_patterns.fetch(pattern)] = program
-            nil
-          end
-          plans[index] = cursors if cursors.any?
-        end
-        new(plans, whole) unless plans.empty? && whole.empty?
+        binary = match.capture.options.anybits?(::Regexp::NOENCODING)
+        new(ranges, subject, binary ? Encoding::BINARY : program.encoding)
       end
 
-      def initialize(plans, whole)
-        @plans = plans
-        @whole = whole
-        @cursors = plans.values.flatten.compact
-        @active = []
+      def self.ranges(program, subject)
+        return { program.whole_capture => 0...subject.bytesize } if program.whole_capture
+
+        cursor = program.cursor
+        cursor.capture_ranges(subject.bytesize) if
+          subject.each_byte.with_index.all? { |byte, position| cursor.advance(byte, position) }
+      end
+      private_class_method :ranges
+
+      def initialize(ranges, subject, encoding)
+        @ranges = ranges
+        @subject = subject
+        @encoding = encoding
       end
 
-      def reset
-        return self unless tracking?
+      def byteoffset(name)
+        return [0, @subject.bytesize] if name.is_a?(Integer) && name.zero?
 
-        @cursors.each(&:reset)
-        @active.replace(@cursors)
-        @single_cursor = (@active.pop if @active.length == 1)
-        @winner = nil
-        self
+        range = @ranges.fetch(name.to_s) { raise IndexError, "unknown capture #{name.inspect}" }
+        [range&.begin, range&.end]
       end
 
-      def tracking?
-        !@cursors.empty?
-      end
-
-      def advance(byte, position)
-        if @single_cursor
-          @single_cursor = @single_cursor.advance(byte, position)
-        elsif !@active.empty?
-          @active.delete_if { |cursor| !cursor.advance(byte, position) }
-          @single_cursor = @active.pop if @active.length == 1
-        end
-      end
-
-      def advance_region(buffer, beginning, ending)
-        while beginning < ending && (@single_cursor || !@active.empty?)
-          advance(buffer.getbyte(beginning), beginning)
-          beginning += 1
-        end
-      end
-
-      def remember(acceptance, position)
-        @winner = @plans[acceptance.rule_index]&.[](acceptance.pattern_index)&.remember(position)
-      end
-
-      def snapshot_at(acceptance, position)
-        cursor = @plans[acceptance.rule_index]&.[](acceptance.pattern_index)
-        cursor&.remember(position)&.snapshot
-      end
-
-      def finish(match, buffer)
-        return match unless match&.capture.is_a?(::Regexp)
-        return match if buffer.capture_source_exposed
-
-        if (program = @whole[match.rule.index]&.[](match.capture))
-          match.capture = CapturedMatch.new(program.whole_capture, program.encoding, match, buffer)
-        elsif (snapshot = block_given? ? yield : @winner&.snapshot)
-          match.capture = CapturedMatch.new(snapshot, snapshot.program.encoding, match, buffer)
-        end
-        match
-      end
-
-      class CapturedMatch
-        attr_reader :fallback
-
-        def initialize(snapshot, encoding, match, buffer)
-          @snapshot = snapshot
-          @buffer = buffer
-          @start = match.start_pos
-          @ending = match.end_pos
-          @fallback = match.capture
-          @encoding = @fallback.options.anybits?(::Regexp::NOENCODING) ? Encoding::BINARY : encoding
-          @subject = subject.freeze unless buffer.stable_source&.frozen?
-        end
-
-        def valid_in?(buffer)
-          @buffer.equal?(buffer) && (!@subject || @subject == subject)
-        end
-
-        def byteoffset(name)
-          return [@start, @ending] if name.is_a?(Integer) && name.zero?
-
-          range = ranges.fetch(name.to_s) { raise IndexError, "unknown capture #{name.inspect}" }
-          [range&.begin, range&.end]
-        end
-
-        def named_captures(symbolize_names: false)
-          if @snapshot.is_a?(String)
-            name = symbolize_names ? @snapshot.to_sym : @snapshot
-            return { name => capture_value(@start...@ending) }
-          end
-
-          ranges.to_h do |name, range|
-            [symbolize_names ? name.to_sym : name, range && capture_value(range)]
-          end
-        end
-
-        private
-
-        def ranges
-          @ranges ||= @snapshot.is_a?(String) ? { @snapshot => @start...@ending } : @snapshot.ranges
-        end
-
-        def subject
-          @buffer.byteslice(@start, @ending - @start)&.force_encoding(Encoding::BINARY)
-        end
-
-        def capture_value(range)
-          value = if @subject
-            @subject.byteslice(range.begin - @start, range.size)
-          else
-            @buffer.byteslice(range.begin, range.size)
-          end
-          value.force_encoding(@encoding)
+      def named_captures(symbolize_names: false)
+        @ranges.to_h do |name, range|
+          value = @subject.byteslice(range).force_encoding(@encoding) if range
+          [symbolize_names ? name.to_sym : name, value]
         end
       end
     end

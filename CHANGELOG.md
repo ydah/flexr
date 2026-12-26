@@ -12,12 +12,14 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Performance
 
 - `%backend firstmatch` lexers try only the rules that can start with the next character, so scanning no longer slows down with each rule. Ten keywords scan about 3.5 times as fast with YJIT, and forty keywords about 10 times. Input strings in US-ASCII also use the fast path. Regenerate generated lexers to get this.
+- Lexers with named captures scan about 2.7 times as fast when generated and 4.4 times without generating, with YJIT. They no longer record groups while scanning: `captures` reads them from the matched text when an action calls it. Regenerate generated lexers to get this.
 - Lexers with `\b` compile faster, which matters most for lexers that compile at startup. Twenty keywords such as `/\bif\b/` take 0.25 seconds instead of 1.7, and 0.5 seconds instead of 10 with `%backend firstmatch`.
 - `%backend firstmatch` lexers compile faster when several rules use the same Unicode class. Twenty keywords such as `/if(?!\p{L})/` take 0.5 seconds instead of 6.7.
 - `flexr export` is faster for lexers with many rules. A lexer for Soufflé Datalog takes 19 seconds to check instead of 274, one for Kconfig files takes 7 instead of 52, and smaller ones take about half the time or less. `flexr diff` also gains when a side uses `%backend firstmatch`.
 
 ### Fixes
 
+- `captures` no longer adds the bytes after a repeated group to its value. `/(?<y>b)+cc?/` gave `"bc"` for `bbbcc`, and now gives `"b"` as Ruby does.
 - `%backend firstmatch` rules no longer raise `NoMethodError` when their only lookbehind is in a branch that can never match, such as `(?<!a)[&&b]|c`.
 - `FLEXR-W001` no longer calls a rule unreachable because an earlier one matches the same text only at a line start or line end, such as `^#.*` before `#.*`, or `;$` before `;`. Its advice to remove the rule was wrong.
 - `FLEXR-W001` reports a rule for several states, such as `<A,B>x` or `<*>.`, once, and only if no state can reach it. It repeated the warning for each state where an earlier rule wins, and `--warn-as-error` failed.

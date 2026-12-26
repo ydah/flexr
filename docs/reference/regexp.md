@@ -450,9 +450,10 @@ An optional group that did not participate has the value `nil`.
 Actions for other patterns and EOF receive an empty hash.
 
 Longest-match backends select the rule and its body and use Ruby's rules
-to resolve ambiguous groups within that body. For supported patterns,
-they record group positions during the scan. A pattern that exceeds a
-tagged automaton limit or needs unsupported context uses regexp replay.
+to resolve ambiguous groups within that body. They read the groups when the
+action first calls `captures`, by matching the body with the regexp again.
+Tokens whose action does not call it skip that work. If Ruby cannot match
+the regexp in linear time, a tagged automaton reads the groups instead.
 `firstmatch` uses the captures from its selected native match. If two
 patterns of the same rule accept the winning body, the first eligible
 pattern supplies the captures.
