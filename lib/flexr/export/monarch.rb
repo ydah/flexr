@@ -116,19 +116,7 @@ module Flexr
       def sources(entry)
         return [[ordered_projection(entry).source, source(entry)]] unless entry.region
 
-        region = entry.region
-        stops = [region.close[0], region.escape].compact.map { |character| [character.ord, character.ord] }
-        pieces = [[:literal, region.open], [:literal, region.close], [:run, RegexpSource.complement(stops)]]
-        pieces << [:escape, region] if region.escape
-        pieces.map do |kind, value|
-          [onigmo, renderer].map do |writer|
-            case kind
-            when :literal then writer.literal(value)
-            when :run then "#{writer.set(value)}+"
-            when :escape then "#{writer.literal(value.escape)}#{writer.set(value.escaped)}"
-            end
-          end
-        end
+        [onigmo, renderer].map { |writer| region_parts(entry.region, writer).values_at(:open, :close, :run, :escape).compact }.transpose
       end
 
       def samples(entries)

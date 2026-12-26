@@ -3,6 +3,10 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+- **Added** — `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
+
 ## [4.3.0](https://github.com/ydah/flexr/compare/v4.2.2...v4.3.0) - 2026-12-26
 
 - **Added** — `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.

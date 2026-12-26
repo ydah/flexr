@@ -82,7 +82,7 @@ module Flexr
         Entry.new(rule: rule, effect: effect, projection: ::Regexp.new(region_projection(region)), source: nil, region: region)
       end
 
-      # A regexp with the region's language. The language is prefix-free, so leftmost-first and longest match agree.
+      # A regexp with the region's language. The body excludes the delimiter, so leftmost-first and longest match agree.
       def region_projection(region)
         open = onigmo.literal(region.open)
         close = onigmo.literal(region.close)
@@ -96,14 +96,14 @@ module Flexr
       end
 
       # Parts of a region in the target's regexp syntax.
-      def region_parts(region)
+      def region_parts(region, writer = renderer)
         stops = [region.close[0], region.escape].compact.map { |character| [character.ord, character.ord] }
         {
-          open: renderer.literal(region.open),
-          close: renderer.literal(region.close),
-          escape: region.escape && "#{renderer.literal(region.escape)}#{renderer.set(region.escaped)}",
-          run: "#{renderer.set(RegexpSource.complement(stops))}+",
-          any: region.kind == :upto ? renderer.set(RegexpSource::ANY) : nil
+          open: writer.literal(region.open),
+          close: region.escape == region.close ? "#{writer.literal(region.close)}(?!#{writer.literal(region.close)})" : writer.literal(region.close),
+          escape: region.escape && "#{writer.literal(region.escape)}#{writer.set(region.escaped)}",
+          run: "#{writer.set(RegexpSource.complement(stops))}+",
+          any: region.kind == :upto ? writer.set(RegexpSource::ANY) : nil
         }
       end
 

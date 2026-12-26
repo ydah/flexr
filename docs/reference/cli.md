@@ -736,11 +736,11 @@ with a diagnostic. The exporters also check matches around line feeds.
   could match visible text followed by that synthetic line feed. Match the
   visible text and the line feed separately.
 - A block such as `pattern("/*") + upto("*/")`, `/\/\*(?~\*\/)\*\//`, or a
-  delimited string such as `/"(?:\\.|[^"\\])*"/` becomes a region. TextMate
-  uses `begin` and `end`. Monarch pushes a `flexr_multiline_N` state that pops
-  at the closing delimiter. An editor enters the region when the opening
-  literal matches, so the export stops if a later rule could also match at
-  that position.
+  delimited string such as `/"(?:\\.|[^"\\])*"/` or `/'(?:''|[^'])*'/` becomes
+  a region. TextMate uses `begin` and `end`. Monarch pushes a
+  `flexr_multiline_N` state that pops at the closing delimiter. An editor
+  enters the region when the opening literal matches, so the export stops if a
+  later rule could also match at that position.
 - A character run such as `/\s+/` resumes on the next line. The export stops
   if an earlier rule could match at the start of the continued run or if the
   run changes the lexer state.

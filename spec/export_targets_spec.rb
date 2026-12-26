@@ -141,6 +141,14 @@ RSpec.describe "editor grammar export" do
       expect(onigmo(match).match("0XaB9").to_s).to eq("0XaB9")
     end
 
+    it "ends a string with doubled delimiters at a single delimiter" do
+      grammar = exported("textmate", "'(?:''|[^'])*'  emit :STRING")
+
+      expect(grammar.dig("repository", "initial", "patterns")).to eq([
+        { "begin" => "'", "end" => "'(?!')", "name" => "string.quoted", "patterns" => [{ "match" => "''" }] }
+      ])
+    end
+
     it "splits a block comment and an escaped string into begin and end patterns" do
       body = <<~'SPEC'
         "/*"(?~"*/")"*/"  emit :COMMENT

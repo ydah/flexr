@@ -13,7 +13,8 @@ module Flexr
       # - upto: `open + upto(close)`, or `open(?~close)close` when close has no border. The token ends at the
       #   first close after open, which is where an editor's end search stops.
       # - delimited: `D(?:E X|C)*D` with single code points D and E, and code point sets C and X where C
-      #   excludes D and E. The token ends at the first D that is not part of an escape.
+      #   excludes D and E. The token ends at the first D that is not part of an escape. E may be D when X is D, as
+      #   in 'It''s'.
       Region = Data.define(:kind, :open, :close, :escape, :escaped, :body)
 
       module_function
@@ -143,7 +144,7 @@ module Flexr
 
         body = set(sets.first)
         escape, escaped = escape_branch(escapes.first) if escapes.any?
-        return if escapes.any? && !(escape && escaped && escape != delimiter)
+        return if escapes.any? && !(escape && escaped && (escape != delimiter || escaped == [[delimiter.ord, delimiter.ord]]))
         return if [delimiter, escape].compact.any? { |character| RegexpSource.include?(body, character.ord) }
 
         Region.new(kind: :delimited, open: delimiter, close: delimiter, escape: escape, escaped: escaped, body: body)
