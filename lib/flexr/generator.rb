@@ -397,6 +397,7 @@ module Flexr
     # Schema 3 stores one Ruby literal column per rule field. Optional columns are
     # omitted when no rule uses them.
     def generated_payload(parsed, compiled, capabilities)
+      contextual = shared_literals(compiled.rules.map(&:contextual_patterns))
       rows = parsed.rules.map do |rule|
         compiled_rule = compiled.rules.fetch(rule.index)
         conditions = Array(rule.pattern_conditions).map do |condition|
@@ -413,7 +414,7 @@ module Flexr
           not_after_token: (ruby_literal(rule.not_after_token) if rule.not_after_token),
           capture_patterns: (ruby_literal(compiled_rule.capture_patterns) if compiled_rule.capture_patterns),
           tagged_capture_program_data: tagged,
-          contextual_patterns: (ruby_literal(compiled_rule.contextual_patterns) if compiled_rule.contextual_patterns),
+          contextual_patterns: contextual.fetch(rule.index),
           bol_only: ruby_literal(rule.bol_only), end_anchor: ruby_literal(rule.end_anchor)
         }
       end
@@ -843,6 +844,28 @@ module Flexr
       RUBY
     end
 
+    # Literals for values that share objects such as the tables of \b, which take about 200 KB each.
+    # The first use of a shared object assigns it to a local variable, and the others read the variable.
+    def shared_literals(values)
+      @literal_uses = Hash.new(0).compare_by_identity
+      values.each { |value| ruby_literal(value) }
+      @literal_names = {}.compare_by_identity
+      values.map { |value| ruby_literal(value) if value }
+    ensure
+      @literal_uses = @literal_names = nil
+    end
+
+    def shared_literal(object)
+      return yield unless @literal_uses
+      return (@literal_uses[object] += 1) == 1 ? yield : "" unless @literal_names
+      return yield if @literal_uses.fetch(object) == 1
+
+      @literal_names[object] || begin
+        literal = yield
+        "(#{@literal_names[object] = "_shared#{@literal_names.length}"} = #{literal})"
+      end
+    end
+
     # Hash#inspect changed from hash rockets to keyword-style labels in Ruby
     # 4. Generated source and its golden digests must be identical on every
     # supported Ruby, so serialize the small set of Ruby literals used in the
@@ -863,13 +886,13 @@ module Flexr
       when Array
         "[#{value.map { |item| ruby_literal(item) }.join(', ')}]"
       when Automaton::Acceptance
-        "::Flexr::Automaton::Acceptance.new(**#{ruby_literal(value.to_h)})"
+        shared_literal(value) { "::Flexr::Automaton::Acceptance.new(**#{ruby_literal(value.to_h)})" }
       when Automaton::LeftContext::Graph
-        "::Flexr::Automaton::LeftContext::Graph.new(**#{ruby_literal(value.to_h)})"
+        shared_literal(value) { "::Flexr::Automaton::LeftContext::Graph.new(**#{ruby_literal(value.to_h)})" }
       when Automaton::Lookahead
-        "::Flexr::Automaton::Lookahead.new(**#{ruby_literal(value.to_h)})"
+        shared_literal(value) { "::Flexr::Automaton::Lookahead.new(**#{ruby_literal(value.to_h)})" }
       when Automaton::DFA
-        "::Flexr::Generated.load_dfa(#{ruby_literal(dfa_data(value, compression: :rows))})"
+        shared_literal(value) { "::Flexr::Generated.load_dfa(#{ruby_literal(dfa_data(value, compression: :rows))})" }
       when Runtime::ContextualRegexp
         definition = value.to_h
         definition.delete(:invalid_eof) unless value.invalid_eof

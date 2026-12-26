@@ -73,6 +73,23 @@ RSpec.describe "stable firstmatch backend" do
     end
   end
 
+  it "writes the tables of word boundaries once in generated lexers" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "words.flexr")
+      rules = %w[if or end].map { |word| "\\b#{word}\\b  emit :#{word.upcase}" }
+      File.write(path, "%backend firstmatch\n%%\n#{rules.join("\n")}\n(?m:.)  emit :OTHER\n%%\nclass SharedWords < Flexr::Lexer\nend\n")
+      output = File.join(directory, "words.rb")
+      Flexr::Generator.new(path, output: output).generate
+      expect(File.size(output)).to be < 2_000_000
+
+      runner = 'load ARGV.first; print SharedWords.new("if endif or\u00e9 end").tokens.map(&:first)'
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-w", "-I", File.expand_path("../lib", __dir__), "-e", runner, output)
+      expect(status).to be_success, stderr
+      expect(stderr).to be_empty
+      expect(stdout).to eq([:IF, *[:OTHER] * 11, :END].to_s)
+    end
+  end
+
   it "scans a long input without rereading the rest of it for each rule" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch

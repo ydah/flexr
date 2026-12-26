@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- Generated `%backend firstmatch` lexers with `\b` or lookbehind are much smaller. One `/\bif\b/` rule took 72 MB and now takes 0.7 MB, and more such rules add little. These lexers also load faster, 0.03 seconds instead of 1.4, and ten keyword rules generate in 1 second instead of 52.
+
 ## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-27
 
 ### Upgrade from 4.4.1

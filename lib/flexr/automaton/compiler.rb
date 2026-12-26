@@ -1169,7 +1169,12 @@ module Flexr
         trailers = diagnostic_trailing_dfas(rules)
         return dfa.rule_ids unless trailers
 
-        won, lost = shortest || @spec.backend == :firstmatch ? [[], []] : decided_rules(dfa, rules, trailers)
+        won, lost = if shortest then [[], []]
+        elsif @spec.backend == :firstmatch
+          rows = dfa.accepts.map { |labels| labels.select { |label| label.valid_end?(nil) }.map(&:rule_index).uniq }
+          [example_winners(dfa, rows, rules, trailers), []]
+        else decided_rules(dfa, rules, trailers)
+        end
         undecided = dfa.rule_ids - won - lost
         return won if undecided.empty?
 
@@ -1194,17 +1199,22 @@ module Flexr
           certain = labels.index { |label| !label.bol_only && !label.end_anchor && !trailers.key?(label.rule_index) }
           (certain ? labels.first(certain + 1) : labels).map(&:rule_index).uniq
         end
+        [example_winners(dfa, open, rules, trailers), dfa.rule_ids - open.flatten - trailers.keys]
+      end
+
+      # Rules in the rows that win a short input from the start of the source.
+      def example_winners(dfa, rows, rules, trailers)
         by_index = rules.to_h { |rule| [rule.index, rule] }
-        won = Analysis.candidate_inputs(dfa, open).filter_map do |index, input|
+        Analysis.candidate_inputs(dfa, rows).filter_map do |index, input|
           input += Analysis.shortest_input(trailers[index]).to_s if trailers[index]
           input.force_encoding(@spec.encoding)
           next unless input.valid_encoding?
 
           winner, length = Analysis.trailing_example(dfa, rules, by_index.fetch(index), input, trailers,
-                                                     encoding: @spec.encoding, unicode: @spec.options[:unicode] == true, firstmatch: false)
+                                                     encoding: @spec.encoding, unicode: @spec.options[:unicode] == true,
+                                                     firstmatch: @spec.backend == :firstmatch, max_backreference_expansion: backreference_limit)
           index if winner == index && length.positive?
         end
-        [won, dfa.rule_ids - open.flatten - trailers.keys]
       end
 
       # A rule that loses only to filtered rules still wins after tokens that disable them.
