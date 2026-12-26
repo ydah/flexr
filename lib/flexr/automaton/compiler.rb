@@ -640,7 +640,7 @@ module Flexr
           invalid_options = options.merge(invalid_eof: true, invalid_tail_marker: behind)
           invalid_eof = contextual_reference(regexp, invalid_options, start, invalid_ending)
         end
-        compiler = ContextualRegexpCompiler.new do |state|
+        compiler = ContextualRegexpCompiler.new(boundaries: @boundaries ||= {}) do |state|
           if replay
             throw :firstmatch_instruction_limit if state >= FIRSTMATCH_INSTRUCTION_LIMIT
           else
@@ -1184,10 +1184,9 @@ module Flexr
 
       # Where ^ or $ does not hold, a later rule in the row wins.
       def accepting_rows(dfa)
-        rows = dfa.accepts.uniq
         [true, false].product(dfa.context_dependent_end? ? [nil] : [nil, 0x0a, 0x20]).flat_map do |bol, byte|
-          rows.map { |labels| labels.select { |label| (bol || !label.bol_only) && label.valid_end?(byte) } }
-        end.uniq
+          dfa.accepts.map { |labels| labels.select { |label| (bol || !label.bol_only) && label.valid_end?(byte) } }
+        end
       end
 
       def shadowed_rules(compiled)

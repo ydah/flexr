@@ -39,17 +39,20 @@ module Flexr
         ids = states.each_with_index.to_h
         transitions = []
         accepts = []
+        rows = {}
 
         index = 0
         while index < states.length
           vector, left = states.fetch(index)
           accepts << terms.accepting_conditions(vector, conditions, ec: ec, representatives: representatives,
                                                left: left, &state_limit)
-          transitions << representatives.each_with_index.map do |byte, class_id|
-            successor = terms.advance(vector, byte, class_id, left)
+          same = [vector, terms.left_class(left)] if left
+          row = rows[same] || representatives.each_with_index.map { |byte, class_id| terms.advance(vector, byte, class_id, left) }
+          rows[same] = row if left
+          transitions << row.each_with_index.map do |successor, class_id|
             next if successor.empty?
 
-            successor = [successor, terms.next_left(left, byte)] if left
+            successor = [successor, terms.next_left(left, representatives.fetch(class_id))] if left
             ids[successor] ||= begin
               state_limit.call(states.length, operation)
               states.push(successor).length - 1

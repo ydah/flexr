@@ -11,6 +11,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
+- Lexers with `\b` compile faster, which matters most for lexers that compile at startup. Twenty keywords such as `/\bif\b/` take 0.25 seconds instead of 1.7, and 0.5 seconds instead of 10 with `%backend firstmatch`.
 - `flexr export` is faster for lexers with many rules. A lexer for Soufflé Datalog takes 19 seconds to check instead of 274, one for Kconfig files takes 7 instead of 52, and smaller ones take about half the time or less. `flexr diff` also gains when a side uses `%backend firstmatch`.
 
 ### Fixes

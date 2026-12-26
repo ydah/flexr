@@ -1719,3 +1719,24 @@ refused jq export went from 4.87 to 1.54 seconds (median of 3, alternating). The
 
 All 93 exports of the examples and test lexers were byte-identical, including the error messages. About
 850 comparisons of random rule files gave the same status, input, and rule numbers.
+
+## Faster compilation of word boundaries (2026-12-26)
+
+`\b` follows the word character before the token, so its automaton has 323 left contexts. The compiler
+derived every rule in every context, about a million derivatives for twenty keywords. A derivative
+depends only on which lookbehinds hold, so contexts that agree on that now share it. The condition of
+a skipped `\b` is also derived only for bytes that the next part of the rule accepts. `firstmatch`
+built the same boundary automaton twice for each rule and now builds it once for each lexer.
+
+CPU milliseconds of `compile!` on Ruby 4.0.10 without YJIT, `97a239a` against this change: median and
+range of five alternating processes. Both lexers also have `/[a-z]+/` and a rule that skips spaces.
+
+| Lexer | Backend | Before | After |
+| --- | --- | ---: | ---: |
+| `/\bif\b/` | `table` | 271 (242–283) | 174 (157–210) |
+| `/\bif\b/` | `firstmatch` | 673 (634–717) | 360 (332–390) |
+| 20 keywords with `\b` | `table` | 1,741 (1,594–1,850) | 246 (225–279) |
+| 20 keywords with `\b` | `firstmatch` | 10,296 (9,647–11,512) | 534 (470–578) |
+
+For 279 random lexers with `\b`, lookaround, and trailing context, the automata, instructions, and
+diagnostics were identical before and after.

@@ -104,7 +104,7 @@ module Flexr
       end
 
       def derivative(id, byte, class_id, left = nil)
-        left = nil if left && !uses_left_context?(id)
+        left = uses_left_context?(id) ? left_class(left) : nil if left
         cache = @derivatives[id] ||= []
         cache = cache[left] ||= [] if left
         cache[class_id] ||= derive(id, byte, class_id, left)
@@ -132,6 +132,19 @@ module Flexr
           end
         end
         @left_context = LeftContext::Graph.new(transitions: rows, ec: ec)
+      end
+
+      # A left context whose derivatives are the same: every lookbehind holds under the same condition there.
+      def left_class(left)
+        return left unless left && @left_states
+
+        (@left_classes ||= [])[left] ||= begin
+          kind, residuals, graphs = @left_states.fetch(left)
+          allowed = @behind_bodies.each_with_index.map do |body, index|
+            union([nullability(body, left), nullability(residuals.fetch(index), left)])
+          end
+          (@left_class_ids ||= {})[[kind, allowed, graphs]] ||= left
+        end
       end
 
       def context_kind(left)
@@ -469,14 +482,21 @@ module Flexr
       def derive_sequence(parts, byte, class_id, left)
         choices = []
         condition = UNIVERSE
+        skipped = []
         parts.each_with_index do |part, index|
           head = derivative(part, byte, class_id, left)
-          choices << guard(condition, sequence([head, *parts.drop(index + 1)])) unless head == FAIL
+          unless head == FAIL
+            # Most bytes fail here, so the conditions of the skipped parts are not derived before.
+            condition = intersection([condition, *skipped.map { |nullable| derivative(nullable, byte, class_id, left) }])
+            break if condition == FAIL
+
+            skipped.clear
+            choices << guard(condition, sequence([head, *parts.drop(index + 1)]))
+          end
           nullable = nullability(part, left)
           break if nullable == FAIL
 
-          condition = intersection([condition, derivative(nullable, byte, class_id, left)]) unless nullable == UNIVERSE
-          break if condition == FAIL
+          skipped << nullable unless nullable == UNIVERSE
         end
         union(choices)
       end
