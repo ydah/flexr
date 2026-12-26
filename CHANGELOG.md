@@ -3,15 +3,17 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-26
+
+### Upgrade from 4.4.1
+
+- Run `flexr generate` again for your generated lexers. Lexers that 4.4.1 generated keep working, but only new output gets all of the faster scanning below. Standalone lexers contain their own runtime, so they also need it for the fixes.
 
 ### Performance
 
-- Generated lexers with `after_token:`, `not_after_token:`, or `reject!` stay in the fast `next_token` loop. With YJIT the filters take 28% less time per token and `reject!` 18% less. Regenerate generated lexers to get this.
-- Generated lexers with `match: :shortest` states also stay in that loop, unless a rule has trailing context. A token in such a state takes about 70% less time. Regenerate generated lexers to get this.
-- Generated lexers with `%indentation` stay in that loop too, and take 30% less time per token. Regenerate generated lexers to get this.
-- `tokens` collects the default channel in one batch if the lexer also has rules on other channels and does not return struct tokens. With a comment channel it takes about 79% less time in a generated lexer, and 77% less in a lexer that is not generated. Regenerate generated lexers to get this.
-- `next_token` takes about 20% less time in lexers with channels.
+- Generated lexers with `match: :shortest` states no longer take a slow path, unless a rule has trailing context. With YJIT, `next_token` is about 3.3 times as fast.
+- Comments and other tokens on a channel no longer slow down `tokens` when it returns array tokens. With YJIT, a lexer with a comment channel is about 4.7 times as fast when generated and 4.4 times without generating. `next_token` gains about 1.2 times.
+- Generated lexers with `%indentation`, `after_token:`, `not_after_token:`, or `reject!` use the faster `next_token` loop. With YJIT, `%indentation` and the previous-token rules are about 1.4 times as fast, and `reject!` 1.2 times.
 
 ### Fixes
 
