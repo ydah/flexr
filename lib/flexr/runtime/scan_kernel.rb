@@ -424,7 +424,9 @@ module Flexr
           *record(match: "@match", start: "position", total: "total_end", assign: "="),
           "best.capture = rule.capture_patterns&.[](condition.pattern_index) && match", "return best"
         ]
-        lines = ["def scan_firstmatch(machine, position, expected)", "  buffer = @lexer.buffer", "  firstmatch_rules(machine, buffer, position).each do |rule, patterns|",
+        lines = ["def scan_firstmatch(machine, position, expected)", "  buffer = @lexer.buffer",
+                 "  plain = expected ? false : scan_plain_rules(machine, buffer, position)", "  return plain unless false.equal?(plain)",
+                 "  firstmatch_rules(machine, buffer, position).each do |rule, patterns|",
                  *indent(indent(body)), "  end", "  nil", "end", "private :scan_firstmatch", ""]
         lines.join("\n")
       end

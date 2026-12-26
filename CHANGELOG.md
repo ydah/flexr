@@ -7,6 +7,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
+- `%backend firstmatch` lexers scan strings, and streams that load at once, about 2.5 times as fast with YJIT. Rules with anchors, lookarounds, named captures, or trailing context keep the slower path, so lexers that contain them gain less.
 - Generated `%backend firstmatch` lexers with `\b` or lookbehind are much smaller. One `/\bif\b/` rule took 72 MB and now takes 0.7 MB, and more such rules add little. These lexers also load faster, 0.03 seconds instead of 1.4, and ten keyword rules generate in 1 second instead of 52.
 
 ## [4.4.2](https://github.com/ydah/flexr/compare/v4.4.1...v4.4.2) - 2026-12-27

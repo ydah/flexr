@@ -33,6 +33,40 @@ module Flexr
           firstmatch_candidates.select { |rule, _| indexes.include?(rule.index) }
       end
 
+      # Matches rules that need no check besides their regexp. Returns false at a rule that does.
+      def scan_plain_rules(machine, buffer, position)
+        return false if !buffer.eof_loaded? || @lexer.scan_steps_guarded? || @lexer.token_limit_required?
+        return false unless (scanner = source_scanner(buffer)) && (byte = buffer.getbyte(position))
+
+        byte = nil if byte >= 0x80
+        tables = (@plain_rules ||= {}.compare_by_identity)[machine] ||= {}
+        rules = tables[byte] ||= plain_rules(firstmatch_rules(machine, buffer, position))
+        scanner.pos = position
+        rules.each do |regexp, rule|
+          return false unless regexp
+
+          next unless (size = scanner.match?(regexp))
+
+          match = reusable_match(rule, position, position + size, position + size)
+          match.capture = nil
+          return match
+        end
+        nil
+      rescue ArgumentError, RegexpError
+        false
+      end
+
+      def plain_rules(candidates)
+        candidates.filter_map do |rule, patterns|
+          next unless rule_active?(rule)
+
+          regexp, _, condition, context, reference = patterns.first
+          plain = patterns.one? && !reference && !rule.trailing && !rule.capture_patterns && (!context || context.replay) &&
+            !condition.bol_only && !condition.end_anchor && [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
+          [(regexp if plain), rule]
+        end
+      end
+
       def match_literal(regexp, pattern, buffer, position)
         matches = pattern.each_byte.with_index.all? do |byte, offset|
           incoming = buffer.getbyte(position + offset)

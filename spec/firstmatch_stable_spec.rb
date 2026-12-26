@@ -73,6 +73,19 @@ RSpec.describe "stable firstmatch backend" do
     end
   end
 
+  it "does not keep the captures of an earlier token" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/(?<name>[a-z]+)=/) { emit :KEY, captures[:name] }
+      rule(/[0-9]+/) { emit :NUMBER, captures }
+      rule(/ /) { skip }
+    end
+
+    expected = [[:KEY, "a"], [:NUMBER, {}], [:KEY, "c"], [:NUMBER, {}]]
+    expect(lexer.new("a=1 c=2").tokens).to eq(expected)
+    expect(lexer.new(StringIO.new("a=1 c=2"), chunk_size: 1).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")
