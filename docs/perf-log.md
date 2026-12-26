@@ -1837,8 +1837,8 @@ About 180 random lexers gave the same tokens and captures in nine modes.
 The generator left out the generated `next_token` loop and the token batches if any rule used an EOF
 action, a keyword table, a channel, `more`, `less`, `scan_until`, `push_input`, or `delegate`. The loop
 already returned to the general path where one of these changes the scan, so the generator now keeps it.
-Batches also accept lexers with EOF actions and look up keywords themselves. `reject!`, `after_token:`,
-and `match: :shortest` states still need the general path.
+Batches also accept lexers with EOF actions and look up keywords themselves.
+`match: :shortest` states still need the general path.
 
 CPU nanoseconds per token with YJIT on Ruby 4.0.10, `cdb64ae` against this change: median and range of
 five alternating processes at a load average near 35. The input has 8,000 words. The lexer has a word
@@ -1859,3 +1859,24 @@ rule, a rule that skips spaces, and one rule or table with the feature, which th
 About 830 random lexers with these features gave the same tokens, locations, states, and errors as the
 runtime lexer and as `cdb64ae`. Among 25 scanners of open source projects imported from flex, 18 have an
 EOF action, `more`, or `less`, and so left the fast loop before.
+
+## Fast loop for `after_token:` and `reject!` (2026-12-26)
+
+Only the winning rule of a state depends on the previous token, so the generated loop now has one
+table of winners for each kind of previous token. Lexers that also have trailing context keep the
+general path. `reject!` finds its candidates after the first match, so the loop needed no change.
+Neither uses token batches, because both observe each action.
+
+CPU nanoseconds per `next_token` on Ruby 4.0.10, `6a730c8` against this change: median and range of
+five alternating processes at a load average near 25. Each lexer has a word rule, a rule that skips
+spaces, and one more rule that the 8,000 words do not match.
+
+| Other rule | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| No feature | 272 (269–285) | 275 (266–278) | 1,460 (1,426–1,507) | 1,461 (1,436–1,476) |
+| `not_after_token:` | 497 (484–507) | 358 (353–374) | 2,196 (2,184–2,259) | 1,676 (1,645–1,685) |
+| `reject!` | 832 (813–840) | 685 (675–701) | 2,641 (2,607–2,704) | 2,265 (2,203–2,319) |
+
+About 530 random lexers with filters matched `6a730c8` and the runtime lexer. About 470 with `reject!`
+matched the runtime lexer. Three of them differed from `6a730c8`, where a token had the channel of the
+rejected rule.

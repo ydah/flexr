@@ -51,7 +51,7 @@ module Flexr
 
     STABLE_SCAN_CAPABILITIES = %i[
       captures channels delegation delimiters end_anchors eof_actions input_stack keywords longest lookahead lookbehind
-      more_less opaque_actions priority start_anchors tagged_captures trailing_context word_boundary
+      more_less opaque_actions priority reject start_anchors tagged_captures token_filters trailing_context word_boundary
     ].freeze
     private_constant :STABLE_SCAN_CAPABILITIES
 
@@ -225,8 +225,8 @@ module Flexr
       install = "#{install}#{indent}Flexr::Runtime::ParserContexts.install(self, #{ruby_literal(contexts)})\n" if contexts
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
-      stable_scan = profile.nil? && !token_filters && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed)
+      stable_scan = profile.nil? && stable_scan?(parsed, compiled, capabilities)
+      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !token_filters && !reject?(parsed)
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
@@ -296,6 +296,7 @@ module Flexr
       return false if @legacy_ruby || !%i[direct table].include?(effective_backend(parsed))
       return false if effective_backend(parsed) == :table && standalone?(parsed)
       return false if effective_options(parsed)[:allow_empty_match]
+      return false if token_filters?(parsed) && parsed.rules.any?(&:trailing)
       return false if compiled.machines.each_value.any? { |machine| machine.dfa.accepts.values_at(*(machine.dfa.starts || machine.dfa.start)).any?(&:any?) }
 
       capabilities.names.all? { |name| STABLE_SCAN_CAPABILITIES.include?(name) }

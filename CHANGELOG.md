@@ -3,6 +3,17 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- Generated lexers with `after_token:`, `not_after_token:`, or `reject!` stay in the fast `next_token` loop. With YJIT the filters take 28% less time per token and `reject!` 18% less. Regenerate generated lexers to get this.
+
+### Fixes
+
+- After `reject!`, a token has the channel of the rule that produced it. If the rejected rule had another channel, tokens were missing from `tokens`, or tokens of a channel such as comments appeared in it. `after_token:` rules could also see the wrong previous token.
+- After `reject!`, a rule whose token has `%keywords` returns the keyword type also without generating the lexer. It returned the base type.
+
 ## [4.4.1](https://github.com/ydah/flexr/compare/v4.4.0...v4.4.1) - 2026-12-26
 
 ### Upgrade from 4.4

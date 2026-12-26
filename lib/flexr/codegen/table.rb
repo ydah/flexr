@@ -46,7 +46,7 @@ module Flexr
           else :lazy_rows
           end
           stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= Automaton::BackendCostModel::DENSE_SCAN_CELL_LIMIT
-          lines.concat(stable_scan_source(indent, stable_layout, memoized_body))
+          lines.concat(stable_scan_source(indent, stable_layout, memoized_body, token_filters))
         end
         if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
@@ -775,11 +775,23 @@ module Flexr
         ["def self.__flexr_set_compiled!(compiled)", "  @__flexr_generated_tables = nil", "  super", "end", ""]
       end
 
-      def stable_scan_source(indent, layout, memoized)
+      def stable_scan_source(indent, layout, memoized, token_filters)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
         winner = "entries.first&.rule_index"
         winner = "(entries.first&.bol_only || entries.first&.end_anchor ? entries : #{winner})" if conditional_ends?
         winner = "entries.none? { |entry| __flexr_rules.fetch(entry.rule_index).trailing } && #{winner}" if trailing?
+        winners = <<~RUBY.chomp
+          winners = dfa.accepts.map { |entries| #{winner} }
+          machine.backup_memo_states&.each_index do |state|
+            winners[state] = false if machine.backup_memo_states[state] && !winners[state]#{'.is_a?(::Integer)' if conditional_ends?}
+          end
+        RUBY
+        if token_filters
+          # Only the winners depend on the previous token.
+          rows = winners.gsub("winners", "row").sub("dfa.accepts", "__flexr_token_filters.machine(machine, context).dfa.accepts")
+          winners = "winners = __flexr_token_filters.masks.each_index.map do |context|\n#{rows.gsub(/^/, '  ')}\n  row.freeze\nend"
+          select_winners = "winners = winners[__flexr_token_context]"
+        end
         execution = "execute(winner)"
         if captures?
           # A rule of a rule file has one pattern.
@@ -793,10 +805,7 @@ module Flexr
 
             tables = __flexr_compiled.machines.transform_values do |machine|
               dfa = machine.dfa
-              winners = dfa.accepts.map { |entries| #{winner} }
-              machine.backup_memo_states&.each_index do |state|
-                winners[state] = false if machine.backup_memo_states[state] && !winners[state]#{'.is_a?(::Integer)' if conditional_ends?}
-              end
+              #{winners.gsub("\n", "\n    ")}
               [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}#{', __flexr_generated_trails(machine)' if trailing?}].freeze
             end.freeze
             @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
@@ -824,6 +833,7 @@ module Flexr
 
               scan_state = @state
               #{locals} = #{'table = ' if trailing?}tables.fetch(scan_state)
+              #{select_winners}
               current = #{dfa_start}
               cursor = position
               winner = nil
