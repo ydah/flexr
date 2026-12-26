@@ -293,7 +293,7 @@ module Flexr
 
     def stable_scan?(parsed, compiled, capabilities)
       return false if @legacy_ruby || !%i[direct table].include?(effective_backend(parsed))
-      return false if effective_backend(parsed) == :table && (standalone?(parsed) || !Automaton::BackendCostModel.small?(compiled))
+      return false if effective_backend(parsed) == :table && standalone?(parsed)
       return false if effective_options(parsed)[:allow_empty_match]
       return false if compiled.machines.each_value.any? { |machine| machine.dfa.accepts.values_at(*(machine.dfa.starts || machine.dfa.start)).any?(&:any?) }
 

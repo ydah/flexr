@@ -121,8 +121,7 @@ ones that the literal format produces.
 
 Both formats load the same representation. Lexers whose tables have at most
 16,384 transition cells build dense rows on their first scan. Larger tables
-are scanned in their packed form, and their dense row view is populated only
-when an inspection API requests a row. These settings affect artifact size and
+build the row of a state when a scan first enters it. These settings affect artifact size and
 loading cost, not matching semantics.
 
 Standalone output embeds a runtime core, not the compiler or generator. The

@@ -71,7 +71,7 @@ RSpec.describe "compiler and generated runtime optimizations" do
     expect(Flexr::Automaton::BackendCostModel.choose(compiled.call(sparse))).to eq(:table)
   end
 
-  it "selects direct dispatch for tables that are too large for the generated table loop" do
+  it "selects direct dispatch for large tables" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "lexer.flexr")
       { "\\p{Greek}+" => "table", "\\p{L}+" => "direct" }.each do |pattern, backend|
@@ -83,6 +83,49 @@ RSpec.describe "compiler and generated runtime optimizations" do
         expect(Flexr::Generator.new(path, options: { standalone: true }).generate)
           .to include("# backend: direct\n", "def __flexr_generated_next_token")
       end
+    end
+  end
+
+  it "scans large tables with the generated loop" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~'SPEC')
+        %backend table
+        %x TEXT
+        %%
+        \p{L}+  emit :WORD
+        [0-9]+(\.[0-9]+)?  emit :NUMBER, text.to_f
+        \{  push :TEXT; skip
+        <TEXT>[^\p{Lu}}]+|\p{Lu}  emit :TEXT
+        <TEXT>\}  pop; skip
+        [ \n]+  skip
+        %%
+        class LargeTableLexer < Flexr::Lexer
+        end
+      SPEC
+      generated = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)::LargeTableLexer
+      runtime = Flexr::Source.load_ruby(Flexr::Source.ruby_source(path))::LargeTableLexer
+      expect(Flexr::Automaton::BackendCostModel.small?(generated.compile!)).to be(false)
+
+      input = "été 12.5 {a B é} Ω\n" * 40
+      expect(generated.new(input).tokens).to eq(runtime.new(input).tokens)
+      lexers = [generated, runtime].map { |lexer| lexer.new(input) }
+      expect(Array.new(200) { lexers.first.next_token }).to eq(Array.new(200) { lexers.last.next_token })
+      expect { generated.new("été 1 ?").tokens }.to raise_error(Flexr::LexError)
+    end
+  end
+
+  it "shares the rows of a large table that already scanned text" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, "%backend table\n%%\n\\p{L}+  emit :WORD\n[ ]+  skip\n%%\nclass SharedTableLexer < Flexr::Lexer\nend\n")
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)::SharedTableLexer
+      tokens = lexer.new("été a Ω").tokens
+
+      expect(Ractor.shareable?(lexer.__flexr_generated_tables)).to be(false)
+      Flexr::Generated.shareable!(lexer)
+      expect(Ractor.shareable?(lexer.__flexr_generated_tables)).to be(true)
+      expect(lexer.new("été a Ω").tokens).to eq(tokens)
     end
   end
 

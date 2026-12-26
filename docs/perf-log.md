@@ -1667,3 +1667,28 @@ milliseconds from one process each, at a load average of about 12:
 
 About 27,800 comparisons with random rules and inputs found no difference from a serial scan. Workers
 returned the tokens in about 2,200 of them. The others used a serial scan or ended in the same lexical error.
+
+## Fast loop for large tables (2026-12-26)
+
+Generated `table` lexers above 16,384 slots had neither the fast loop nor batches, because the loop
+copies all rows first. It can also read the rows that a scan builds when it enters a state. Such rows
+already existed for the general scan, so memory does not grow. Ten of 23 lexers imported from
+public flex scanners have tables above the limit.
+
+The table compares `a83f1c2` with this change on Ruby 4.0.10: median and range of five alternating
+processes, in CPU nanoseconds per token, at a load average between 30 and 46. The keyword lexer has 120
+keywords beside `[a-z]+`. Thrift and libpcap are imported scanners that read 30 KB of flex source.
+
+| Lexer and method | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| Keywords, `tokens` | 558 (486–667) | 153 (116–173) | 2,367 (2,229–2,469) | 590 (548–686) |
+| Keywords, `next_token` | 534 (459–632) | 342 (335–370) | 2,549 (2,187–2,720) | 1,590 (1,525–1,764) |
+| `\p{L}+`, `tokens` | 540 (519–707) | 171 (143–193) | 2,425 (2,300–2,524) | 569 (551–654) |
+| `\p{L}+`, `next_token` | 575 (533–660) | 377 (341–397) | 2,397 (2,087–2,670) | 1,684 (1,623–1,841) |
+| Thrift, `tokens` | 722 (646–847) | 142 (125–163) | 1,479 (1,392–1,632) | 502 (471–583) |
+| Thrift, `next_token` | 539 (491–658) | 345 (274–370) | 1,518 (1,427–1,593) | 1,167 (1,013–1,206) |
+| libpcap, `tokens` | 770 (632–799) | 213 (186–275) | 1,389 (1,368–1,608) | 524 (493–595) |
+| libpcap, `next_token` | 736 (623–832) | 300 (280–410) | 1,476 (1,381–1,544) | 1,083 (1,001–1,224) |
+
+Copying every row was about a tenth faster still, but a lexer with 272,840 slots would then hold 2 MB.
+`direct` stays the choice of `auto` for these tables.

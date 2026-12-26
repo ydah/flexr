@@ -18,8 +18,8 @@ leftmost-longest behavior.
 The stable selection policy. At compile time it compares estimated dense bytes,
 packed bytes, and lookup cost for each lexical-state machine. It selects `direct`
 if states × byte classes exceed 16,384 slots in total, as they do with `\p{L}`,
-because generated `table` lexers have no fast loop for such tables. Standalone
-lexers always use `direct` for the same reason. The effective backend is recorded
+because `direct` scans such tables faster. Standalone lexers always use `direct`,
+because standalone `table` lexers have no fast loop. The effective backend is recorded
 in the generated metadata.
 
 ## `firstmatch`
@@ -35,7 +35,7 @@ the [first-match compatibility record](../adr/20261122_stable_explicit_firstmatc
 Region acceleration and packed tables are representations, not semantic
 backends. `accel` can be disabled for debugging or equivalence tests. Table
 compression and packed Base64 output trade source size against loading cost.
-The generated Ruby scanner can use the same loop for `direct` and small
+The generated Ruby scanner uses the same loop for `direct` and packaged
 `table` machines. The selection made by `auto` still determines the stored
 representation.
 
@@ -43,7 +43,8 @@ For a retained String snapshot, a packaged `table` lexer can materialize
 rows on first use when the sum of states × byte classes across its machines
 fits in 16,384 slots. If 256 columns per state also fit, it caches those
 byte-indexed rows for the scan loop. The extra rows use at most 128 KiB of
-slots on 64-bit Ruby, plus array headers. Larger machines keep byte classes.
+slots on 64-bit Ruby, plus array headers. Above 16,384 slots, the loop builds
+a row when a scan first enters its state, so unused states take no memory.
 The `direct` backend uses its existing flat table.
 
 The loop selects the current lexical state after each action. When a scan

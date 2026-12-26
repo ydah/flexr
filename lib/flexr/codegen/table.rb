@@ -6,6 +6,8 @@ module Flexr
       STABLE_LAYOUTS = {
         bytes: ["start, winners, transitions", "dfa.transitions.map { |row| row.values_at(*dfa.ec).freeze }.freeze"],
         rows: ["start, winners, transitions, ec", "dfa.transitions.to_a.freeze, dfa.ec"],
+        # Rows of a large table are built when a scan enters their state.
+        lazy_rows: ["start, winners, transitions, ec", "dfa.transitions, dfa.ec"],
         direct: ["start, winners, direct_nxt, direct_classes, ec", "dfa.direct.fetch(:nxt), dfa.direct.fetch(:classes), dfa.ec"]
       }.freeze
 
@@ -39,7 +41,10 @@ module Flexr
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         lines = []
         if stable_scan
-          stable_layout = direct ? :direct : :rows
+          stable_layout = if direct then :direct
+          elsif Automaton::BackendCostModel.small?(compiled) then :rows
+          else :lazy_rows
+          end
           stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= Automaton::BackendCostModel::DENSE_SCAN_CELL_LIMIT
           lines.concat(stable_scan_source(indent, stable_layout, memoized_body))
         end
@@ -444,7 +449,7 @@ module Flexr
       end
 
       def stable_transition(layout)
-        return Runtime::ScanKernel.transition(layout) unless layout == :bytes
+        return Runtime::ScanKernel.transition(layout == :lazy_rows ? :rows : layout) unless layout == :bytes
 
         ["current = transitions[current][byte]", "break unless current"]
       end
@@ -773,6 +778,11 @@ module Flexr
         RUBY
       end
 
+      # Generated.shareable! replaces the tables, because other Ractors cannot read rows that a scan builds.
+      def lazy_rows_reset
+        ["def self.__flexr_set_compiled!(compiled)", "  @__flexr_generated_tables = nil", "  super", "end", ""]
+      end
+
       def stable_scan_source(indent, layout, memoized)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
         winner = "entries.first&.rule_index"
@@ -853,6 +863,7 @@ module Flexr
           end
           private :__flexr_generated_next_token
         RUBY
+        source.concat(lazy_rows_reset.map { |line| line.empty? ? line : indent + line }) if layout == :lazy_rows
         source.concat(condition_source.map { |line| line.empty? ? line : indent + line }) if conditional_ends?
         source.concat([*trailing_tables_source, *trailing_source(layout)].map { |line| line.empty? ? line : indent + line }) if trailing?
         source

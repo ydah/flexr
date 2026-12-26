@@ -9,9 +9,9 @@ bundle exec rake bench:regression
 
 Use `%token_kind yield` when the consumer streams tokens and does not need an
 intermediate token array. Use generated mode to move DFA construction out of
-application startup. Use `%backend auto` or `%backend direct` for patterns such as
-`\p{L}` that need large tables. In measurements, `tokens` ran about four times as fast as with
-`table`. `auto` also selects `direct` for standalone lexers, and compares memory and lookup costs
+application startup. For patterns such as `\p{L}` that need large tables, `%backend auto` or
+`%backend direct` scans slightly faster than `table`.
+`auto` also selects `direct` for standalone lexers, and compares memory and lookup costs
 for the smaller tables of other lexers. `:table` and
 `:direct` preserve the same longest-match semantics.
 

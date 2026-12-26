@@ -58,6 +58,8 @@ module Flexr
           shared.each do |name, value|
             substitute.instance_variable_set(name, value)
           end
+          # The original may have kept tables with rows that workers cannot read.
+          substitute.instance_variable_set(:@__flexr_generated_tables, nil)
           filters = original.__flexr_token_filters
           substitute.instance_variable_set(:@__flexr_token_filters,
                                            filters&.shareable(shared.fetch(:@__flexr_compiled).machines))

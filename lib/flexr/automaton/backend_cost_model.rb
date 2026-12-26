@@ -23,7 +23,7 @@ module Flexr
       end
 
       def choose(compiled)
-        # Larger tables have no fast loop, and a direct table needs less memory than their rows.
+        # Larger tables look up their rows one by one, and a direct table needs less memory than all of them.
         return :direct unless small?(compiled)
 
         metrics = compiled.machines.values.map { |machine| metrics_for(machine.dfa) }

@@ -17,6 +17,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
+- Generated `table` lexers whose tables have more than 16,384 slots scan three to five times faster with `tokens`, and `next_token` takes about half the time. A lexer reaches that size with about 100 keywords or with `\p{L}`.
 - Code generation is faster for large rule files. A Verilog lexer with 898 rules and 26 states takes 14 seconds instead of 78, and two other lexers with more than 200 rules take about a third of the time.
 - `flexr export` is faster for lexers with many rules. A Thrift lexer with 52 rules takes 2 seconds to check instead of 16.
 
