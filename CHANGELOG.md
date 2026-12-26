@@ -5,51 +5,84 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
-- **Added** — `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
-- **Added** — `flexr import` translates the token calls of Bison C++ parsers, such as `return yy::parser::make_ID(yytext, loc);`.
-- **Fixed** — `flexr import` reads flex blocks such as `<STATE>{ ... } /* <STATE> */`, whose end has a comment. The rules after such a block had the wrong states before.
-- **Fixed** — `flexr import` keeps `<INITIAL>` rules out of `%s` states, and applies `<<EOF>>` without a state to every state that has no action of its own.
-- **Fixed** — `flexr import` reads `%{ ... %}` on one line, comments that continue an action on the next line, `%state` and `%xstate`, and class names such as `[:Alpha:]`.
-- **Fixed** — `<initial,NAME><<EOF>>` in a rule file keeps the action for `NAME` when `NAME` is a `%s` state.
-- **Changed** — `flexr import` writes a repeated definition such as `{WS}*` as one repetition, so Ruby prints no warning when the lexer loads.
-- **Changed** — `flexr import` accepts flex options and table sizes that only tune the generated C, such as `reentrant`, `bison-bridge`, and `%p 5000`.
-- **Changed** — Code generation is faster for large rule files. A Verilog lexer with 898 rules and 26 states takes 14 seconds instead of 78, and two other lexers with more than 200 rules take about a third of the time.
+### Importing and exporting
+
+- `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
+- `flexr import` translates the token calls of Bison C++ parsers, such as `return yy::parser::make_ID(yytext, loc);`.
+- `flexr import` writes a repeated definition such as `{WS}*` as one repetition, so Ruby prints no warning when the lexer loads.
+- `flexr import` accepts flex options and table sizes that only tune the generated C, such as `reentrant`, `bison-bridge`, and `%p 5000`.
+
+### Performance
+
+- Code generation is faster for large rule files. A Verilog lexer with 898 rules and 26 states takes 14 seconds instead of 78, and two other lexers with more than 200 rules take about a third of the time.
+
+### Fixes
+
+- `flexr import` reads flex blocks such as `<STATE>{ ... } /* <STATE> */`, whose end has a comment. The rules after such a block had the wrong states before.
+- `flexr import` keeps `<INITIAL>` rules out of `%s` states, and applies `<<EOF>>` without a state to every state that has no action of its own.
+- `flexr import` reads `%{ ... %}` on one line, comments that continue an action on the next line, `%state` and `%xstate`, and class names such as `[:Alpha:]`.
+- `<initial,NAME><<EOF>>` in a rule file keeps the action for `NAME` when `NAME` is a `%s` state.
 
 ## [4.3.0](https://github.com/ydah/flexr/compare/v4.2.2...v4.3.0) - 2026-12-26
 
-- **Added** — `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.
-- **Added** — `flexr export` handles lexers with keywords and names. It adds a negative lookahead to a rule that a longer match can continue, such as `if` in `iffy`, and proves that the result selects the same tokens.
-- **Added** — `flexr export` accepts actions that emit a literal or a plain conversion, such as `emit :NUMBER, text.to_i`. With `--to rouge`, longest-match lexers can use `/i`.
-- **Fixed** — Rexical and oedipus_lex imports keep a literal name in braces, such as `/{{NAME}}/`. The imported rule file did not compile before.
-- **Changed** — `parallel_tokens` uses workers for generated lexers whose actions emit a plain conversion, such as `emit :NUMBER, text.to_i`. With four workers and YJIT, it takes about half the time of a serial scan for array tokens and a third for struct tokens.
+### Importing and exporting
+
+- `flexr import --from oedipus_lex` translates rule states, state transitions, lookahead, and `$`.
+- `flexr export` handles lexers with keywords and names. It adds a negative lookahead to a rule that a longer match can continue, such as `if` in `iffy`, and proves that the result selects the same tokens.
+- `flexr export` accepts actions that emit a literal or a plain conversion, such as `emit :NUMBER, text.to_i`. With `--to rouge`, longest-match lexers can use `/i`.
+
+### Performance
+
+- `parallel_tokens` uses workers for generated lexers whose actions emit a plain conversion, such as `emit :NUMBER, text.to_i`. With four workers and YJIT, it takes about half the time of a serial scan for array tokens and a third for struct tokens.
+
+### Fixes
+
+- Rexical and oedipus_lex imports keep a literal name in braces, such as `/{{NAME}}/`. The imported rule file did not compile before.
 
 ## [4.2.2](https://github.com/ydah/flexr/compare/v4.2.1...v4.2.2) - 2026-12-25
 
-- **Changed** — `parallel_tokens` is faster than a serial scan again for generated lexers. With four workers and YJIT, the TOML example takes about 10 ms for 1.3 MB, down from 48 ms. A serial scan takes 19 ms. Lexers from 4.0.0 and later benefit without regeneration. Lexers whose serial scan is faster than workers now use it.
-- **Changed** — On Windows with CRuby 4.1 or later, `parallel_tokens` uses Ractors again while the program has another live thread. CRuby 4.1 fixes the hang that 4.2.1 works around.
+### Performance
+
+- `parallel_tokens` is faster than a serial scan again for generated lexers. With four workers and YJIT, the TOML example takes about 10 ms for 1.3 MB, down from 48 ms. A serial scan takes 19 ms. Lexers from 4.0.0 and later benefit without regeneration. Lexers whose serial scan is faster than workers now use it.
+- On Windows with CRuby 4.1 or later, `parallel_tokens` uses Ractors again while the program has another live thread. CRuby 4.1 fixes the hang that 4.2.1 works around.
 
 ## [4.2.1](https://github.com/ydah/flexr/compare/v4.2.0...v4.2.1) - 2026-12-25
 
-- **Fixed** — `parallel_tokens` no longer hangs on Windows while the program has another live thread. It uses a serial scan there, because CRuby can wait forever for a Ractor.
+### Fixes
+
+- `parallel_tokens` no longer hangs on Windows while the program has another live thread. It uses a serial scan there, because CRuby can wait forever for a Ractor.
 
 ## [4.2.0](https://github.com/ydah/flexr/compare/v4.1.0...v4.2.0) - 2026-12-25
 
-- **Added** — More lazy quantifiers compile: `/#.*?$/`, `/"(?:\\.|[^\\\n])*?"/`, `/.+?(?=<\/)/m`, `/".*?"|'.*?'/`, and other rules in which Flexr can prove where the repeat ends. A lazy quantifier that the next character ends also works in `firstmatch` rules, pattern values, and `followed_by:`.
-- **Fixed** — A lazy quantifier before a literal `{`, as in `/.*?{/`, no longer reports a repeated quantifier.
-- **Fixed** — A repeated group with a lookahead of any length, as in `/(?:a*(?=[^b]+c)a)*/`, compiles. The compiler did not finish or reported too many DFA states.
-- **Fixed** — A pattern with text such as `#{name}` or `#$x` no longer runs as Ruby code when a generated lexer loads. It now matches the text, as it did in runtime lexers.
-- **Fixed** — A quantifier after another one, as in `x{2}{3}` or `x+*`, repeats the repetition as in Ruby. Flexr read the second one as plain text without an error.
-- **Fixed** — With the `x` flag, `\ ` matches a space. Flexr skipped the space, so it read `/a\ b/x` as `/a\b/`. It rejected `\#`.
-- **Fixed** — An inline option such as `(?i)` applies up to the end of its group, as in Ruby. It stayed on after the group in `(a(?i)b)c`, and `a(?i)b|c` now means `a(?i:b|c)`.
-- **Fixed** — A class with a negated property, such as `/[\P{Ll}]/i`, matches the same characters as Ruby.
+### Patterns
+
+- More lazy quantifiers compile: `/#.*?$/`, `/"(?:\\.|[^\\\n])*?"/`, `/.+?(?=<\/)/m`, `/".*?"|'.*?'/`, and other rules in which Flexr can prove where the repeat ends. A lazy quantifier that the next character ends also works in `firstmatch` rules, pattern values, and `followed_by:`.
 - Patterns can contain comments such as `(?#name)`, and `\x` accepts one hexadecimal digit.
+
+### Importing flex and Rexical files
+
 - `flexr import` accepts flex patterns that can match an empty string, such as `[^*\n]*`, and keeps the meaning of `(?x:...)`, `(?#...)`, repeated quantifiers, and `{-}` without case. It was compared with flex 2.6.4 on random rules and input.
 - `flexr import` translates calls of functions that the flex scanner defines, such as `count(); return(check_type());`. It adds a method to write for each function, instead of a `FLEXR-TODO` for each rule. It also translates `REJECT;`, `break;`, and `continue;`, and reads a state block whose `{` is on the line after `<STATE>`.
 - `flexr import` accepts Rexical rules such as `.*(?=$)`, which repeat one character and can match an empty string.
+
+### Performance
+
 - Generated lexers with trailing context, such as `[a-z]+/[ ;]`, run `tokens` more than 10 times as fast. They now match the context in the fast loop. Regenerate your lexers to get this.
 - Runtime lexers with such trailing context run about 3 to 5 times as fast.
 
+### Fixes
+
+- A lazy quantifier before a literal `{`, as in `/.*?{/`, no longer reports a repeated quantifier.
+- A repeated group with a lookahead of any length, as in `/(?:a*(?=[^b]+c)a)*/`, compiles. The compiler did not finish or reported too many DFA states.
+- A pattern with text such as `#{name}` or `#$x` no longer runs as Ruby code when a generated lexer loads. It now matches the text, as it did in runtime lexers.
+- A quantifier after another one, as in `x{2}{3}` or `x+*`, repeats the repetition as in Ruby. Flexr read the second one as plain text without an error.
+- With the `x` flag, `\ ` matches a space. Flexr skipped the space, so it read `/a\ b/x` as `/a\b/`. It rejected `\#`.
+- An inline option such as `(?i)` applies up to the end of its group, as in Ruby. It stayed on after the group in `(a(?i)b)c`, and `a(?i)b|c` now means `a(?i:b|c)`.
+- A class with a negated property, such as `/[\P{Ll}]/i`, matches the same characters as Ruby.
+
 ## [4.1.0](https://github.com/ydah/flexr/compare/v4.0.0...v4.1.0) - 2026-12-25
+
+### Performance
 
 - Generated lexers with `\b`, lookaround, `^`, or `$` run `tokens` about 4 to 7 times as fast with YJIT. They now check these conditions in the fast loop, and lexers with `\b` or lookbehind collect tokens in batches. A word such as `foobar` no longer slows down because a rule `foo\b` starts the same way. Regenerate your lexers to get this.
 - `%backend auto` selects `direct` for standalone lexers, so their `tokens` takes about a quarter less time.
