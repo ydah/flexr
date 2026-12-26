@@ -50,7 +50,8 @@ module Flexr
     ].freeze
 
     STABLE_SCAN_CAPABILITIES = %i[
-      longest opaque_actions priority start_anchors end_anchors word_boundary lookahead lookbehind trailing_context
+      captures longest opaque_actions priority start_anchors end_anchors word_boundary lookahead lookbehind tagged_captures
+      trailing_context
     ].freeze
     private_constant :STABLE_SCAN_CAPABILITIES
 

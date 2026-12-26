@@ -9,8 +9,8 @@ module Flexr
     # context that is long or has conditions.
     module LastAcceptance
       # The rule of a state without conditions, whether other rules have them, the DFAs of trailing contexts,
-      # and the rules with those DFAs if none of them has conditions.
-      Outcome = Struct.new(:rule, :conditional, :trailers, :trailing) unless const_defined?(:Outcome, false)
+      # the rules with those DFAs if none of them has conditions, and the capture pattern of the rule.
+      Outcome = Struct.new(:rule, :conditional, :trailers, :trailing, :capture) unless const_defined?(:Outcome, false)
       private_constant :Outcome
 
       def scan(expected = nil)
@@ -22,8 +22,7 @@ module Flexr
         return super if fast_path?(machine) || @lexer.scan_steps_guarded? || @lexer.token_limit_required? ||
           @scan_source.bytesize - position > @lexer.max_lookahead_size || position >= @scan_source.bytesize
 
-        outcomes = acceptance_outcomes(machine)
-        (scan_last_acceptance(machine, position, @scan_source, outcomes) if outcomes) || super
+        scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine)) || super
       end
 
       private
@@ -38,15 +37,13 @@ module Flexr
         %i[auto none].include?(@config.options.fetch(:accel, :auto)) && @lexer.instance_variable_get(:@valid_utf8_input) ? true : false
       end
 
-      # Outcomes by state, or nil for a machine with captures.
+      # Outcomes by state.
       def acceptance_outcomes(machine)
         return @acceptance_outcomes if @acceptance_outcomes_machine.equal?(machine)
 
         tables = (@acceptance_outcome_tables ||= {}.compare_by_identity)
         @acceptance_outcomes = tables.fetch(machine) do
           dfa = machine.dfa
-          next tables[machine] = nil if dfa.rule_ids.any? { |index| @rules.fetch(index).capture_patterns }
-
           tables[machine] = Hash.new { |outcomes, state| outcomes[state] = acceptance_outcome(dfa.accepts[state]) }
         end
         @acceptance_outcomes_machine = machine
@@ -60,8 +57,9 @@ module Flexr
         trailers = trailing_rules.map { |rule| rule.trailing_dfa || trailing_dfa(rule.trailing) }
         plain = trailers.none?(&:starts) &&
           (trailing + trailers.flat_map { |dfa| dfa.accepts.to_a.flatten }).none? { |entry| entry.bol_only || entry.end_anchor }
-        Outcome.new(others.first && @rules.fetch(others.first.rule_index), conditional,
-                    (trailers unless trailers.empty?), (trailing_rules.zip(trailers) if plain))
+        captures = (trailing + others.first(1)).map { |acceptance| @rules.fetch(acceptance.rule_index).capture_patterns&.[](acceptance.pattern_index) }
+        Outcome.new(others.first && @rules.fetch(others.first.rule_index), conditional, (trailers unless trailers.empty?),
+                    (trailing_rules.zip(trailers, captures).uniq(&:first) if plain), (captures.last if others.any?))
       end
 
       def trailer_starts?(trailers, source, body_end, position)

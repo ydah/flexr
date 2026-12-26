@@ -1808,3 +1808,26 @@ place, so it stays.
 About 150 random lexers gave the same tokens and captures in nine modes, except where the old
 registers were wrong: `/(?<y>b)+cc?/` captured `bc` in `bbbcc`. Tagged automata agreed with Ruby on
 about 7,200 random regexps.
+
+## Fast loops for lexers with named captures (2026-12-26)
+
+One rule with named captures kept the whole lexer out of the generated `next_token` loop and the token
+batches, because the scanners recorded groups. If the lexer also had a rule with a condition, such as
+`^#.*`, it also left the scan that checks only the last accepting state. Captures are now read on
+demand, so all three paths accept these lexers and only pass on the winning pattern.
+
+CPU nanoseconds per `next_token` with YJIT on Ruby 4.0.10, `b52d540` against this change: median and
+range of five alternating processes at a load average near 20. The input has 8,000 words. The capture
+rule, `(?<k>[a-z]+)=(?<v>[0-9]+)`, never wins.
+
+| Other rule | Generated, before | Generated, after | Runtime, before | Runtime, after |
+| --- | ---: | ---: | ---: | ---: |
+| `^\#.*` | 4,324 (4,227–4,544) | 272 (265–293) | 2,641 (2,525–2,730) | 901 (880–952) |
+| `;$` | 4,524 (4,264–4,681) | 308 (302–324) | 3,307 (3,137–3,587) | 987 (883–1,041) |
+| `x(?!y)` | 7,049 (6,956–7,169) | 337 (333–364) | 3,981 (3,696–4,067) | 1,124 (1,069–1,210) |
+| `x+/y` | 8,194 (7,983–8,293) | 339 (333–352) | 8,142 (7,873–8,347) | 1,435 (1,423–1,640) |
+| `\bx\b` | 7,811 (7,760–8,233) | 914 (898–957) | 7,451 (7,276–8,245) | 1,964 (1,879–2,615) |
+
+Generated lexers without captures did not change. A runtime lexer with `^#.*` and no captures, alone in
+a process, went from 589 to 603 nanoseconds, because its scan now also stores the empty capture.
+About 180 random lexers gave the same tokens and captures in nine modes.

@@ -66,7 +66,7 @@ module Flexr
         small_table = Automaton::BackendCostModel.small?(compiled)
         dense_rows = !direct && small_table
         accelerate = memoized ? "accelerate && (guarded_steps || !memo_states&.[](current))" : "accelerate"
-        captures = compiled.rules.any?(&:capture_patterns)
+        captures = captures?
         contextual_end = compiled.machines.values.any? { |machine| machine.dfa.context_dependent_end? }
         fast_winners = small_table && !captures && !memoized_body
         scan_cache = direct ? "@__flexr_generated_scan_layout" : "@__flexr_generated_scan_fast"
@@ -149,7 +149,7 @@ module Flexr
           lines << "#{indent}  return match if match"
         end
         lines << "#{indent}  return __flexr_generated_scan_simple(dfa, position) if @__flexr_generated_scan_simple"
-        if !captures && compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+        if compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
           recovering = " && !@__flexr_generated_recover_simple" if recovery_only
           lines << "#{indent}  if @__flexr_stable_scan_source && @valid_utf8_input && !@max_steps && !@cancellation &&"
           lines << "#{indent}      !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none)#{recovering}"
@@ -452,6 +452,8 @@ module Flexr
       def dfa_start = left_context? ? "__flexr_dfa_start(start, position)" : "start"
 
       def conditional_ends? = compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
+
+      def captures? = compiled.rules.any?(&:capture_patterns)
 
       # Trailing context can make a shorter text win, so its states continue in __flexr_generated_trailing.
       def trailing? = compiled.rules.any?(&:trailing)
@@ -772,6 +774,12 @@ module Flexr
         winner = "entries.first&.rule_index"
         winner = "(entries.first&.bol_only || entries.first&.end_anchor ? entries : #{winner})" if conditional_ends?
         winner = "entries.none? { |entry| __flexr_rules.fetch(entry.rule_index).trailing } && #{winner}" if trailing?
+        execution = "execute(winner)"
+        if captures?
+          # A rule of a rule file has one pattern.
+          match = "Flexr::Runtime::Match.new(rule: winner, start_pos: position, end_pos: ending, total_end_pos: ending, capture: captures.first)"
+          execution = "(captures = winner.capture_patterns) ? execute_with_captures(#{match}) : execute(winner)"
+        end
         source = <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           @__flexr_generated_tables = nil
           def self.__flexr_generated_tables
@@ -828,7 +836,7 @@ module Flexr
               @position = ending
               @active_rule = winner
               begin
-                execute(winner)
+                #{execution}
                 finalize_more if @more_requested
                 unless @position > position && @non_progress_signatures.empty?
                   match = Flexr::Runtime::Match.new(rule: winner, start_pos: position, end_pos: ending, total_end_pos: ending)

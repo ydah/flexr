@@ -247,6 +247,22 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "keeps rules with named captures in the stable loop" do
+    ["%backend direct", "%backend table"].each do |backend|
+      rules = <<~'RUBY'
+        ^\#.*  emit :COMMENT
+        (?<key>[a-z]+)=(?<value>[0-9]+)  emit :PAIR, captures
+        [a-z]+  emit :WORD, captures
+        \n  skip
+      RUBY
+      with_lexer(source.sub("%backend direct", backend).sub("[a-z]+  emit :WORD\n", rules)) do |lexer|
+        scanner = lexer.new("ab=12 cd\n#x\n" * 32)
+        expect(scanner).to receive(:scan_one).at_most(:twice).and_call_original
+        expect(scanner.tokens).to eq([[:PAIR, {key: "ab", value: "12"}], [:WORD, {}], [:COMMENT, "#x"]] * 32)
+      end
+    end
+  end
+
   it "omits specialization for additional stream capabilities" do
     [
       source.sub("%backend direct", "%backend direct\n%option input_stack")

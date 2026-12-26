@@ -25,6 +25,20 @@ RSpec.describe "tagged capture scanning" do
     expect(lexer.new("12ab").tokens).to eq([[:NUMBER, {digits: "12"}], [:WORD, {}]])
   end
 
+  it "reads the captures of the winning pattern next to rules with conditions and trailing context" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/z$/, emit: :END)
+      rule([/(?<first>\w)\w/, /(?<both>\w\w)/], followed_by: /\?/) { emit :ASKED, captures }
+      rule([/(?<digits>[0-9]+)/, /(?<word>\w+)/]) { emit :WORD, captures }
+      rule(/[? ]/, skip: true)
+    end
+    input = "ab? 12 abc?"
+    expected = [[:ASKED, {first: "a"}], [:WORD, {digits: "12"}], [:WORD, {word: "abc"}]]
+
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(input, max_steps: 1_000).tokens).to eq(expected)
+  end
+
   it "leaves the bytes after a repeated group out of its capture" do
     lexer = Class.new(Flexr::Lexer) { rule(/(?<letter>b)+cc?/) { emit :CAPTURE, captures } }
 
