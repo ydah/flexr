@@ -206,6 +206,29 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "imports the token calls of Bison C++ parsers" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      File.write(path, <<~'LEX')
+        %%
+        "+"      return yy::parser::make_PLUS(loc);
+        "-"      { return Parser::make_MINUS (drv.location); }
+        ";"      return yy::parser::make_SEMICOLON();
+        [a-z]+   return yy::parser::make_NAME(yytext, yylloc);
+        [0-9]+   return yy::parser::make_NUMBER(atoi(yytext), loc);
+        "{"      return yy::parser::make_BLOCK(block);
+        "\""     return yy::parser::make_STRING(buffer.str(), loc);
+      LEX
+
+      status, output, errors = run_cli("import", path, "--draft")
+      expect(status).to eq(1)
+      expect(output.lines.grep(/emit/).map { |line| line.split("  ").last.chomp }).to eq(
+        ["emit :PLUS", "emit :MINUS", "emit :SEMICOLON", "emit :NAME, text", "emit :NUMBER, text.to_i"]
+      )
+      expect(errors.lines.map { |line| line[/make_\w+/] }).to eq(%w[make_BLOCK make_STRING])
+    end
+  end
+
   it "gives rules and end-of-input actions the states that flex gives them" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")

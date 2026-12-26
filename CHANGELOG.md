@@ -6,6 +6,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ## Unreleased
 
 - **Added** — `flexr export --to textmate` and `--to monarch` accept multiline strings that double the delimiter, such as `'It''s'` in SQL.
+- **Added** — `flexr import` translates the token calls of Bison C++ parsers, such as `return yy::parser::make_ID(yytext, loc);`.
 - **Fixed** — `flexr import` reads flex blocks such as `<STATE>{ ... } /* <STATE> */`, whose end has a comment. The rules after such a block had the wrong states before.
 - **Fixed** — `flexr import` keeps `<INITIAL>` rules out of `%s` states, and applies `<<EOF>>` without a state to every state that has no action of its own.
 - **Fixed** — `flexr import` reads `%{ ... %}` on one line, comments that continue an action on the next line, `%state` and `%xstate`, and class names such as `[:Alpha:]`.

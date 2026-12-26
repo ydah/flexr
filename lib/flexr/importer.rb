@@ -33,6 +33,9 @@ module Flexr
     LINE_COUNTER = /(?:\+\+\s*(\w*line\w*)|\b(\w*line\w*)\s*\+\+)\s*(?:;|\z)/i
     # A call of a function that the flex scanner defines, with arguments that Ruby reads the same way.
     CALL_ARGUMENT = /text(?:\.bytesize|\[0\])?|lineno|-?\d+|"(?:\\.|[^"\\#])*"|'[^'\\]'/
+    # Bison's C++ parsers make a token from its value and its location, such as yy::parser::make_NAME(yytext, loc).
+    MADE_TOKEN = /\breturn\s+(?:\w+::)+make_(\w+)\s*\((#{C_EXPRESSION})?\)\s*;\s*/
+    TOKEN_LOCATION = /(?:\A|,)\s*(?:\w+(?:\.|->))*(?:yyl|\w+_)?loc(?:ation)?\s*\z/
     CALL = /(?<![.\w])([A-Za-z_]\w*)\(\s*(?:#{CALL_ARGUMENT}(?:\s*,\s*#{CALL_ARGUMENT})*)?\s*\)/
     RESERVED_CALL = /\A(?:yy(?!error\z)\w*|unput|input|if|while|for|switch|sizeof|return|alias|and|begin|class|def|defined|end|ensure|
                         false|in|module|next|nil|not|or|redo|rescue|retry|self|super|then|true|undef|unless|until|when|yield)\z/x
@@ -46,7 +49,7 @@ module Flexr
     private_constant :PATTERN_LITERAL, :IGNORED_FLEX_OPTIONS, :CLASS, :REGEXP_ATOM, :FLEX_ATOM, :FLEX_TOKEN, :C_TOKEN,
                      :FLEX_PATTERN, :REGEXP_TOKEN, :LETTERS, :C_EXPRESSION, :CALL_ARGUMENT, :CALL, :RESERVED_CALL,
                      :EFFECT_BEFORE_REJECT,
-                     :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
+                     :MADE_TOKEN, :TOKEN_LOCATION, :LINE_COUNTER, :EMITTED_TYPE, :EMITTED_VALUE, :TRANSLATED_STATEMENT, :TRANSLATED_ACTION
 
     def self.import(path, from: nil)
       return new(path, File.binread(path)).run unless from
@@ -517,6 +520,13 @@ module Flexr
         translated.gsub!(/\byylval(?:(?:\.|->)\w+)*\s*=\s*(#{C_EXPRESSION});\s*return\b\s*(#{C_EXPRESSION});?\s*/) do |source|
           type, value = ::Regexp.last_match.values_at(2, 1)
           (value = c_value(value)) ? "emit #{token_expression(type)}, #{value}\n" : source
+        end
+        translated.gsub!(MADE_TOKEN) do |source|
+          type = ::Regexp.last_match(1)
+          value = ::Regexp.last_match(2).to_s.sub(TOKEN_LOCATION, "").strip
+          next "emit :#{type}\n" if value.empty?
+
+          (value = c_value(value)) ? "emit :#{type}, #{value}\n" : source
         end
       end
       translated.gsub!(/\breturn\b\s*(#{C_EXPRESSION});?\s*/) { "emit #{token_expression(::Regexp.last_match(1))}\n" }

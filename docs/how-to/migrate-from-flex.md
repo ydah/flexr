@@ -24,7 +24,8 @@ comments of `(?x:...)`.
 After `yymore`, `yyless(n)` counts the kept text too, but `less(n)` counts only the
 current match. The importer prints a warning if a file uses both.
 
-An assignment to `yylval` followed by `return` becomes the token value:
+An assignment to `yylval` followed by `return` becomes the token value. So does the value in a
+token call of a Bison C++ parser. Flexr records the location itself:
 
 | flex action | Rule-file action |
 | --- | --- |
@@ -32,6 +33,8 @@ An assignment to `yylval` followed by `return` becomes the token value:
 | `yylval.n = strtol(yytext, NULL, 16); return INT;` | `emit :INT, text.to_i(16)` |
 | `yylval.d = atof(yytext); return FLOAT;` | `emit :FLOAT, text.to_f` |
 | `yylval.s = strdup(yytext); return ID;` | `emit :ID, text` |
+| `return yy::parser::make_PLUS(loc);` | `emit :PLUS` |
+| `return yy::parser::make_ID(yytext, loc);` | `emit :ID, text` |
 
 Flexr tracks lines, so the importer drops a counter such as `++lineno;` and
 prints a warning. Text that no rule matches is an error in Flexr. In flex the
