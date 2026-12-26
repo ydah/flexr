@@ -41,9 +41,9 @@ module Flexr
         expect = Configuration.expected_tokens!(expect) + [@__flexr_indentation.fetch(:newline)] unless expect.nil?
         return @__flexr_indent_queue.shift unless @__flexr_indent_queue.empty?
 
-        loop do
+        while true # rubocop:disable Style/InfiniteLoop -- the block of loop costs about 60 ns per token
           @__flexr_indent_bracket = @__flexr_indent_newline_width = @__flexr_delegated_location = nil
-          token = expect.nil? ? super() : super(expect: expect)
+          token = expect.nil? ? super() : super
           unless token
             finish_indentation
             return @__flexr_indent_queue.shift unless @__flexr_indent_queue.empty?

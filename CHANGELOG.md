@@ -9,6 +9,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - Generated lexers with `after_token:`, `not_after_token:`, or `reject!` stay in the fast `next_token` loop. With YJIT the filters take 28% less time per token and `reject!` 18% less. Regenerate generated lexers to get this.
 - Generated lexers with `match: :shortest` states also stay in that loop, unless a rule has trailing context. A token in such a state takes about 70% less time. Regenerate generated lexers to get this.
+- Generated lexers with `%indentation` stay in that loop too, and take 30% less time per token. Regenerate generated lexers to get this.
 
 ### Fixes
 

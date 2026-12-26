@@ -50,8 +50,9 @@ module Flexr
     ].freeze
 
     STABLE_SCAN_CAPABILITIES = %i[
-      captures channels delegation delimiters end_anchors eof_actions input_stack keywords longest lookahead lookbehind
-      more_less opaque_actions priority reject shortest_states start_anchors tagged_captures token_filters trailing_context word_boundary
+      captures channels delegation delimiters end_anchors eof_actions indentation input_stack keywords longest lookahead
+      lookbehind more_less opaque_actions priority reject shortest_states start_anchors tagged_captures token_filters
+      trailing_context word_boundary
     ].freeze
     private_constant :STABLE_SCAN_CAPABILITIES
 

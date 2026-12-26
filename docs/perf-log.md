@@ -1897,3 +1897,20 @@ words in the `BODY` state, whose action calls `less`.
 | Longest match | 418 (412–434) | 417 (417–429) | 1,638 (1,596–1,645) | 1,628 (1,596–1,663) |
 
 About 760 random lexers with shortest-match states matched `523dc25` and the runtime lexer.
+
+## Fast loop under indentation (2026-12-26)
+
+Indentation wraps `next_token` and reads what the action hooks record, so the generated loop can run
+inside it without a change. The wrapper itself used `loop`, whose block cost about 60 ns per token with
+YJIT; it now uses `while`. Indentation lexers do not use token batches.
+
+CPU nanoseconds per `next_token` on Ruby 4.0.10, `6f372bb` against this change: median and range of
+five alternating processes at a load average between 13 and 24. The input has 1,500 lines of four words
+at up to four levels.
+
+| Lexer | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| With `%indentation` | 455 (448–474) | 318 (312–342) | 1,800 (1,776–1,891) | 1,360 (1,352–1,421) |
+| Same rules without it | 234 (232–243) | 234 (232–235) | 1,237 (1,231–1,247) | 1,245 (1,236–1,271) |
+
+About 1,100 random indentation lexers matched `6f372bb` and the runtime lexer.

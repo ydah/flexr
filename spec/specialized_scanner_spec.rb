@@ -285,6 +285,24 @@ RSpec.describe "specialized scanner" do
     expect_stable_loop(shortest, "ab <ab-\n--> " * 16, expected * 16)
   end
 
+  it "keeps the stable loop under indentation" do
+    layout = <<~SPEC
+      %backend direct
+      %indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: ["()"]
+      %%
+      \\n  emit :NL
+      [a-z]+  emit :WORD
+      [()]  emit :BRACKET
+      [ ]+  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    SPEC
+    expected = [[:WORD, "a"], [:NL, "\n"], [:IN, nil], [:WORD, "b"], [:BRACKET, "("], [:WORD, "c"], [:BRACKET, ")"],
+                [:NL, "\n"], [:OUT, nil]]
+    expect_stable_loop(layout, "a\n  b (\nc)\n\n" * 16, expected * 16)
+  end
+
   it "omits the stable loop for previous-token rules beside trailing context" do
     with_lexer(source.sub("[0-9]+  emit :NUMBER, text.to_i", "[0-9]+/x  [after_token: :WORD] emit :NUMBER")) do |lexer|
       expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(false)
