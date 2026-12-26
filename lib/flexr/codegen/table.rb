@@ -587,10 +587,10 @@ module Flexr
       end
 
       def token_batch_source(indent, actions, layout, memoized, struct)
-        emission = lambda do |value|
-          next ["  result << [FLEXR_BATCH_TYPES[winner], #{value}]"] unless struct
+        emission = lambda do |value, type = "FLEXR_BATCH_TYPES[winner]"|
+          next ["  result << [#{type}, #{value}]"] unless struct
 
-          Runtime::ScanKernel.struct_token("FLEXR_BATCH_TYPES[winner]", value).map { |line| "  #{line}" }
+          Runtime::ScanKernel.struct_token(type, value).map { |line| "  #{line}" }
         end
         cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
           match = "when #{ids.join(', ')}"
@@ -601,6 +601,10 @@ module Flexr
             [match, "  break"]
           when :literal
             [match, *emission.call("FLEXR_BATCH_VALUES[winner]")]
+          when :keyword
+            [match, "  text = source.byteslice(position, ending - position)",
+             "  lexeme = text.encoding == ::Encoding::UTF_8 ? text : text.dup.force_encoding(::Encoding::UTF_8)",
+             "  type = FLEXR_BATCH_TYPES[winner]", "  entry = keywords[type][lexeme]", "  type = entry.first if entry", *emission.call("text", "type")]
           when :interior
             [match, "  length = ending - position - 2", "  length = 0 if length < 0",
              *emission.call("source.byteslice(position + 1, length)")]
@@ -628,6 +632,7 @@ module Flexr
           end
         end
         upcase = actions.any? { |kind,| kind == :upcase }
+        keywords = "keywords = self.class.__flexr_config.options.fetch(:keyword_tables)" if actions.any? { |kind,| kind == :keyword }
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
         progress = struct ? "[@position, nil, nil, @line, @column, @position]" : "[@position, nil, nil]"
         if struct
@@ -731,6 +736,7 @@ module Flexr
           def __flexr_generated_token_chunk(source, limit, tables, result, progress)
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
+            #{keywords}
             #{restore}
             #{left}
             # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
@@ -814,8 +820,7 @@ module Flexr
             rules = self.class.__flexr_rules
             while true
               position = @position
-              return false if position >= limit || @halted || @pending || @more_start ||
-                @__flexr_pending_inputs || @__flexr_input_frames
+              return false if position >= limit || @halted || @pending || @more_start || @__flexr_pending_inputs
 
               scan_state = @state
               #{locals} = #{'table = ' if trailing?}tables.fetch(scan_state)

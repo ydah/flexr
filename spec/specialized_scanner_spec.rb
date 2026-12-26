@@ -263,14 +263,26 @@ RSpec.describe "specialized scanner" do
     end
   end
 
-  it "omits specialization for additional stream capabilities" do
-    [
-      source.sub("%backend direct", "%backend direct\n%option input_stack")
-    ].each do |specification|
-      with_lexer(specification) do |lexer|
+  it "omits the stable loop if a rule needs the candidates or the previous token" do
+    ["reject!", "[after_token: :WORD] emit :NUMBER"].each do |action|
+      with_lexer(source.sub("[0-9]+  emit :NUMBER, text.to_i", "[0-9]+  #{action}")) do |lexer|
         expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(false)
       end
     end
+  end
+
+  it "keeps the stable loop beside features that only some rules use" do
+    {
+      '"#"[a-z]*  [channel: :comment] emit :COMMENT' => [],
+      '"#"  more' => [[:WORD, "#abc"]],
+      '"#"[a-z]+  less(1)' => [[:WORD, "abc"]],
+      '"#"  emit :BODY, scan_until("c")' => [[:BODY, "ab"]],
+      '"#"  push_input("in")' => [[:WORD, "in"], [:WORD, "abc"]]
+    }.each do |rule, tokens|
+      expect_stable_loop(source.sub("[a-z]+", "#{rule}\n[a-z]+"), "12 #abc " * 32, [[:NUMBER, 12], *tokens] * 32)
+    end
+    expect_stable_loop(source.sub("[a-z]+", "<<EOF>>  emit :EOF\n[a-z]+"), "12 " * 64, ([[:NUMBER, 12]] * 64) << [:EOF, ""])
+    expect_stable_loop(source.sub("%%", "%keywords WORD \"if\"\n%%"), "if in " * 32, [[:IF, "if"], [:WORD, "in"]] * 32)
   end
 
   it "batches small default and auto tables and keeps the cursor on the last match" do
@@ -544,6 +556,15 @@ RSpec.describe "specialized scanner" do
       scanner = lexer.new("#{'abc 7x ' * 32}8y")
       expect(scanner.send(:__flexr_generated_token_batch)).to eq(([[:WORD, "abc"], [:NUMBER, "7X"]] * 32) + [[:NUMBER, "8Y"]])
       expect(scanner.text).to eq("8y")
+    end
+  end
+
+  def expect_stable_loop(specification, input, tokens)
+    ["%backend direct", "%backend table"].each do |backend|
+      with_lexer(specification.sub("%backend direct", backend)) do |lexer|
+        expect(lexer.private_method_defined?(:__flexr_generated_next_token)).to be(true)
+        expect(lexer.new(input).tokens).to eq(tokens)
+      end
     end
   end
 

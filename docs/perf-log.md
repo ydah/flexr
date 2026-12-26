@@ -1831,3 +1831,31 @@ rule, `(?<k>[a-z]+)=(?<v>[0-9]+)`, never wins.
 Generated lexers without captures did not change. A runtime lexer with `^#.*` and no captures, alone in
 a process, went from 589 to 603 nanoseconds, because its scan now also stores the empty capture.
 About 180 random lexers gave the same tokens and captures in nine modes.
+
+## Fast loops for more features (2026-12-26)
+
+The generator left out the generated `next_token` loop and the token batches if any rule used an EOF
+action, a keyword table, a channel, `more`, `less`, `scan_until`, `push_input`, or `delegate`. The loop
+already returned to the general path where one of these changes the scan, so the generator now keeps it.
+Batches also accept lexers with EOF actions and look up keywords themselves. `reject!`, `after_token:`,
+and `match: :shortest` states still need the general path.
+
+CPU nanoseconds per token with YJIT on Ruby 4.0.10, `cdb64ae` against this change: median and range of
+five alternating processes at a load average near 35. The input has 8,000 words. The lexer has a word
+rule, a rule that skips spaces, and one rule or table with the feature, which the input does not use.
+
+| Feature | `tokens`, before | `tokens`, after | `next_token`, before | `next_token`, after |
+| --- | ---: | ---: | ---: | ---: |
+| None | 136 (130–165) | 142 (138–153) | 289 (288–313) | 301 (297–309) |
+| EOF action | 815 (781–981) | 118 (113–125) | 858 (795–940) | 383 (361–425) |
+| Keyword table | 1,074 (1,022–1,248) | 133 (131–160) | 1,021 (1,006–1,298) | 353 (345–361) |
+| Channel | 870 (772–940) | 543 (518–584) | 636 (619–662) | 454 (440–515) |
+| `more` | 799 (788–889) | 147 (138–156) | 775 (726–842) | 295 (287–356) |
+| `less` | 860 (791–905) | 146 (119–155) | 800 (762–828) | 299 (288–343) |
+| `scan_until` | 817 (784–968) | 120 (112–132) | 841 (774–890) | 339 (337–423) |
+| `push_input` | 818 (754–886) | 123 (111–128) | 810 (765–881) | 347 (330–368) |
+| `delegate` | 913 (844–1,111) | 127 (123–132) | 862 (823–869) | 426 (366–484) |
+
+About 830 random lexers with these features gave the same tokens, locations, states, and errors as the
+runtime lexer and as `cdb64ae`. Among 25 scanners of open source projects imported from flex, 18 have an
+EOF action, `more`, or `less`, and so left the fast loop before.

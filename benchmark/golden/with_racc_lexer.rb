@@ -47,8 +47,7 @@ module WithRacc
       rules = self.class.__flexr_rules
       while true
         position = @position
-        return false if position >= limit || @halted || @pending || @more_start ||
-          @__flexr_pending_inputs || @__flexr_input_frames
+        return false if position >= limit || @halted || @pending || @more_start || @__flexr_pending_inputs
 
         scan_state = @state
         start, winners, transitions = tables.fetch(scan_state)

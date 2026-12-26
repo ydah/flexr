@@ -48,8 +48,7 @@ module Flexr
         rules = self.class.__flexr_rules
         while true
           position = @position
-          return false if position >= limit || @halted || @pending || @more_start ||
-            @__flexr_pending_inputs || @__flexr_input_frames
+          return false if position >= limit || @halted || @pending || @more_start || @__flexr_pending_inputs
 
           scan_state = @state
           start, winners, transitions = tables.fetch(scan_state)
@@ -479,7 +478,7 @@ module Flexr
   end
 end
 
-# spec-digest: sha256:395df456bc7dcac5e938c6b82ff3d7179e1bd571c5a6d5767f7ede26ea68176b
+# spec-digest: sha256:022defe0e1c8a8216fa29a1bd32a95ecea1288017285d47f4dd4b77441cb140f
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

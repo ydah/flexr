@@ -50,8 +50,8 @@ module Flexr
     ].freeze
 
     STABLE_SCAN_CAPABILITIES = %i[
-      captures longest opaque_actions priority start_anchors end_anchors word_boundary lookahead lookbehind tagged_captures
-      trailing_context
+      captures channels delegation delimiters end_anchors eof_actions input_stack keywords longest lookahead lookbehind
+      more_less opaque_actions priority start_anchors tagged_captures trailing_context word_boundary
     ].freeze
     private_constant :STABLE_SCAN_CAPABILITIES
 
@@ -302,10 +302,13 @@ module Flexr
     end
 
     def batch_actions(parsed)
-      return unless %i[array yield struct].include?(effective_token_kind(parsed)) && parsed.config.fetch(:eof_rules).empty?
+      return unless %i[array yield struct].include?(effective_token_kind(parsed))
 
+      keyword_tables = parsed.config.dig(:options, :keyword_tables)
       actions = parsed.rules.map do |rule|
+        next [:fallback] if rule.channel
         next [:skip] if rule.action == :skip
+        next [:keyword, rule.action[1]] if rule.action.is_a?(Array) && keyword_tables&.key?(rule.action[1])
         next [:text, rule.action[1]] if rule.action.is_a?(Array) && rule.action.first == :emit
         next [:fallback] unless rule.bind_action && !rule.reads_locals
 

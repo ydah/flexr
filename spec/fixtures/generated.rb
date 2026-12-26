@@ -48,8 +48,7 @@ module GeneratedFixture
       rules = self.class.__flexr_rules
       while true
         position = @position
-        return false if position >= limit || @halted || @pending || @more_start ||
-          @__flexr_pending_inputs || @__flexr_input_frames
+        return false if position >= limit || @halted || @pending || @more_start || @__flexr_pending_inputs
 
         scan_state = @state
         start, winners, transitions = tables.fetch(scan_state)
@@ -414,7 +413,7 @@ module GeneratedFixture
   end
 end
 
-# spec-digest: sha256:5f6659b9149abf151ac3e4fe0bd4f7c73e1044808698805627f6048c124e4937
+# spec-digest: sha256:25cf20b823cae5a184e49c61cec86fc3483069264bbf404910e32103c6437f54
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0
