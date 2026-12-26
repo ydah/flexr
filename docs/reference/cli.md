@@ -674,12 +674,14 @@ A channel entry takes precedence over a token entry. Use names available in
 the application's Rouge token registry. The exporter highlights matched source
 text and keeps skipped text as `Text`. It verifies rule
 selection and match lengths against the original specification. Flexr takes the
-longest match, but Rouge takes the first rule that matches. Where one more
-character continues an earlier match, such as `if` in `iffy`, the exporter adds
-a negative lookahead to the earlier rule. Where that is not enough, as for
-`[0-9]+` before `[0-9]+\.[0-9]+`, it writes the longer rule first. When Rouge's
+longest match, but Rouge takes the first rule that matches. The exporter writes
+a longer rule first, as for `[0-9]+` before `[0-9]+\.[0-9]+`, and the longest
+choice of a regexp first, as for `<|<=`. An earlier rule that wins ties, such as
+`if` before a name rule, stays first and gets a negative lookahead. When Rouge's
 ordered rules would still choose a different match, the diagnostic includes a
 witness input and the relevant rule location.
+
+A regexp can begin with `^`. Other anchors stop the export.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.

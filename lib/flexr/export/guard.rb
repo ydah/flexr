@@ -9,8 +9,9 @@ module Flexr
     # ranges: forbidden code points. folds: true when spellings with FOLDS have no guard, because /i adds them to a
     # keyword but not to the name rule that continues it.
     Guard = Data.define(:ranges, :folds) do
-      def self.after(dfa, text)
-        state = text.each_byte.reduce(dfa.start) { |from, byte| from && dfa.transition(from, byte) }
+      def self.after(dfa, input, offset, length)
+        start = dfa.start_at(input, offset, offset.zero? || input.getbyte(offset - 1) == 0x0a)
+        state = input.byteslice(offset, length).each_byte.reduce(start) { |from, byte| from && dfa.transition(from, byte) }
         state ? RegexpSource.normalize(leads(dfa, state)) : []
       end
 

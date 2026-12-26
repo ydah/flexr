@@ -166,7 +166,7 @@ module Flexr
             next plain_rule(entry) unless entry.region
 
             region_state = regions[entry] ||= unique_name(taken, regions.length)
-            [region_parts(entry.region).fetch(:open), { "token" => token(entry), "next" => "@#{region_state}" }]
+            [entry.anchored(region_parts(entry.region).fetch(:open)), { "token" => token(entry), "next" => "@#{region_state}" }]
           end
         end
         regions.each { |entry, state| tokenizer[state] = region_rules(entry) }

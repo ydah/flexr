@@ -144,39 +144,45 @@ same text ranges as the TextMate scopes above.
 ## When the export stops
 
 Editors try a state's patterns in order and take the first one that matches.
-Flexr takes the longest match. Where one more character continues an earlier
-match, the exporter forbids that character. For example, it writes `if` before
-a name rule as `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name.
-Where that is not enough, it moves the longer rule first. A rule for `[0-9]+`
-can come before `[0-9]+\.[0-9]+` in your file.
+Flexr takes the longest match, so the exporter changes the order where it
+matters:
+
+- It writes a longer rule first. Your file can have `[0-9]+` before
+  `[0-9]+\.[0-9]+`.
+- It writes the longest choice of a regexp first, as in `<=|<` for `<|<=`.
+- An earlier rule that wins ties stays first, and the exporter forbids the
+  characters that continue it. It writes `if` before a name rule as
+  `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name.
 
 The exporter reports an input where the choices still differ. Save this
-specification as `operators.flexr` and export it:
+specification as `numbers.flexr` and export it:
 
 ```lex
 %%
-<|<=  emit :OPERATOR
+[0-9]+  emit :INTEGER
+[0-9]+(\.[0-9]+)?  emit :NUMBER
 [ \n]+  skip
 %%
-class OperatorsLexer < Flexr::Lexer
+class NumbersLexer < Flexr::Lexer
 end
 ```
 
 ```sh
-flexr export operators.flexr --to textmate -o operators.tmLanguage.json
+flexr export numbers.flexr --to textmate -o numbers.tmLanguage.json
 ```
 
 ```text
-error[FLEXR-E036]: TextMate rule selection differs in state :initial for "<=" at byte 0
-  --> operators.flexr:2:1
+error[FLEXR-E036]: TextMate rule selection differs in state :initial for "0.0" at byte 0
+  --> numbers.flexr:3:1
   |
-2 | <|<=  emit :OPERATOR
-  | ^^^^^^^^^^^^^^^^^^^^
+3 | [0-9]+(\.[0-9]+)?  emit :NUMBER
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-Flexr reads `<=` as one operator, but an editor would stop after `<`. The
-command exits with status 1 and writes no file. To export this specification,
-write the longer choice first, as in `<=|<`. The exporter also stops for
+Both rules match `0`, so `INTEGER` must stay first, but an editor would then
+stop after `0` in `0.0`. The command exits with status 1 and writes no file. To
+export this specification, write the second rule so that it does not match
+integers, as in `[0-9]+\.[0-9]+`. The exporter also stops for
 rules that need context an editor does not track, such as keyword tables and
 lookahead, and for most rules that can match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)

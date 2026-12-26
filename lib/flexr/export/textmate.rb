@@ -70,7 +70,7 @@ module Flexr
         return { "match" => source(entry), "name" => scope }.compact unless entry.region
 
         parts = region_parts(entry.region)
-        result = { "begin" => parts.fetch(:open), "end" => parts.fetch(:close), "name" => scope }.compact
+        result = { "begin" => entry.anchored(parts.fetch(:open)), "end" => parts.fetch(:close), "name" => scope }.compact
         result["patterns"] = [{ "match" => parts.fetch(:escape) }] if parts.fetch(:escape)
         result
       end

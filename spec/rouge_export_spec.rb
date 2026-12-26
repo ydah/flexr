@@ -87,12 +87,31 @@ RSpec.describe "Rouge export" do
     expect(highlights(output, "ab")).to eq([%w[Keyword a], %w[Punctuation b]])
   end
 
-  it "reports a longer alternative that ordered matching would skip" do
-    status, output, errors = export("%%\na|ab  emit :IDENT")
+  it "writes the longest choice of a regexp first" do
+    status, output, errors = export("%%\na|ab|0|0x[0-9]+|[0-9]+  emit :IDENT")
+    expect(status).to eq(0), errors
 
-    expect(status).not_to eq(0)
-    expect(output).to be_empty
-    expect(errors).to include('"ab"')
+    expect(highlights(output, "aba0x123")).to eq([%w[Name aba0x123]])
+  end
+
+  it "keeps a leading ^ and rejects other anchors" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      ^\#[^\n]*  emit :COMMENT
+      ^if  emit :KEYWORD
+      [\#=]  emit :OPERATOR
+      [a-z]+  emit :NAME
+      [ \n]+  skip
+    SPEC
+    expect(status).to eq(0), errors
+    tokens = highlights(output, "#a\nif #\niffy if\n =").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([%w[Comment #a], %w[Keyword if], %w[Operator #], ["Name", "iffy"], ["Name", "if"], ["Operator", "="]])
+
+    ["a$", "(?:^a|b)", "\\Aa"].each do |pattern|
+      status, _output, errors = export("%%\n#{pattern}  emit :IDENT")
+      expect(status).not_to eq(0)
+      expect(errors).to include("context-dependent")
+    end
   end
 
   it "checks shortest-match states against Rouge's native ordering" do
@@ -156,15 +175,15 @@ RSpec.describe "Rouge export" do
     status, output, errors = export(<<~'SPEC')
       %%
       [[:space:]]+  skip
-      (?i:[[:upper:]])  emit :KEYWORD
-      \p{L}{2,}  emit :NAME
-      [^\p{L}[:space:]]  emit :OPERATOR
+      [[:digit:]]  emit :INTEGER
+      (?i:\p{Greek}){2}  emit :NAME
+      [^\p{Greek}[:space:][:digit:]]  emit :OPERATOR
     SPEC
     expect(status).to eq(0), errors
     expect(output).not_to match(/\\p|\[:/)
 
-    tokens = highlights(output, "a\u3000éß+É").reject { |token| token.first == "Text" }
-    expect(tokens).to eq([%w[Keyword a], %w[Name éß], %w[Operator +], %w[Keyword É]])
+    tokens = highlights(output, "٣\u3000αΩ+").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([%w[Literal.Number.Integer ٣], %w[Name αΩ], %w[Operator +]])
   end
 
   it "tries longer rules first" do
@@ -198,7 +217,8 @@ RSpec.describe "Rouge export" do
   it "reports the shortest rule-selection witness and preserves an existing output on failure" do
     body = <<~SPEC
       %%
-      a|abc  emit :LONG
+      a  emit :SHORT
+      a(bc)?  emit :LONG
       [bc]  emit :TAIL
     SPEC
     path = write_file("highlight.rb", "existing\n")
@@ -208,7 +228,7 @@ RSpec.describe "Rouge export" do
     expect(output).to be_empty
     expect(errors).to match(/witness|differ|counterexample/i)
     expect(errors).to include('"abc"')
-    expect(errors).to match(/paint\.flexr:2:\d+/)
+    expect(errors).to match(/paint\.flexr:3:\d+/)
     expect(File.binread(path)).to eq("existing\n")
   end
 

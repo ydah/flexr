@@ -25,9 +25,12 @@ module Flexr
       # projection: Regexp tried by the ordered model. source: the pattern written in the target's syntax.
       # region: Lines::Region when the rule spans lines. run: code point ranges X when the rule is `X+` and X
       # contains a line feed, so a line-based engine resumes the run on the next line. guard: the Guard for
-      # characters where Flexr takes a longer match.
-      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run, :guard) do
-        def initialize(region: nil, run: nil, guard: nil, **) = super
+      # characters where Flexr takes a longer match. line_start: the regexp began with `^`, which the other members
+      # leave out. The engines keep `^` only where it is the first character of a pattern.
+      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run, :guard, :line_start) do
+        def initialize(region: nil, run: nil, guard: nil, line_start: false, **) = super
+
+        def anchored(source) = line_start ? "^(?:#{source})" : source
       end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
@@ -148,6 +151,15 @@ module Flexr
         effect
       end
 
+      # Splits a leading `^` from a parsed regexp.
+      def line_start(ast)
+        first = ast.children.first if ast.is_a?(Regexp::AST::Seq)
+        return [false, ast] unless first.is_a?(Regexp::AST::Anchor) && first.kind == :bol
+
+        rest = ast.children.drop(1)
+        [true, rest.one? ? rest.first : Regexp::AST::Seq.new(children: rest, loc: ast.loc)]
+      end
+
       # Rejects regexp features that ordered regexp engines cannot reproduce. Returns the parsed regexp.
       def regexp_ast(regexp, rule)
         unsupported!("#{label} export cannot represent this regexp encoding", rule.span) if
@@ -155,7 +167,7 @@ module Flexr
         ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding, unicode: @options[:unicode] == true,
                                  **@options.slice(:max_backreference_expansion)).parse
         unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
-          Regexp::AST.contextual?(ast) || Regexp::AST.anchors(ast).any?
+          Regexp::AST.contextual?(ast) || Regexp::AST.anchors(line_start(ast).last).any?
         ast
       end
 
@@ -164,29 +176,46 @@ module Flexr
         active.include?(state) || (@parsed.states.fetch(state).fetch(:inclusive) && active.include?(:initial))
       end
 
-      # Where an ordered engine takes a shorter match than Flexr, guard that rule or try the longer rule before it, and
-      # prove the order again. A guard that suits one spelling can break another, so a second attempt prefers moves.
+      # Where an ordered engine takes a shorter match than Flexr, try the longer rule first, or guard the shorter rule
+      # when it must stay first because it wins ties. Prove the order again after each step.
       def verify_order!(entries)
-        difference = order_difference(entries)
-        return unless difference
-
-        @entries = repair_order(entries, difference, %i[guard_shorter move_longer]) ||
-                   repair_order(entries, difference, %i[move_longer guard_shorter]) ||
-                   report_difference!(*difference, entries)
-      end
-
-      # Returns entries in an order that is proven equal, or nil.
-      def repair_order(entries, difference, repairs)
+        first = nil
         moved = {}
-        while difference
-          state, result = difference
-          entries = repairs.lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first
-          return unless entries
-
-          difference = order_difference(entries)
+        while (state, result = order_difference(entries))
+          first ||= [state, result, entries]
+          repairs = wins_tie?(state, result, entries) ? %i[sort_choices guard_shorter move_longer] : %i[move_longer guard_shorter]
+          entries = repairs.lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first ||
+                    report_difference!(*first)
         end
-        entries.freeze
+        @entries = entries.freeze
       end
+
+      # Whether the rule that the ordered engine takes also matches a whole string that the longer rule matches.
+      def wins_tie?(state, result, entries)
+        return true unless result.left && result.right
+
+        shorter = entries.fetch(result.right.rule_index).rule.index
+        @compiled.machines.fetch(state).dfa.accepts.any? do |labels|
+          won, lost = [shorter, result.left.rule_index].map { |index| labels.index { |label| label.rule_index == index } }
+          won && lost && won <= lost
+        end
+      end
+
+      def sort_choices(_state, result, entries, _moved)
+        return unless result.input && result.left && result.right
+
+        position = result.right.rule_index
+        entry = entries.fetch(position)
+        return if entry.region || entry.rule.index != result.left.rule_index
+
+        ast = regexp_ast(entry.projection, entry.rule)
+        sorted = RegexpSource.longest_first(ast)
+        entries.each_with_index.map { |other, index| index == position ? rewritten(entry, sorted) : other } unless sorted == ast
+      rescue RegexpSource::Unrenderable
+        nil
+      end
+
+      def rewritten(entry, ast) = entry.with(projection: ::Regexp.new(RegexpSource.new(:onigmo).render(ast)))
 
       def guard_shorter(state, result, entries, _moved)
         index, guard = next_guard(state, result, entries)
@@ -218,7 +247,7 @@ module Flexr
         return unless right && right.length < left.length && guardable?(entries.fetch(right.rule_index))
 
         guard = entries.fetch(right.rule_index).guard
-        ranges = Guard.after(@compiled.machines.fetch(state).dfa, matched.call(right))
+        ranges = Guard.after(@compiled.machines.fetch(state).dfa, result.input, result.offset, right.length)
         ranges = RegexpSource.normalize([*guard&.ranges, *ranges])
         [right.rule_index, Guard.new(ranges: ranges, folds: guard ? guard.folds : false)] unless ranges == guard&.ranges.to_a
       end
@@ -228,7 +257,10 @@ module Flexr
       def guarded(entry, writer) = entry.guard.render(regexp_ast(entry.projection, entry.rule), writer)
 
       def ordered_projection(entry)
-        entry.guard ? ::Regexp.new(guarded(entry, RegexpSource.new(:onigmo))) : entry.projection
+        return entry.projection unless entry.guard || entry.line_start
+
+        source = entry.guard ? guarded(entry, RegexpSource.new(:onigmo)) : entry.projection.source
+        ::Regexp.new(entry.anchored(source), entry.guard ? 0 : entry.projection.options)
       rescue RegexpSource::Unrenderable => e
         unsupported!("#{label} export cannot represent #{e.message} in this regexp", entry.rule.span)
       end

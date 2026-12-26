@@ -127,10 +127,10 @@ RSpec.describe "editor grammar export" do
     end
 
     it "reports the shortest input where ordered patterns select a different rule" do
-      found = diagnostic("textmate", "<|<=  emit :OPERATOR")
+      found = diagnostic("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]+)?"))
 
       expect(found.fetch("code")).to eq("FLEXR-E036")
-      expect(found.fetch("message")).to include("TextMate").and include('"<="')
+      expect(found.fetch("message")).to include("TextMate").and include('"0.0"')
     end
 
     it "writes POSIX classes as code points" do
@@ -138,6 +138,13 @@ RSpec.describe "editor grammar export" do
 
       expect(match).not_to include("[:")
       expect(onigmo(match).match(" \t\u3000x").to_s).to eq(" \t\u3000")
+    end
+
+    it "keeps a leading ^ as the first character of the pattern" do
+      patterns = exported("textmate", "^if  emit :KEYWORD\n^\\/\\*(?~\\*\\/)\\*\\/  emit :COMMENT\n[a-z]+  emit :NAME").dig("repository", "initial", "patterns")
+
+      expect(patterns.first.fetch("match")).to eq("^(?:(?:if)(?![a-z]))")
+      expect(patterns.fetch(1).fetch("begin")).to start_with("^")
     end
 
     it "tries a longer rule before a shorter one" do
@@ -243,11 +250,11 @@ RSpec.describe "editor grammar export" do
 
     it "preserves an existing output when verification fails" do
       path = write_file("paint.tmLanguage.json", "existing\n")
-      status, output, errors = export("textmate", "<|<=  emit :OPERATOR", "-o", path)
+      status, output, errors = export("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]+)?"), "-o", path)
 
       expect(status).not_to eq(0)
       expect(output).to be_empty
-      expect(errors).to include('"<="')
+      expect(errors).to include('"0.0"')
       expect(File.binread(path)).to eq("existing\n")
     end
   end

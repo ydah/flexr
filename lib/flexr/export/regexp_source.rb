@@ -96,6 +96,34 @@ module Flexr
         normalize(result)
       end
 
+      # The regexp with the longest choices of each alternation first. Flexr matches the same text in any order.
+      def self.longest_first(node)
+        case node
+        when Regexp::AST::Alt
+          children = node.children.map { |child| longest_first(child) }
+          node.class.new(children: children.sort_by.with_index { |child, index| [*lengths(child).reverse.map(&:-@), index] }, loc: node.loc)
+        when Regexp::AST::Seq then node.class.new(children: node.children.map { |child| longest_first(child) }, loc: node.loc)
+        when Regexp::AST::Repeat, Regexp::AST::NamedCapture then node.dup.tap { |copy| copy.child = longest_first(node.child) }
+        else node
+        end
+      end
+
+      # The shortest and longest match in characters.
+      def self.lengths(node)
+        case node
+        when Regexp::AST::Empty then [0, 0]
+        when Regexp::AST::CodepointRange, Regexp::AST::CharClass then [1, 1]
+        when Regexp::AST::Seq then node.children.map { |child| lengths(child) }.transpose.map(&:sum)
+        when Regexp::AST::Alt then node.children.map { |child| lengths(child) }.transpose.then { |least, most| [least.min, most.max] }
+        when Regexp::AST::NamedCapture then lengths(node.child)
+        when Regexp::AST::Repeat
+          least, most = lengths(node.child)
+          [least * node.minimum, node.maximum&.zero? || most.zero? ? 0 : most * (node.maximum || Float::INFINITY)]
+        else [0, Float::INFINITY]
+        end
+      end
+      private_class_method :lengths
+
       def self.include?(ranges, codepoint) = ranges.any? { |lo, hi| codepoint.between?(lo, hi) }
 
       private
