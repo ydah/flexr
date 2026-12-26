@@ -153,6 +153,19 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "imports flex groups without a warning about captures" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, "NUM ([0-9]+)\n%%\n{NUM}(\\.{NUM})?  return NUMBER;\n(\"a\"|b)+[(]\\(  return CALL;\n(?i:sel)  return SELECT;\n")
+
+      expect(run_cli("import", path, "-o", output_path)).to eq([0, "", ""])
+      expect(run_cli("check", output_path, "--warn-as-error")).to eq([0, "", ""])
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect(lexer.new("1.25ab((SEL").tokens).to eq([[:NUMBER, "1.25"], [:CALL, "ab(("], [:SELECT, "SEL"]])
+    end
+  end
+
   it "imports a scanner that flex tokenizes the same way" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")

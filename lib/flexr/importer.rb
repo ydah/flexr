@@ -363,7 +363,7 @@ module Flexr
         when /\A\(/
           enabled, disabled = token.delete("(?:").split("-", 2)
           caseless << ((caseless.last || enabled.to_s.include?("i")) && !disabled.to_s.include?("i"))
-          token.tr("s", "m")
+          token == "(" ? "(?:" : token.tr("s", "m")
         when ")"
           caseless.pop if caseless.size > 1
           token
