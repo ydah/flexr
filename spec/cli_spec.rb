@@ -206,6 +206,42 @@ RSpec.describe Flexr::CLI do
     end
   end
 
+  it "gives rules and end-of-input actions the states that flex gives them" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scanner.l")
+      output_path = File.join(directory, "scanner.flexr")
+      File.write(path, <<~'LEX')
+        %option noyywrap reentrant noyyalloc
+        %p 5000
+        %state S
+        %x A B
+        %%
+        <INITIAL>i  return FIRST;
+        <A>{ /* a scope
+          } */
+        x   return SCOPED;  /* the action
+          ends here */
+        "}"  return CLOSE;
+        <<EOF>>  BEGIN(S); return END_SCOPE;
+        }   /* <A> */
+        [[:Digit:]]  return DIGIT;
+        a   BEGIN(A); return ENTER;
+        s   BEGIN(S); return SHARED;
+        .|\n  return OTHER;
+        <<EOF>>  return END_ALL;
+      LEX
+
+      expect(run_cli("import", path, "-o", output_path)).to eq([0, "", ""])
+      expect(File.read(output_path)).to include("<initial,S,B><<EOF>>  emit :END_ALL")
+
+      # flex 2.6.4 returns the same tokens for these inputs.
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(output_path).generate)::Lexer
+      expect(["i7si7", "ax}", "s", ""].map { |input| lexer.new(input).tokens.map(&:first) }).to eq([
+        %i[FIRST DIGIT SHARED OTHER DIGIT END_ALL], %i[ENTER SCOPED CLOSE END_SCOPE END_ALL], %i[SHARED END_ALL], %i[END_ALL]
+      ])
+    end
+  end
+
   it "imports flex patterns that Ruby would read differently" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "scanner.l")
@@ -370,7 +406,7 @@ RSpec.describe Flexr::CLI do
   it "keeps unknown flex options explicit and incomplete" do
     path = File.join(Dir.tmpdir, "flexr-unknown-option-import-#{Process.pid}.l")
     File.write(path, <<~LEX)
-      %option yylineno reentrant
+      %option yylineno lex-compat
       %%
       .    ;
     LEX
@@ -378,7 +414,7 @@ RSpec.describe Flexr::CLI do
     status, _output, errors = run_cli("import", path)
 
     expect(status).to eq(1)
-    expect(errors).to include("unsupported flex option reentrant")
+    expect(errors).to include("unsupported flex option lex-compat")
   ensure
     FileUtils.rm_f(path)
   end

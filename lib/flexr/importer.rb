@@ -10,8 +10,9 @@ module Flexr
 
     # Flexr behaves this way already, or the option only tunes the generated C.
     IGNORED_FLEX_OPTIONS = %w[yylineno noyywrap nounput noinput noyy_top_state case-sensitive nocaseless
-                              never-interactive batch 8bit warn nowarn noline nodefault stack
-                              outfile prefix header-file].freeze
+                              never-interactive always-interactive interactive batch 8bit warn nowarn noline nodefault stack
+                              outfile prefix header-file reentrant bison-bridge bison-locations extra-type c++
+                              nostdinit nounistd noreject].freeze
     CLASS = /\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]/m
     # One repeated character, alone or before lookahead.
     REPEATED = /\A(\\[^bBAzZGKkgpP1-9]|#{CLASS}|[^\\()\[\]{}|*+?^$])\*(?=\z|\(\?=)/
@@ -103,23 +104,24 @@ module Flexr
       footer = sections.join("%%\n")
       parse_declarations(declarations)
       parse_rules(rules)
+      separate_initial_state
       add_comment_block(footer, "footer") unless footer.strip.empty?
     end
 
     def parse_declarations(text)
-      text = text.gsub(%r{^%(?:top)?\{[^\n]*\n.*?^%?\}[^\n]*\n?|^\s*/\*.*?\*/}m) do |block|
+      text = text.gsub(%r{^%(?:top[ \t]*)?\{[^\n]*\n.*?^%?\}[^\n]*\n?|^\s*/\*.*?\*/}m) do |block|
         add_comment_block(block, "declaration")
         "\n"
       end
       text.each_line do |line|
         stripped = line.strip
         case stripped
-        when "", /^%\{/
+        # flex ignores the old table sizes, such as %p 5000.
+        when "", /^%\{/, /^%(?:[aceknopr]\s*\d*$|pointer|array)/
           next
-        when /^%x\s+(.+)/
-          ::Regexp.last_match(1).split.each { |name| @states[name] = false }
-        when /^%s\s+(.+)/
-          ::Regexp.last_match(1).split.each { |name| @states[name] = true }
+        when /^%([xs])\w*\s+(.+)/
+          inclusive = ::Regexp.last_match(1) == "s"
+          ::Regexp.last_match(2).split.each { |name| @states[name] = inclusive }
         when /^%token\s+(.+)/
           @declared_tokens ||= []
           @declared_tokens.concat(::Regexp.last_match(1).split.map(&:to_sym))
@@ -147,7 +149,7 @@ module Flexr
         next if line.strip.empty?
 
         if line.match?(%r{\A\s*(?:/\*|%\{)})
-          finish = line.lstrip.start_with?("%") ? /^\s*%\}/ : %r{\*/}
+          finish = line.lstrip.start_with?("%") ? /%\}/ : %r{\*/}
           warn_incomplete("C code between rules is not imported: #{line.strip}") if line.lstrip.start_with?("%")
           until line.match?(finish) || index >= lines.length
             line = lines[index]
@@ -167,11 +169,14 @@ module Flexr
           end
         end
 
-        if (scope = line.strip[/\A<[^<>]+>(?=\{\z)/])
+        # flex takes the text after the brace, such as a comment, as C code.
+        if (scope = line.strip[@flex ? /\A<[^<>]+>(?=\{(?:\s|\z))/ : /\A<[^<>]+>(?=\{\z)/])
           @scopes << extract_states(scope).first
+          _, index = collect_action(line.partition("{").last, lines, index) if @flex
           next
-        elsif line.strip == "}" && @scopes.any?
+        elsif @scopes.any? && line.strip.match?(@flex ? /\A\}(?:\s|\z)/ : /\A\}\z/)
           @scopes.pop
+          _, index = collect_action(line.partition("}").last, lines, index) if @flex
           next
         end
 
@@ -210,21 +215,37 @@ module Flexr
     end
 
     def collect_action(action, lines, index)
-      return [action, index] unless action.lstrip.start_with?("{")
+      return [action, index] unless action.lstrip.start_with?("{") || (@flex && open_action?(action))
 
       action = "#{action}\n"
-      while brace_delta(action).positive? && index < lines.length
+      while open_action?(action) && index < lines.length
         action = "#{action}#{lines[index]}"
         index += 1
       end
-      warn_incomplete("unterminated flex action") if brace_delta(action).positive?
+      warn_incomplete("unterminated flex action") if open_action?(action)
       [action, index]
+    end
+
+    def open_action?(action)
+      code = action.gsub(C_TOKEN, "")
+      code.count("{") > code.count("}") || (@flex && code.include?("/*"))
+    end
+
+    # A Flexr rule for the initial state also runs in inclusive states. In flex, <INITIAL> is only the initial state.
+    def separate_initial_state
+      inclusive = @states.select { |_, value| value }.keys.map(&:to_sym)
+      return if @rules.none? { |rule| rule[:states].include?(:initial) && (inclusive - rule[:states]).any? }
+
+      @states = @states.transform_values { false }
+      @rules.each { |rule| rule[:states] = [:initial, *inclusive] if rule[:states].empty? }
     end
 
     def add_rule(pattern, action)
       states, pattern = extract_states(pattern)
       rule = { states: (@scopes.flatten + states).uniq }
       if pattern == "<<EOF>>"
+        # Without a state, flex adds the action to every state that has none yet.
+        rule[:states] = [:initial, *@states.keys.map(&:to_sym)] - @eof_rules.flat_map { |other| other[:states] } if @flex && rule[:states].empty?
         @eof_rules << rule
       else
         expanded = expand_macros(pattern)
@@ -412,7 +433,7 @@ module Flexr
     def flex_class(token)
       negated = token.start_with?("[^")
       body = token[(negated ? 2 : 1)...-1].gsub(/\[:\^?\w+:\]|\\(?:[0-7]{1,3}|x\h{1,2}|.)|[\[\]&]/m) do |part|
-        next part if part.start_with?("[:")
+        next part.downcase if part.start_with?("[:")
 
         character = part.start_with?("\\") ? flex_escape(part) : part
         character.match?(/[\[\]&^\\-]/) ? "\\#{character}" : ::Regexp.escape(character)
@@ -526,7 +547,7 @@ module Flexr
       @states.each { |name, inclusive| lines << "#{inclusive ? '%s' : '%x'} #{name}" }
       lines << "%%"
       @rules.each { |rule| lines << render_rule(rule[:states], rule[:pattern], rule[:action]) }
-      @eof_rules.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
+      @eof_rules.reject { |rule| @flex && rule[:states].empty? }.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
       lines.push("%%", "class #{@class_name || 'Lexer'} < Flexr::Lexer", *function_stubs, "end", "").join("\n")
     end
 
@@ -537,6 +558,7 @@ module Flexr
     end
 
     def render_rule(states, pattern, action)
+      states = ["*"] if states.size > 1 && ([:initial, *@states.keys.map(&:to_sym)] - states).empty?
       prefix = "<#{states.join(',')}>" unless [[], [:initial]].include?(states)
       "#{prefix}#{pattern}  #{action}"
     end
@@ -565,7 +587,7 @@ module Flexr
 
     def parse_flex_options(text)
       text.scan(/[^\s,="]+(?:\s*=\s*(?:"[^"]*"|[^\s,]+))?/).each do |option|
-        next if IGNORED_FLEX_OPTIONS.include?(option[/\A[^\s=]+/])
+        next if option.start_with?("noyy") || IGNORED_FLEX_OPTIONS.include?(option[/\A[^\s=]+/])
         next @caseless = true if %w[caseless case-insensitive].include?(option)
 
         warn_incomplete("unsupported flex option #{option}")
@@ -719,11 +741,6 @@ module Flexr
       pattern = source[@flex ? FLEX_PATTERN : /\A(?:#{REGEXP_ATOM}|\S)+/m]
       action = source.delete_prefix(pattern).strip
       [pattern, (action unless action.empty?)]
-    end
-
-    def brace_delta(text)
-      code = text.gsub(C_TOKEN, "")
-      code.count("{") - code.count("}")
     end
 
     def normalize_rexical_line(line)

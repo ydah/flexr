@@ -280,14 +280,15 @@ module Flexr
         states = @scopes.flat_map(&:first) | state_list(scanner)
         return @scopes << [states, @line] if line.start_with?("<") && scanner.rest == "{"
 
-        states = active_states(states)
         first = @line
         if scanner.scan("<<EOF>>")
+          states = [:initial] if states.empty?
           states.each do |state|
             fail_at("duplicate EOF action for #{state}") if @eof_lines.key?(state)
             @eof_lines[state] = @line
           end
         else
+          states = active_states(states)
           pattern = pattern_value(scanner)
           trailing = pattern_value(scanner) if scanner.scan("/")
         end

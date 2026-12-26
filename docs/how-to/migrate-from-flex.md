@@ -39,8 +39,13 @@ default rule prints it, unless `%option nodefault` is set.
 
 `%option caseless` (or `case-insensitive`) is kept. Options that describe
 Flexr's normal behavior or only tune the generated C, such as `yylineno`,
-`noyywrap`, `nodefault`, `stack`, and `prefix`, need no translation. Any other option,
-such as `reentrant`, makes the import incomplete.
+`noyywrap`, `nodefault`, `stack`, `reentrant`, and `prefix`, need no translation. Any other
+option, such as `lex-compat`, makes the import incomplete.
+
+A rule for `<INITIAL>` does not run in the `%s` states of flex, but Flexr's `%s` states also use the
+rules of the initial state. If a file has such a rule, the importer declares every state with
+`%x` and writes the states of each rule. An `<<EOF>>` action without a state applies to every state
+that has no action of its own.
 
 A call of a function in your scanner, such as `{ count(); return(check_type()); }`, becomes
 `count(); emit check_type()`. The importer adds a method for each function, which raises an error until

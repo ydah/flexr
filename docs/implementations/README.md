@@ -27,3 +27,4 @@ These records keep the evidence behind implementation choices, performance measu
 - [Lowering for lazy quantifiers before terminators of one length](20261205_lazy_quantifier_lowering.md)
 - [Artifact schema 3 and runtime ABI 3](20261205_artifact_schema_3.md)
 - [Generate every DFA scan loop from one kernel](20261205_generate_runtime_scanners_in_process.md)
+- [flex import validation](20261226_flex_import_validation.md)

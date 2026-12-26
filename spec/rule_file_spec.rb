@@ -212,6 +212,28 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "keeps an end-of-input action for each listed state, inclusive or not" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~RULES)
+        %s TAG
+        %x TEXT
+        %%
+        t  begin_state :TAG
+        x  begin_state :TEXT
+        <*><<EOF>>  emit :END
+        %%
+        class EndLexer < Flexr::Lexer
+        end
+      RULES
+
+      [Flexr::Source.ruby_source(path), Flexr::Generator.new(path).generate].each do |source|
+        lexer = Flexr::Source.load_ruby(source)::EndLexer
+        expect(["", "t", "x"].map { |input| lexer.new(input).tokens }).to eq([[[:END, ""]]] * 3)
+      end
+    end
+  end
+
   it "reads the effects of a block of portable operations" do
     rules = <<~RULES
       %x string
