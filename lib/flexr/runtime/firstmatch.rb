@@ -58,7 +58,8 @@ module Flexr
           next if anchors&.end_anchor && !anchors.valid_end?(buffer.getbyte(position + size))
 
           match = reusable_match(rule, position, position + size, position + size)
-          match.capture = nil
+          # Captures are read again from the token when an action asks for them.
+          match.capture = rule.capture_patterns&.first
           return match
         end
         nil
@@ -71,7 +72,7 @@ module Flexr
           next unless rule_active?(rule)
 
           regexp, _, condition, context, reference = patterns.first
-          plain = patterns.one? && !reference && !rule.trailing && !rule.capture_patterns &&
+          plain = patterns.one? && !reference && !rule.trailing &&
             [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
           [(regexp if plain), rule, context && !context.replay, (condition if condition.bol_only || condition.end_anchor)]
         end

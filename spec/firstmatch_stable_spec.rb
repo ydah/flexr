@@ -134,6 +134,22 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new("aabaab"), chunk_size: 1).tokens).to eq(expected)
   end
 
+  it "reads captures of the matched text, however the input continues" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/(?<name>a|ab)(?<rest>c?)/) { emit(:NAME, captures) }
+      rule(/(?<word>b+)(?!c)/) { emit(:WORD, captures) }
+      rule(/(?<last>[a-zé]+)$/) { emit(:LAST, captures) }
+      rule(/(?m:.)/, emit: :OTHER)
+    end
+
+    input = "abc acbb\nxé"
+    expected = [[:NAME, { name: "a", rest: "" }], [:OTHER, "b"], [:OTHER, "c"], [:OTHER, " "], [:NAME, { name: "a", rest: "c" }],
+                [:WORD, { word: "bb" }], [:OTHER, "\n"], [:LAST, { last: "xé" }]]
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")

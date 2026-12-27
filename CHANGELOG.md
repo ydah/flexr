@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- `%backend firstmatch` rules with named captures scan about twice as fast with YJIT on strings, and on streams that load at once. Flexr now reads the captures only when an action calls `captures`; actions that do gain about 10%.
+
 ## [4.4.3](https://github.com/ydah/flexr/compare/v4.4.2...v4.4.3) - 2026-12-27
 
 ### Upgrade from 4.4.2
