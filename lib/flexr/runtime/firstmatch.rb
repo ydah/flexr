@@ -46,8 +46,10 @@ module Flexr
           return false unless regexp
           next if anchors&.bol_only && !@lexer.beginning_of_line?
 
-          if contextual
-            return false unless (whole = context_scanner(buffer, position))
+          return false if contextual && buffer.bytesize - position > @lexer.max_lookahead_size
+
+          if contextual && !rule.trailing
+            return false unless (whole = context_scanner(buffer))
 
             whole.pos = position
             size = whole.match?(regexp)
@@ -57,7 +59,11 @@ module Flexr
           next unless size
           next if anchors&.end_anchor && !anchors.valid_end?(buffer.getbyte(position + size))
 
-          match = reusable_match(rule, position, position + size, position + size)
+          cursor = position + size
+          trailing_size = trailing_length(rule, buffer, cursor) if rule.trailing
+          next if rule.trailing && trailing_size.nil?
+
+          match = reusable_match(rule, position, cursor, cursor + (trailing_size || 0))
           # Captures are read again from the token when an action asks for them.
           match.capture = rule.capture_patterns&.first
           return match
@@ -72,16 +78,16 @@ module Flexr
           next unless rule_active?(rule)
 
           regexp, _, condition, context, reference = patterns.first
-          plain = patterns.one? && !reference && !rule.trailing &&
+          # This regexp ends with the trailing context. Its \A needs the scanner that starts at the token.
+          regexp = (context.regexp unless context.left_context) if rule.trailing && context && !context.replay
+          plain = patterns.one? && !reference && regexp &&
             [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
           [(regexp if plain), rule, context && !context.replay, (condition if condition.bol_only || condition.end_anchor)]
         end
       end
 
       # A scanner whose assertions see the text before the position. Ruby and Flexr agree on ASCII characters.
-      def context_scanner(buffer, position)
-        return if buffer.bytesize - position > @lexer.max_lookahead_size
-
+      def context_scanner(buffer)
         unless @context_scanner_buffer.equal?(buffer)
           @context_scanner_buffer = buffer
           scanner = ::StringScanner.new(buffer.scan_source, fixed_anchor: true) if

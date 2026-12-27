@@ -150,6 +150,21 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
   end
 
+  it "tries every end of a body before its trailing context after the first token" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/(?<key>[ab]+)b[ab]/, followed_by: /\s|a/) { emit(:KEY, captures) }
+      rule(/[a-z]+/, followed_by: ":", emit: :LABEL)
+      rule(/(?m:.)/, emit: :OTHER)
+    end
+
+    input = " ababa x:x"
+    expected = [[:OTHER, " "], [:KEY, { key: "aba" }], [:OTHER, " "], [:LABEL, "x"], [:OTHER, ":"], [:OTHER, "x"]]
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new("#{input}é").tokens).to eq([*expected, [:OTHER, "é"]])
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")
