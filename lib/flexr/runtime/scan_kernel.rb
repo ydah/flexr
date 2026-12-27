@@ -104,8 +104,10 @@ module Flexr
 
       # Track lines and columns across tokens. No newline or multibyte
       # character starts between position and plain.
-      def token_end(locate: "location_after(")
-        ["plain = source.byteindex(breaks, position) || limit if ending > plain", "if ending <= plain",
+      # Tokens of BINARY lexers can start inside a character of a UTF-8 String, where byteindex raises. The copy shares its bytes.
+      def token_end(locate: "location_after(", binary: false)
+        bytes = binary ? "(source.encoding == ::Encoding::BINARY ? source : source.b)" : "source"
+        ["plain = #{bytes}.byteindex(breaks, position) || limit if ending > plain", "if ending <= plain",
          "  line_end = line", "  column_end = column + ending - position", "else",
          "  line_end, column_end = #{locate}position, ending, line: line, column: column)", "end"]
       end
@@ -120,7 +122,7 @@ module Flexr
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
-      def collection_source(layout, struct:)
+      def collection_source(layout, struct:, binary: false)
         lazy = layout == :lazy
         type = "types[winner.rule_index]"
         lines = ["def collect_tokens(source, types, result, progress)",
@@ -133,7 +135,7 @@ module Flexr
                                  lazy: ("backup_memo_states_for(@fixed_machine, true)" if lazy)))
         emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
         body = ["break unless winner", "type = #{type}", "break if type == false", "ending = winner_end"]
-        body.concat(token_end(locate: "@lexer.__send__(:location_after, ")) if struct
+        body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
                   "last_start = position", "position = ending")
         body.push("line = line_end", "column = column_end") if struct

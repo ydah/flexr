@@ -722,7 +722,7 @@ module Flexr
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
         progress = "[@position, nil, nil#{', @line, @column, @position' if struct}#{', contexts' if token_filters}]"
         if struct
-          breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS"
+          breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS" unless @binary
           restore = <<~RUBY.gsub(/^(?!\A)/, "  ")
             line = progress[3]
             column = progress[4]
@@ -730,9 +730,9 @@ module Flexr
             plain = progress[5]
             filename = @filename
             filename = -filename if filename.is_a?(String) && !filename.frozen?
-            breaks = source.ascii_only? ? "\\n" : FLEXR_BATCH_BREAKS
+            breaks = #{'source.ascii_only? ? ' unless @binary}"\\n"#{' : FLEXR_BATCH_BREAKS' unless @binary}
           RUBY
-          locate = Runtime::ScanKernel.token_end.join("\n    ")
+          locate = Runtime::ScanKernel.token_end(binary: @binary).join("\n    ")
           advance = "line = line_end\n    column = column_end"
           save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
         end

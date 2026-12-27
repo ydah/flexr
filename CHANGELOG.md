@@ -3,6 +3,16 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. With YJIT, a lexer for a C-like language takes about 60% of the time. Inputs where most tokens come from blocks take the same time as before.
+
+### Fixes
+
+- `tokens` no longer raises an `IndexError` in lexers with `encoding BINARY` and struct tokens when a token starts inside a multibyte character of a UTF-8 String. Run `flexr generate` again to fix generated lexers.
+
 ## [4.6.0](https://github.com/ydah/flexr/compare/v4.5.0...v4.6.0) - 2026-12-27
 
 ### Upgrade from 4.5

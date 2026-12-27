@@ -716,7 +716,7 @@ RSpec.describe "specialized scanner" do
     end
   end
 
-  it "batches runtime tokens up to the first rule that needs next_token" do
+  it "resumes runtime batches after rules that need next_token" do
     cursor = %i[@position @match_start @match_end @text_start @text_line @text_column @line @column @bol]
     collect = lambda do |lexer|
       tokens = []
@@ -736,11 +736,15 @@ RSpec.describe "specialized scanner" do
         on_eof { emit :EOF, nil }
       end
       ascii = "ab \"x\ny\" cd\n" * 40
-      ["#{ascii}AB cd", "ab é\n\"字\n句\" é cd\n" * 40, "#{ascii}!ab"].each do |input|
+      ["#{ascii}AB cd", "ab é\n\"字\n句\" é cd\n" * 40, "#{ascii}!ab", "#{ascii}AB é\n" * 3].each do |input|
         batched, separate = Array.new(2) { klass.new(input, filename: +"input.rb", error_mode: :token) }
 
-        expect(klass.new(input).send(:__flexr_runtime_token_batch).size).to be >= 80
-        expect(batched.tokens).to eq(collect.call(separate))
+        executed = 0
+        trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute }
+        tokens = trace.enable { batched.tokens }
+
+        expect(tokens).to eq(collect.call(separate))
+        expect(executed).to be <= 6
         expect(cursor.map { |name| batched.instance_variable_get(name) })
           .to eq(cursor.map { |name| separate.instance_variable_get(name) })
       end
@@ -755,6 +759,55 @@ RSpec.describe "specialized scanner" do
       end
       hooked.tokens
       expect(types.size).to eq(121)
+    end
+  end
+
+  it "leaves the runtime batch when a block replaces a method of its lexer" do
+    klass = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/ +/, skip: true)
+      rule(/!/) do
+        define_singleton_method(:emit) { |type, value = text| super(type, value.upcase) }
+        skip
+      end
+    end
+
+    expect(klass.new("#{'ab ' * 100}! #{'cd ' * 100}").tokens).to eq(([[:WORD, "ab"]] * 100) + ([[:WORD, "CD"]] * 100))
+  end
+
+  it "locates struct tokens that start inside a character for BINARY lexers" do
+    specification = <<~'RULES'
+      %encoding BINARY
+      %token_kind struct
+      %%
+      [a-z]+  emit :WORD
+      \xE3  emit :LEAD
+      [\x80-\xBF]+\n?  emit :TAIL
+      \n  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    runtime = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      token_kind :struct
+      rule(/[a-z]+/n, emit: :WORD)
+      rule(/\xE3/n, emit: :LEAD)
+      rule(/[\x80-\xBF]+\n?/n, emit: :TAIL)
+      rule(/\n/n, skip: true)
+    end
+    with_lexer(specification) do |generated|
+      [runtime, generated].each do |lexer|
+        input = "abあ\nあ\n" * 40
+        scanner = lexer.new(input)
+        separate = []
+        while (token = scanner.next_token)
+          separate << token
+        end
+
+        expect(lexer.new(input).tokens).to eq(separate)
+        expect(separate.last.location.line_begin).to eq(80)
+      end
     end
   end
 

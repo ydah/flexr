@@ -58,26 +58,31 @@ module Flexr
           scan_fixed_source(@fixed_machine, position, @scan_source) if @lexer.valid_utf8_at?(position)
         end
 
-        # Tokens from the start of the input up to the first match that needs
-        # next_token, and the progress of ScanKernel.collection_source.
-        def token_batch(filename)
-          types = token_types
-          return unless @fixed_machine && types.any?
+        # The progress of ScanKernel.collection_source, or nil if next_token
+        # has to read every token.
+        def batch_progress(filename)
+          return unless @fixed_machine && token_types.any?
 
           struct = @config.token_kind == :struct
           unless respond_to?(:collect_tokens)
-            source = ScanKernel.collection_source(SpecializedScanners.layout(@fixed_machine.dfa), struct: struct)
+            source = ScanKernel.collection_source(SpecializedScanners.layout(@fixed_machine.dfa), struct: struct, binary: @config.encoding == Encoding::BINARY)
             self.class.class_eval(source, __FILE__, __LINE__)
           end
-          source = @scan_source
-          result = []
           progress = [0, nil, nil]
           if struct
-            breaks = @config.encoding == Encoding::UTF_8 && !source.ascii_only? ? NOT_PLAIN : "\n"
+            breaks = @config.encoding == Encoding::UTF_8 && !@scan_source.ascii_only? ? NOT_PLAIN : "\n"
             progress.push(1, 1, 0, filename.is_a?(String) ? -filename : filename, breaks)
           end
-          nil while collect_tokens(source, types, result, progress)
-          [result, *progress]
+          progress
+        end
+
+        # Collects tokens up to the next match that needs next_token.
+        def batch_tokens(result, progress, position, line, column)
+          progress[0] = position
+          progress[1] = progress[2] = nil
+          progress[3, 2] = line, column if progress.size > 3
+          types = token_types
+          nil while collect_tokens(@scan_source, types, result, progress)
         end
 
         private
@@ -91,6 +96,61 @@ module Flexr
             rule.action[1] if rule.emit?
           end.freeze
         end
+      end
+
+      module Batches
+        # Shorter inputs do not repay the checks for replaced methods.
+        BATCH_BYTES = 256
+        private_constant :BATCH_BYTES
+
+        def tokens(channels: :default)
+          batch = __flexr_runtime_token_batch if channels == :default && !defined?(__flexr_generated_token_batch)
+          batch || super
+        end
+
+        def __flexr_runtime_token_batch
+          source = @__flexr_stable_scan_source
+          return unless source && @position.zero? && @stable_input_end >= BATCH_BYTES && @valid_utf8_input &&
+            @state == :initial && !@generated_scanner && !scan_steps_guarded? && !@token_limit_required &&
+            !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
+            source.instance_of?(String) && source.singleton_methods.empty? && TokenBatch.default_hooks?(self)
+
+          interpreter = (@interpreter ||= Interpreter.new(self))
+          progress = interpreter.batch_progress(@filename) if interpreter.respond_to?(:batch_progress)
+          return unless progress
+
+          result = []
+          # As in generated batches, stop when the tokens between those from next_token do not repay the way back.
+          credit = 32
+          while credit.positive?
+            collected = result.size
+            interpreter.batch_tokens(result, progress, @position, @line, @column)
+            position, last_start, text = progress
+            if last_start
+              @match_start = @text_start = last_start
+              @match_end = position
+              @matched = nil
+              @text_line, @text_column = location_after(@position, last_start, line: @line, column: @column)
+              @line, @column = location_after(last_start, position, line: @text_line, column: @text_column)
+              @position = position
+              @bol = source.getbyte(position - 1) == 0x0a
+              @matched = text
+            end
+            credit += result.size - collected - 4
+            token = next_token
+            return result unless token
+
+            result << token
+            break unless @interpreter.equal?(interpreter) && @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending &&
+              !@more_start && !@__flexr_pending_inputs && !@__flexr_input_frames && @non_progress_signatures.empty? &&
+              singleton_methods.empty?
+          end
+          while (token = next_token)
+            result << token
+          end
+          result
+        end
+        private :__flexr_runtime_token_batch
       end
 
       module SharedTables
@@ -134,6 +194,7 @@ module Flexr
       end
     end
 
+    prepend SpecializedScanners::Batches
     Interpreter.singleton_class.prepend(SpecializedScanners::Construction)
     DSL.prepend(SpecializedScanners::Compilation)
   end
