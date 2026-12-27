@@ -608,27 +608,30 @@ module Flexr
       end
 
       def token_batch_source(indent, actions, layout, memoized, struct)
-        emission = lambda do |value, type = "FLEXR_BATCH_TYPES[winner]"|
+        emission = lambda do |value, type|
           next ["  result << [#{type}, #{value}]"] unless struct
 
           Runtime::ScanKernel.struct_token(type, value).map { |line| "  #{line}" }
         end
-        cases = actions.each_index.group_by { |index| actions[index].first }.flat_map do |kind, ids|
-          match = "when #{ids.join(', ')}"
+        # Rules that change the state have a branch each, and leave no type in FLEXR_BATCH_TYPES, because Parallel takes
+        # rules with a type for rules without other effects.
+        cases = actions.each_index.group_by { |index| actions[index].values_at(0, 3) + (actions[index][3] ? [index] : []) }.flat_map do |(kind, change), ids|
+          match = ["when #{ids.join(', ')}", *(state_change(*change).map { |line| "  #{line}" } if change)]
+          type = change ? actions[ids.first][1].inspect : "FLEXR_BATCH_TYPES[winner]"
           case kind
           when :skip
-            [match, "  nil"]
+            [*match, "  nil"]
           when :fallback
-            [match, "  break"]
+            [*match, "  break"]
           when :literal
-            [match, *emission.call("FLEXR_BATCH_VALUES[winner]")]
+            [*match, *emission.call("FLEXR_BATCH_VALUES[winner]", type)]
           when :keyword
-            [match, "  text = source.byteslice(position, ending - position)",
+            [*match, "  text = source.byteslice(position, ending - position)",
              "  lexeme = text.encoding == ::Encoding::UTF_8 ? text : text.dup.force_encoding(::Encoding::UTF_8)",
-             "  type = FLEXR_BATCH_TYPES[winner]", "  entry = keywords[type][lexeme]", "  type = entry.first if entry", *emission.call("text", "type")]
+             "  type = #{type}", "  entry = keywords[type][lexeme]", "  type = entry.first if entry", *emission.call("text", "type")]
           when :interior
-            [match, "  length = ending - position - 2", "  length = 0 if length < 0",
-             *emission.call("source.byteslice(position + 1, length)")]
+            [*match, "  length = ending - position - 2", "  length = 0 if length < 0",
+             *emission.call("source.byteslice(position + 1, length)", type)]
           when :float
             body = <<~RUBY
               length = ending - position
@@ -646,13 +649,14 @@ module Flexr
               end
               value ||= source.byteslice(position, length).to_f
             RUBY
-            [match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value")]
+            [*match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value", type)]
           else
             value = { text: "text", integer: "text.to_i", upcase: "text.upcase" }.fetch(kind)
-            [match, "  text = source.byteslice(position, ending - position)", *emission.call(value)]
+            [*match, "  text = source.byteslice(position, ending - position)", *emission.call(value, type)]
           end
         end
         upcase = actions.any? { |kind,| kind == :upcase }
+        changes = actions.filter_map { |entry| entry[3]&.first }.uniq
         keywords = "keywords = self.class.__flexr_config.options.fetch(:keyword_tables)" if actions.any? { |kind,| kind == :keyword }
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
         progress = struct ? "[@position, nil, nil, @line, @column, @position]" : "[@position, nil, nil]"
@@ -703,7 +707,7 @@ module Flexr
         end
         <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           FLEXR_BATCH_OWNER = self#{breaks}
-          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] }.inspect}.freeze
+          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] unless entry[3] }.inspect}.freeze
           FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] }.inspect}.freeze
           FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
           private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
@@ -721,6 +725,7 @@ module Flexr
               method(:__flexr_generated_execute).source_location == FLEXR_BATCH_ACTION_SOURCE
 
             #{'return unless source.ascii_only? && String.instance_method(:upcase).source_location.nil?' if upcase}
+            #{state_change_guard(changes) if changes.any?}
             tables = self.class.__flexr_generated_tables
             result = []
             limit = source.bytesize
@@ -729,8 +734,7 @@ module Flexr
             while credit > 0
               progress = #{progress}
               collected = result.size
-              state_tables = tables.fetch(@state)
-              nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+              nil while __flexr_generated_token_chunk(source, limit, tables.fetch(@state), result, progress)
               position, last_start, text = progress
               if last_start
                 @match_start = @text_start = last_start
@@ -793,6 +797,21 @@ module Flexr
           private :__flexr_generated_token_chunk
           private :__flexr_generated_token_batch
         RUBY
+      end
+
+      # The chunk ends after the token, so that the next one starts with the tables of the new state.
+      def state_change(operation, state)
+        change = {
+          begin_state: ["@state = #{state.inspect}"], pop: ["@state = @state_stack.pop || :initial"],
+          push: ["break if @state_stack.length >= @max_state_stack", "@state_stack << @state", "@state = #{state.inspect}"]
+        }.fetch(operation)
+        [*change, "stop = ending"]
+      end
+
+      # The runtime checked that emit is its own, so methods from the same file are too.
+      def state_change_guard(names)
+        "return unless #{names.inspect}.all? { |name| (change = method(name)).owner.equal?(Flexr::Runtime) && " \
+          "change.source_location.first == Flexr::Runtime.instance_method(:emit).source_location.first }"
       end
 
       # Generated.shareable! replaces the tables, because other Ractors cannot read rows that a scan builds.

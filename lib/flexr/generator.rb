@@ -342,7 +342,7 @@ module Flexr
 
         body = inline_simple_action(rule.action_source)
         match = BATCH_EMISSION.match(body) if body
-        next [:fallback] unless match
+        next batch_state_change(parsed, rule) || [:fallback] unless match
 
         kind, value = BATCH_VALUES.fetch(match[2])
         [kind, match[1].to_sym, value]
@@ -351,6 +351,17 @@ module Flexr
       dropped = effective_token_kind(parsed) == :struct ? [:fallback] : [:skip]
       actions = actions.zip(parsed.rules).map { |action, rule| rule.channel && action != [:fallback] ? dropped : action }
       actions if actions.any? { |kind,| kind != :fallback }
+    end
+
+    # An action that changes the state once, and emits the text or skips it.
+    def batch_state_change(parsed, rule)
+      return if rule.channel || reject?(parsed)
+
+      effect = Source::ActionEffects.for_rule(rule)
+      return unless effect && effect.state_operations.size == 1
+
+      operation, state = effect.state_operations.first
+      [effect.action == :emit ? :text : :skip, effect.token, nil, [operation, state]] if state.nil? || parsed.states.key?(state)
     end
 
     def generation_profile(parsed, compiled, optimize:)

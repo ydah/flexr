@@ -359,8 +359,7 @@ module Flexr
         while credit > 0
           progress = [@position, nil, nil]
           collected = result.size
-          state_tables = tables.fetch(@state)
-          nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+          nil while __flexr_generated_token_chunk(source, limit, tables.fetch(@state), result, progress)
           position, last_start, text = progress
           if last_start
             @match_start = @text_start = last_start
@@ -478,7 +477,7 @@ module Flexr
   end
 end
 
-# spec-digest: sha256:31e543a9d23f4acbaccc570cbba498254540922b1b1be834e360e8fd2e214856
+# spec-digest: sha256:8ad80c9d78b1849bff305e06417bbd86660eb0935fe562bda1f669b9abe94ec6
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

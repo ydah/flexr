@@ -449,6 +449,64 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "changes states without leaving the batch" do
+    specification = <<~'RULES'
+      %x string comment
+      %%
+      "("  push :string; emit :OPEN
+      <string>"("  { emit :OPEN; push_state :string }
+      <string>")"  pop; emit(:CLOSE, text)
+      <string>[^()]+  emit :TEXT
+      "/*"  begin_state :comment
+      <comment>"*/"  begin_state(:initial); skip
+      <comment>[^*]+|"*"  skip
+      \b[a-z]+  emit :WORD
+      [ \n]+  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    collect = lambda do |lexer|
+      tokens = []
+      while (token = lexer.next_token)
+        tokens << token
+      end
+      tokens
+    end
+    %w[array struct].product(%w[table direct]).each do |kind, backend|
+      with_lexer("%token_kind #{kind}\n%backend #{backend}\n#{specification}") do |lexer|
+        input = "a (é (b\nc) d) /* x * y\n */ e\n" * 20
+        batched = lexer.new(input)
+        calls = 0
+        trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :next_token }
+        expected = collect.call(lexer.new(input))
+
+        expect(trace.enable { batched.tokens }).to eq(expected)
+        expect(calls).to eq(1)
+
+        nested = "#{input}((("
+        [-> { lexer.new(nested, max_state_stack: 2).tokens }, -> { collect.call(lexer.new(nested, max_state_stack: 2)) }].each do |scan|
+          expect(&scan).to raise_error(Flexr::Runtime::StateStackOverflowError) { |error| expect(error.byte_pos).to eq(nested.bytesize) }
+        end
+
+        counting = lexer.new(input)
+        pushed = []
+        counting.define_singleton_method(:push) { |name| pushed << super(name) }
+        expect(counting.tokens).to eq(expected)
+        expect(pushed.size).to eq(20)
+      end
+    end
+  end
+
+  it "keeps lexers that change states out of parallel scans" do
+    with_lexer("%x text\n%%\n[a-z]+  emit :WORD\n\"<\"  begin_state :text; emit :OPEN\n<text>[^>]+  emit :TEXT\n" \
+               "<text>\">\"  begin_state :initial; emit :CLOSE\n%%\nclass SpecializedScannerFixture < Flexr::Lexer\nend\n") do |lexer|
+      input = "ab<cd\nef>" * 100
+      expect(Ractor).not_to receive(:new)
+      expect(lexer.parallel_tokens(input, workers: 3, min_bytes: 0)).to eq(lexer.new(input).tokens)
+    end
+  end
+
   it "resolves conditions after a match without leaving the batch" do
     rules = <<~'RULES'
       foo\b  emit :FOO

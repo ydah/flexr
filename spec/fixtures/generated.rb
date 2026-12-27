@@ -333,8 +333,7 @@ module GeneratedFixture
       while credit > 0
         progress = [@position, nil, nil]
         collected = result.size
-        state_tables = tables.fetch(@state)
-        nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+        nil while __flexr_generated_token_chunk(source, limit, tables.fetch(@state), result, progress)
         position, last_start, text = progress
         if last_start
           @match_start = @text_start = last_start
@@ -413,7 +412,7 @@ module GeneratedFixture
   end
 end
 
-# spec-digest: sha256:1af3e8e9b3eacba43f2bfeec36e8eaeed279c6f90c218454b7475c1d8273da7c
+# spec-digest: sha256:03ffeb1a3450096b01fe3ea0289b3a06e119c2bc1bc78550856830bb72bc15ef
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

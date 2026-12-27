@@ -332,8 +332,7 @@ module WithRacc
       while credit > 0
         progress = [@position, nil, nil]
         collected = result.size
-        state_tables = tables.fetch(@state)
-        nil while __flexr_generated_token_chunk(source, limit, state_tables, result, progress)
+        nil while __flexr_generated_token_chunk(source, limit, tables.fetch(@state), result, progress)
         position, last_start, text = progress
         if last_start
           @match_start = @text_start = last_start
