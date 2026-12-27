@@ -73,11 +73,12 @@ module Flexr
 
         detail = first_lex_error if @options.fetch(:pure_actions) ||
           @lexer.__flexr_spec.rules.all? { |rule| rule.emit? || rule.skip? }
-        errors.map do |token|
+        reported = errors.map do |token|
           location = token.location
           error = detail&.byte_pos == location.byte_begin ? detail : nil
           diagnostic(location.byte_begin, location.byte_end, error)
         end
+        reported.uniq { |item| item.fetch(:range) }
       end
 
       private
@@ -225,12 +226,15 @@ module Flexr
       end
 
       def diagnostic(first, last, error)
+        bytes = last - first
+        first, last = @positions.character_range(first, last)
+        character = @snapshot.input.byteslice(first...last) if last - first > bytes
         start_line, start_character = @positions.position(first)
         end_line, end_character = @positions.position(last)
         result = {
           range: { start: { line: start_line, character: start_character },
                    end: { line: end_line, character: end_character } },
-          source: "flexr", severity: 1, message: error&.message || "unrecognized input"
+          source: "flexr", severity: 1, message: character ? "unexpected input #{character.inspect}" : error&.message || "unrecognized input"
         }
         result[:code] = error.diagnostic.code if error&.diagnostic
         if (continuation = error&.continuation)

@@ -24,6 +24,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- `flexr lsp` no longer exits when a document contains a character outside ASCII that no rule matches, such as `é` or an emoji. It reports the whole character once.
+- `flexr lsp` keeps running when an action in the lexer raises an exception. The request that ran the action fails.
 - `Marshal.load` restores struct tokens that have a channel or leading trivia. Before, it raised a `FrozenError`.
 - A UTF-8 lexer reads the converted text of a `File` or pipe that Ruby converts to UTF-8, such as `File.open(path, "r:Shift_JIS:UTF-8")`. Before, it read the bytes in the file and raised a `LexError`. See [input in other encodings](https://github.com/ydah/flexr/blob/v4.8.0/docs/reference/runtime.md#input-in-other-encodings).
 

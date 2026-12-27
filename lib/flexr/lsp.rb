@@ -136,7 +136,7 @@ module Flexr
         @transport.write(jsonrpc: "2.0", id: id, result: result) if request.key?("id")
       rescue ArgumentError, KeyError, TypeError => e
         request.key?("id") ? error(id, -32_602, e.message) : @err.puts("flexr lsp: #{e.message}")
-      rescue Flexr::Error => e
+      rescue StandardError => e
         request.key?("id") ? error(id, -32_603, e.message) : @err.puts("flexr lsp: #{e.message}")
       end
 

@@ -38,9 +38,15 @@ module Flexr
     end
 
     def position(offset)
-      offset = offset.clamp(0, @source.bytesize)
+      offset = character_start(offset.clamp(0, @source.bytesize))
       line = line_for(offset)
       [line, units(@starts.fetch(line), [offset, @ends.fetch(line)].min)]
+    end
+
+    # Where no rule matches, a lexer reports each byte of a character. Clients cannot address these bytes.
+    def character_range(first, last)
+      last += 1 while continuation?(last)
+      [character_start(first), last]
     end
 
     def offset(position)
@@ -53,8 +59,7 @@ module Flexr
       bytes = @source.byteslice(first...last)
       if @encoding == "utf-8" || bytes.ascii_only?
         target = [first + character, last].min
-        byte = @source.getbyte(target)
-        raise ArgumentError, "position splits a UTF-8 character" if byte && (byte & 0xc0) == 0x80
+        raise ArgumentError, "position splits a UTF-8 character" if continuation?(target)
 
         return target
       end
@@ -74,14 +79,24 @@ module Flexr
     def segments(first, last)
       line = line_for(first)
       while (start = @starts[line]) && start < last
-        ending = [last, @ends.fetch(line)].min
-        from = [first, start].max
+        ending = character_start([last, @ends.fetch(line)].min)
+        from = character_start([first, start].max)
         yield line, units(start, from), units(from, ending) if from < ending
         line += 1
       end
     end
 
     private
+
+    def continuation?(offset)
+      byte = @source.getbyte(offset)
+      byte && (byte & 0xc0) == 0x80
+    end
+
+    def character_start(offset)
+      offset -= 1 while offset.positive? && continuation?(offset)
+      offset
+    end
 
     def line_for(offset)
       (@starts.bsearch_index { |start| start > offset } || @starts.size) - 1

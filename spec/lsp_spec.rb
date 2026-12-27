@@ -3,6 +3,8 @@
 require "json"
 require "open3"
 require "rbconfig"
+require "stringio"
+require_relative "../lib/flexr/lsp"
 require_relative "../lib/flexr/lsp/transport"
 require_relative "../lib/flexr/text_positions"
 
@@ -30,6 +32,55 @@ RSpec.describe "flexr lsp" do
 
       return message.fetch("result")
     end
+  end
+
+  def session(rules, tokens, text, encoding: "utf-16")
+    Dir.mktmpdir do |directory|
+      spec = File.join(directory, "lexer.flexr")
+      map = File.join(directory, "tokens.json")
+      File.write(spec, "%%\n#{rules}\n%%\nclass SessionLexer < Flexr::Lexer\nend\n")
+      File.write(map, JSON.generate(tokens: tokens, channels: {}))
+      document = {uri: "file:///a.txt"}
+      input = StringIO.new("".b)
+      send_message(input, "initialize", {capabilities: {general: {positionEncodings: [encoding]}}}, id: 1)
+      send_message(input, "textDocument/didOpen", {textDocument: document.merge(version: 1, text: text)})
+      send_message(input, "textDocument/semanticTokens/full", {textDocument: document}, id: 2)
+      send_message(input, "shutdown", id: 3)
+      send_message(input, "exit")
+      input.rewind
+      output = StringIO.new("".b)
+      errors = StringIO.new
+      status = Flexr::LSP.command(["--spec", spec, "--token-map", map], input: input, out: output, err: errors)
+      output.rewind
+      messages = []
+      messages << receive(output) until output.eof?
+      [status, messages, errors.string]
+    end
+  end
+
+  it "reports characters that no rule matches once, in every position encoding" do
+    {"utf-8" => [[3, 5], [5, 9]], "utf-16" => [[3, 4], [4, 6]], "utf-32" => [[3, 4], [4, 5]]}.each do |encoding, columns|
+      status, messages, errors = session("[a-z]+  emit :W\n\\s+  skip", {"W" => "variable", "error" => "string"}, "ab é😀 c", encoding: encoding)
+      diagnostics = messages.find { |message| message["method"] == "textDocument/publishDiagnostics" }.dig("params", "diagnostics")
+
+      expect([status, errors]).to eq([0, ""])
+      expect(diagnostics.map { |item| item["message"] }).to eq(["unexpected input \"é\"", "unexpected input \"😀\""])
+      expect(diagnostics.map { |item| item["range"].values_at("start", "end").map { |position| position["character"] } }).to eq(columns)
+      data = messages.find { |message| message["id"] == 2 }.dig("result", "data")
+      column = 0
+      tokens = data.each_slice(5).map { |_, delta, length| [column += delta, column + length] }
+      last = columns.last.last + 1
+      expect(tokens).to eq([[0, 2], *columns, [last, last + 1]])
+    end
+  end
+
+  it "keeps running when an action raises" do
+    status, messages, errors = session("[a-z]+  { emit :W, 1 / 0 }\n\\s+  skip", {"W" => "variable"}, "ab")
+
+    expect(status).to eq(0)
+    expect(errors).to include("flexr lsp: divided by 0")
+    expect(messages.map { |message| message["id"] }).to eq([1, 2, 3])
+    expect(messages.last).to include("result" => nil)
   end
 
   it "rejects Ruby files passed to --spec without loading them" do
