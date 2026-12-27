@@ -16,6 +16,8 @@ token.location.line_begin
 token.location.column_begin
 ```
 
+In a rule file, write `%token_kind struct` before the first `%%` line instead.
+
 Locations use byte offsets for `byte_begin` and `byte_end`, with an exclusive
 end offset. Lines and columns are one-based. UTF-8 columns count characters;
 binary columns count bytes. `filename:` on the lexer is copied into each

@@ -206,8 +206,10 @@ module Flexr
 
     def __flexr_mutate!
       @__flexr_compile_mutex.synchronize do
-        raise FrozenSpecificationError, "lexer specification is immutable after compilation" if
-          @__flexr_specification_frozen
+        if @__flexr_specification_frozen
+          hint = "; in a rule file, write settings such as %token_kind before the first %%, and rules after it" if @__flexr_generated
+          raise FrozenSpecificationError, "lexer specification is immutable after compilation#{hint}"
+        end
 
         yield
       end

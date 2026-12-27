@@ -483,7 +483,8 @@ module Flexr
       parsed = read_spec(spec)
       firstmatch = options.overrides.fetch(:backend, parsed.config[:backend]) == :firstmatch
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: firstmatch)
-      diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed)
+      diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed) +
+                    parsed.rule_file.body_diagnostics
       if options.grammar
         require_relative "grammar"
         diagnostics.concat(Grammar.diagnostics(parsed, options.grammar))

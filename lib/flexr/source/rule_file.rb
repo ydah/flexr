@@ -30,6 +30,9 @@ module Flexr
       HEADER = "# frozen_string_literal: true\nrequire \"flexr\"\n"
       SUPERCLASS = /^([ \t]*)class[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*<[ \t]*((?:::)?Flexr::Lexer)\b/
 
+      BODY_SETTING = /(?:(rule|use|state|all_states|on_eof)|emits|keywords|indentation|backend|token_kind|encoding|option|accel)(?=[ \t(]+[^\s=.|&])/
+      private_constant :BODY_SETTING
+
       attr_reader :source, :directive_locations
 
       def initialize(source, path:)
@@ -95,6 +98,25 @@ module Flexr
           next unless match[1] ? Lexer.respond_to?(name, true) : Lexer.method_defined?(name) || Lexer.private_method_defined?(name)
 
           [name, match.offset(2)]
+        end
+      end
+
+      # A generated lexer runs the class body after it loads its tables, too late for rules and settings.
+      # Warns instead of failing: Ruby text cannot show whether the class replaces such a method.
+      def body_diagnostics
+        start, indent = @body
+        body = @ruby.b.byteslice(start..)
+        body = body[/\A.*?(?=^#{indent}end\b)/m] || body
+        return [] unless (depth = body[/^[ \t]+(?=\S)/])
+
+        body.enum_for(:scan, /^#{depth}(#{BODY_SETTING})/n).filter_map do
+          name, rule = ::Regexp.last_match.captures
+          first = start + ::Regexp.last_match.begin(1)
+          next if body.match?(/\bdef\s+self\.#{name}\b/)
+
+          Diagnostics.warning("FLEXR-W029", "#{name} in the class body fails when the generated lexer loads",
+                              location: [first, first + name.bytesize],
+                              help: rule ? "write the rules between the two %% lines" : "write %#{name} before the first %% line")
         end
       end
 
@@ -538,6 +560,7 @@ module Flexr
           emit_rule(state, state == :initial ? indent : "#{indent}  ", line, *row)
           @edits << [*append_line("end", indent, line), ""] unless state == :initial
         end
+        @body = [@ruby.bytesize, header[1]]
         append(suffix, @offsets.last + prefix.bytesize)
         loader = [HEADER.index("require"), HEADER.bytesize - 1]
         data_start = Source.data_offset(@ruby)

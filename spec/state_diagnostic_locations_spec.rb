@@ -72,6 +72,39 @@ RSpec.describe "state diagnostic locations" do
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
   end
 
+  it "locates settings and rules in the class body" do
+    body = <<~RUBY
+      class BodyLexer < Flexr::Lexer
+        token_kind :struct
+        rule(/1/, emit: :N)
+        accel = 1
+        accel :mine
+        def self.accel(*) = nil
+        def helper
+          option :nested
+        end
+      end
+      option :outside
+    RUBY
+    File.binwrite(@path, "%%\n[a-z]+  emit :WORD\n%%\n#{body}")
+
+    _status, diagnostics = check
+    warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W029" }
+
+    source = File.binread(@path)
+    expect(warnings.map { |item| [source.byteslice(Range.new(*item["location"], true)), item.fetch("help")] }).to eq([
+      ["token_kind", "write %token_kind before the first %% line"],
+      ["rule", "write the rules between the two %% lines"]
+    ])
+  end
+
+  it "explains why a setting in the class body fails to load" do
+    File.binwrite(@path, "%%\n[a-z]+  emit :WORD\n%%\nclass BodyLexer < Flexr::Lexer\n  token_kind :struct\nend\n")
+    source = Flexr::Generator.new(@path).generate
+
+    expect { Module.new.module_eval(source) }.to raise_error(Flexr::FrozenSpecificationError, /%token_kind before the first %%/)
+  end
+
   it "renders the empty state's declaration through the CLI" do
     write_spec("%x empty\n%%\na  skip")
     output = StringIO.new
