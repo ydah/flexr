@@ -16,7 +16,7 @@ module Flexr
       TEXT = /text(?:\.(?:to_(?:[ifrcs]|sym)|(?:up|down|swap)case|capitalize|[lr]?strip|chomp|chop|hex|oct|length|(?:byte)?slice|delete(?:_prefix|_suffix)?|tr)\b(?:\(\s*(?:#{ARGUMENTS})?\s*\))?|\[#{ARGUMENTS}\])*/
       VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*|true|false|nil/
       EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
-      VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(?:#{VALUE}))?\s*\)?\z/
+      VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(#{VALUE}))?\s*\)?\z/
       private_constant :ENTERED_STATE, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
@@ -26,7 +26,7 @@ module Flexr
         steps = source.split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
           case statement.strip
           when emission
-            [:emit, ::Regexp.last_match(1).to_sym]
+            [:emit, *::Regexp.last_match.captures.compact.then { |type, value| [type.to_sym, *(value unless value == "text")] }]
           when "skip" then [:skip]
           when "pop", "pop_state" then [:pop]
           when /\A(push_state|push|begin_state)(?:\s+|\(\s*):([a-zA-Z_]\w*)\s*\)?\z/
@@ -34,6 +34,11 @@ module Flexr
           end
         end
         steps if steps.all?
+      end
+
+      # Like the action_steps of a rule, with the source of an emitted value that only reads the matched text.
+      def value_steps(rule)
+        rule.action_steps || steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, emission: VALUE_EMISSION)
       end
 
       # Warns instead of failing: Ruby text cannot show whether the statement runs.
@@ -51,8 +56,7 @@ module Flexr
       # With values: false, an action that emits another value than the text still has a known effect.
       def for_rule(rule, values: true)
         if rule.bind_action
-          steps = rule.action_steps
-          steps ||= steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, emission: VALUE_EMISSION) unless values
+          steps = values ? rule.action_steps : value_steps(rule)
           return unless steps
 
           emission = steps.reverse_each.find { |step| %i[emit skip].include?(step.first) }

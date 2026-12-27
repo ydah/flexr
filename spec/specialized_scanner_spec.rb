@@ -480,6 +480,35 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "batches values that only read the matched text" do
+    specification = <<~'RULES'
+      %x string
+      %%
+      "if"|"else"  emit :KEYWORD, text.to_sym
+      [a-z]+  emit :IDENT, "#{text}:#{text[0]}"
+      '[^']*'  { emit(:STRING, text[1...-1]) }
+      \"  begin_state :string; skip
+      <string>[^"]+  emit :QUOTED, text.strip.upcase
+      <string>\"  begin_state :initial; emit :END, 1
+      [0-9]+  emit :NUMBER, text.reverse
+      [ \n]+  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    with_lexer(specification) do |lexer|
+      scanner = lexer.new("#{"if else 'b ' \"  c\"\n" * 20}ab 'é' 12")
+      calls = 0
+      trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :next_token }
+      expected = [%i[KEYWORD if], %i[KEYWORD else], [:STRING, "b "], [:QUOTED, "C"], [:END, 1]] * 20
+
+      expect(trace.enable { scanner.tokens }).to eq(expected + [[:IDENT, "ab:a"], [:STRING, "é"], [:NUMBER, "21"]])
+      # Flexr does not know the effects of reverse.
+      expect(calls).to eq(2)
+      expect(scanner.text).to eq("12")
+    end
+  end
+
   it "changes states without leaving the batch" do
     specification = <<~'RULES'
       %x string comment

@@ -658,9 +658,11 @@ module Flexr
           save_context = "@__flexr_token_context = context"
           contexts = "contexts = #{actions.map { |entry| entry[1] }.inspect}.map { |type| self.class.__flexr_token_filters.context(type) }"
         end
-        # Rules that change the state have a branch each, and leave no type in FLEXR_BATCH_TYPES, because Parallel takes
-        # rules with a type for rules without other effects.
-        cases = actions.each_index.group_by { |index| actions[index].values_at(0, 3) + (actions[index][3] ? [index] : []) }.flat_map do |(kind, change), ids|
+        # Rules that change the state leave no type in FLEXR_BATCH_TYPES, because Parallel takes rules with a type for rules
+        # without other effects.
+        branches = actions.each_index.group_by { |index| actions[index].first == :expression || actions[index][3] ? index : actions[index].first }
+        cases = branches.each_value.flat_map do |ids|
+          kind, _, expression, change = actions[ids.first]
           match = ["when #{ids.join(', ')}", *(state_change(*change).map { |line| "  #{line}" } if change)]
           type = change ? actions[ids.first][1].inspect : "FLEXR_BATCH_TYPES[winner]"
           case kind
@@ -696,7 +698,7 @@ module Flexr
             RUBY
             [*match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value", type)]
           else
-            value = { text: "text", integer: "text.to_i", upcase: "text.upcase" }.fetch(kind)
+            value = { text: "text", integer: "text.to_i", upcase: "text.upcase", expression: expression }.fetch(kind)
             [*match, "  text = source.byteslice(position, ending - position)", *emission.call(value, type)]
           end
         end
@@ -753,7 +755,7 @@ module Flexr
         <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           FLEXR_BATCH_OWNER = self#{breaks}
           FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] unless entry[3] }.inspect}.freeze
-          FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] }.inspect}.freeze
+          FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] if entry.first == :literal }.inspect}.freeze
           FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
           private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
                            :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
@@ -849,7 +851,7 @@ module Flexr
       end
 
       # The chunk ends after the token, so that the next one starts with the tables of the new state.
-      def state_change(operation, state)
+      def state_change(operation, state = nil)
         change = {
           begin_state: ["@state = #{state.inspect}"], pop: ["@state = @state_stack.pop || :initial"],
           push: ["break if @state_stack.length >= @max_state_stack", "@state_stack << @state", "@state = #{state.inspect}"]

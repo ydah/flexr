@@ -341,7 +341,7 @@ module Flexr
 
         body = inline_simple_action(rule.action_source)
         match = BATCH_EMISSION.match(body) if body
-        next batch_state_change(parsed, rule) || [:fallback] unless match
+        next batch_steps(parsed, rule) || [:fallback] unless match
 
         kind, value = BATCH_VALUES.fetch(match[2])
         [kind, match[1].to_sym, value]
@@ -352,15 +352,18 @@ module Flexr
       actions if actions.any? { |kind,| kind != :fallback }
     end
 
-    # An action that changes the state once, and emits the text or skips it.
-    def batch_state_change(parsed, rule)
-      return if rule.channel || reject?(parsed)
+    # An action that skips the text or emits a value read from it, and changes the state at most once.
+    def batch_steps(parsed, rule)
+      steps = Source::ActionEffects.value_steps(rule)
+      return unless steps
 
-      effect = Source::ActionEffects.for_rule(rule)
-      return unless effect && effect.state_operations.size == 1
+      emissions, changes = steps.partition { |name,| %i[emit skip].include?(name) }
+      _, state = changes.first
+      return if changes.any? && (changes.size > 1 || rule.channel || reject?(parsed) || !(state.nil? || parsed.states.key?(state)))
 
-      operation, state = effect.state_operations.first
-      [effect.action == :emit ? :text : :skip, effect.token, nil, [operation, state]] if state.nil? || parsed.states.key?(state)
+      name, type, value = emissions.last
+      kind = value ? :expression : :text
+      [name == :emit ? kind : :skip, type, value, changes.first]
     end
 
     def generation_profile(parsed, compiled, optimize:)

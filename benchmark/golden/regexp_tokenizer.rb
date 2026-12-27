@@ -337,7 +337,7 @@ module Flexr
         best
       end
       FLEXR_BATCH_OWNER = self
-      FLEXR_BATCH_TYPES = [nil, nil, :ESCAPE, :CHAR_CLASS, :QUANTIFIER, :ALTERNATION, :GROUP_OPEN, :GROUP_CLOSE, :ANCHOR, :DOT, :LITERAL].freeze
+      FLEXR_BATCH_TYPES = [nil, :PROPERTY, :ESCAPE, :CHAR_CLASS, :QUANTIFIER, :ALTERNATION, :GROUP_OPEN, :GROUP_CLOSE, :ANCHOR, :DOT, :LITERAL].freeze
       FLEXR_BATCH_VALUES = [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil].freeze
       FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
       private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
@@ -421,7 +421,8 @@ module Flexr
           when 0
             nil
           when 1
-            break
+            text = source.byteslice(position, ending - position)
+            result << [FLEXR_BATCH_TYPES[winner], text.byteslice(3...-1)]
           when 2, 3, 4, 5, 6, 7, 8, 9, 10
             text = source.byteslice(position, ending - position)
             result << [FLEXR_BATCH_TYPES[winner], text]
