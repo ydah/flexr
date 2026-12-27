@@ -170,9 +170,10 @@ RSpec.describe "parallel lexing" do
     end
   end
 
-  # Workers scan slices, or join scans of the whole input in standalone lexers with struct tokens.
+  # Workers scan slices, or join scans of the whole input in lexers without a token batch.
   # A match that depends on text around it needs the whole input, and the serial loop is faster there.
-  [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:table, false, :struct, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 3],
+  [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:table, false, :struct, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 0],
+   [:table, true, :struct, "", 3], [:direct, true, :struct, "é+  [after_token: :WORD] emit :AFTER_WORD", 3],
    [:table, false, :array, "^é+  emit :LINE_START", 0], [:table, false, :array, "é+$  emit :LINE_END", 0],
    [:table, false, :array, "é+(?=!)  emit :MARKED", 0], [:table, false, :array, "\\Aé+  emit :FIRST", 0]].each do |backend, standalone, kind, extra, workers|
     it "matches a full scan in generated #{backend} mode with standalone=#{standalone}, #{kind} tokens and #{extra.inspect}" do

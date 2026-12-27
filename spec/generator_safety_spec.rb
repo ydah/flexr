@@ -143,6 +143,34 @@ RSpec.describe "generated artifact safety" do
     end
   end
 
+  it "leaves the token batch of a standalone lexer when a lexer overrides what it bypasses" do
+    Dir.mktmpdir("flexr-standalone-") do |directory|
+      path = File.join(directory, "lexer.flexr")
+      output = File.join(directory, "lexer.rb")
+      File.write(path, "%%\n[a-z]+  emit :WORD\n[ ]+  skip\n%%\nclass StandaloneBatch < Flexr::Lexer\nend\n")
+      Flexr::Generator.new(path, output: output, options: { standalone: true }).generate
+
+      script = <<~RUBY
+        load ARGV.fetch(0)
+        input = "ab cd " * 40
+        tokens = [[:WORD, "ab"], [:WORD, "cd"]] * 40
+        abort "no batch" unless StandaloneBatch.new(input).send(:__flexr_generated_token_batch) == tokens
+        abort "wrong tokens" unless StandaloneBatch.new(input).tokens == tokens
+        upcased = tokens.map { |type, value| [type, value.upcase] }
+        singleton = StandaloneBatch.new(input)
+        def singleton.emit(type, value = text) = super(type, value.upcase)
+        abort "singleton override skipped" unless singleton.tokens == upcased
+        Flexr::Runtime.class_eval do
+          alias_method :original_text, :text
+          def text = original_text.upcase
+        end
+        abort "patch skipped" unless StandaloneBatch.new(input).tokens == upcased
+      RUBY
+      _stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-W0", "-e", script, output)
+      expect(status).to be_success, stderr
+    end
+  end
+
   { "LF" => "\n", "CRLF" => "\r\n" }.each do |format, newline|
     it "embeds only the runtime core from #{format} sources for a compiled standalone lexer" do
       allow(File).to receive(:binread).and_call_original
@@ -169,8 +197,8 @@ RSpec.describe "generated artifact safety" do
           Flexr::Generator.new("lexer.flexr", output: output, options: { standalone: true }).generate
         end
 
-        # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 3 KiB for the generated next_token loop, 256 bytes for the expectation and location caches, and 1 KiB for loading an IO and finding character boundaries in invalid UTF-8.
-        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (25 * 1024) + 256 + 1024
+        # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 11 KiB for the generated next_token and tokens loops, 256 bytes for the expectation and location caches, and 1 KiB for loading an IO and finding character boundaries in invalid UTF-8.
+        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (33 * 1024) + 256 + 1024
         expect(incremental_bytes).to be < 14 * 1024
         expect(parallel_bytes).to be < 18 * 1024
         expect(tape_bytes).to be < 12 * 1024

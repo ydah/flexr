@@ -230,7 +230,7 @@ module Flexr
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
       stable_scan = profile.nil? && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !token_filters && !shortest_states&.any?
+      batch = batch_actions(parsed) if stable_scan && !token_filters && !shortest_states&.any?
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
@@ -285,7 +285,7 @@ module Flexr
       code_end = result.bytesize - parsed.data_bytesize
       separator = result.getbyte(code_end - 1) == 10 ? "\n" : "\n\n"
       result.bytesplice(code_end, 0, "#{separator}#{metadata.join("\n")}\n")
-      prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile) if standalone?(parsed)
+      prefix = standalone_prefix(parsed, compiled, parser_contexts: !contexts.nil?, profile: profile, batch: !batch.nil?) if standalone?(parsed)
       if @options[:isolate_runtime]
         require_relative "source/isolated_runtime"
         result = Source::IsolatedRuntime.render(result, prefix, parsed)
@@ -360,8 +360,8 @@ module Flexr
                                     patterns: @options[:profile], output: @output, optimize: optimize)
     end
 
-    def standalone_prefix(parsed, compiled, parser_contexts:, profile: nil)
-      source = embedded_runtime(parsed, compiled, parser_contexts: parser_contexts, profile: profile)
+    def standalone_prefix(parsed, compiled, parser_contexts:, profile: nil, batch: false)
+      source = embedded_runtime(parsed, compiled, parser_contexts: parser_contexts, profile: profile, batch: batch)
       <<~RUBY
         raise LoadError, "flexr requires Ruby 3.4 or newer" if RUBY_VERSION < "3.4"
         require "json"
@@ -632,8 +632,12 @@ module Flexr
       @options.fetch(:table_format, :packed).to_sym
     end
 
-    def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil)
+    def embedded_runtime(parsed, compiled, parser_contexts: false, profile: nil, batch: false)
       sources = embedded_runtime_sources(parsed, compiled, parser_contexts, profile)
+      if batch
+        core = sources.index("runtime/core.rb")
+        sources = [*sources.take(core), "runtime/batch_hooks.rb", "runtime/core.rb", "runtime/token_batch.rb", *sources.drop(core + 1)]
+      end
       scanners = embedded_scanners(parsed, sources)
       return "#{read_runtime_sources(sources)}\n#{scanners}" unless @legacy_ruby
 

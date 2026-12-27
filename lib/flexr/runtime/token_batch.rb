@@ -64,7 +64,8 @@ module Flexr
 
         # Batches keep to the default channel, leave out actions that could reject, and generated ones report their end to
         # the left context themselves.
-        passing = [Lookbehind]
+        passing = []
+        passing << Lookbehind if defined?(Lookbehind)
         passing << Channels if defined?(Channels)
         passing << Reject if defined?(Reject)
         passing << Keywords::Emission if defined?(Keywords::Emission) && !lexer.class.__flexr_config.options[:keyword_tables]

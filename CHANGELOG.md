@@ -7,7 +7,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- Standalone lexers use the same fast `next_token` loop as other generated lexers with the default `table` backend. With YJIT, simple rules scan about 1.5 times as fast, rules with `\b` about 2.7 times, and `%backend firstmatch` rules with `^` or `$` about 2.2 times. The file grows by about 3 KB. Run `flexr generate --standalone` again to get this.
+- Standalone lexers use the same fast loops as other generated lexers. With YJIT, `tokens` takes about a quarter of the time for simple rules, a sixth for rules with `\b`, and less than a third for `reject!` lexers and for `%backend firstmatch` rules with `^` or `$`; `next_token` takes about two thirds for simple rules. Struct tokens gain less, because most of their time goes into building the tokens. The file grows by about 11 KB. Run `flexr generate --standalone` again to get this.
+- `parallel_tokens` in standalone lexers uses these loops too. With struct tokens it was slower than `tokens`; now it is as fast or faster.
 - `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. The JSON example gets a file 5 KB smaller at about the same speed.
 
 ## [4.5.0](https://github.com/ydah/flexr/compare/v4.4.4...v4.5.0) - 2026-12-27
