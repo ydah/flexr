@@ -305,7 +305,7 @@ model is valid.
 
 A binary lexer reads bytes, so its rules cannot contain a character that UTF-8
 encodes as several bytes, such as `é` (`FLEXR-E018`). Write the bytes instead,
-as in `/\xC3\xA9/n`, or as `\xC3\xA9` without quotes in a rule file.
+as in `/\xC3\xA9/n`, or as `"\xC3\xA9"` in a rule file.
 
 ## `option(*values, max_backreference_expansion: nil)`
 

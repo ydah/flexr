@@ -121,7 +121,7 @@ A successful generation or check exits with 0. A compilation failure exits with 
 
 Write specifications in UTF-8. Put each `%%` separator on a line of its own. Blank lines and lines beginning with `#` after indentation are ignored in the declarations and rules. A definition can continue onto the next line with a trailing backslash.
 
-Separate a pattern from its action with spaces or tabs. Write a space inside a character class as `[ ]` or use a quoted string. Double quotes give literal meaning to punctuation, so `"+"` matches a plus sign. An unquoted `+` repeats the preceding atom.
+Separate a pattern from its action with spaces or tabs. Write a space inside a character class as `[ ]` or use a quoted string. Double quotes give literal meaning to punctuation, so `"+"` matches a plus sign. An unquoted `+` repeats the preceding atom. Double quotes also accept Ruby string escapes such as `\n`, `\e`, `\x00`, and `\u3042`.
 
 Patterns match at the current position. Write `[a-z]+` directly. A slash outside a quoted string or character class introduces [trailing context](#trailing-context). Use `"/"` for a literal slash. See [regexp compatibility](https://ydah.github.io/flexr/reference/regexp/) for supported Ruby constructs.
 

@@ -1292,7 +1292,7 @@ module Flexr
 
         bytes = char.bytes.map { |byte| format('\\x%02X', byte) }.join
         raise_diagnostic(diagnostic("FLEXR-E018", "character #{char.inspect} cannot be used with encoding BINARY",
-                                    help: "write its bytes as #{bytes} without quotes in a rule file, or as /#{bytes}/n in Ruby"))
+                                    help: "write its bytes as #{bytes} in a rule file, or as /#{bytes}/n in Ruby"))
       end
 
       def assign_codepoint(digits)

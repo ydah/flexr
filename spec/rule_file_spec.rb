@@ -356,4 +356,46 @@ RSpec.describe "lex-style rule files" do
       end
     end
   end
+
+  describe "escapes in quoted literals" do
+    def quoted_lexer(rules, head: "")
+      source = "#{head}%%\n#{rules}\n(?m:.)  emit :OTHER\n%%\nclass QuotedLexer < Flexr::Lexer\nend\n"
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "lexer.flexr")
+        File.write(path, source)
+        scope = Module.new
+        scope.module_eval(Flexr::Generator.new(path).generate, path)
+        scope.const_get(:QuotedLexer)
+      end
+    end
+
+    it "gives them the meaning they have in a Ruby string" do
+      {
+        '"\n\r\t\f\v\a\b\e"' => "\n\r\t\f\v\a\b\e", '"\0\x00\012"' => "\0\x00\012", '"\x41\xC3\xA9"' => "Aé",
+        '"\u3042\u{1F600 41}"' => "あ😀A", '"\"\\\."' => '"\\.', '"\e["[0-9]+m' => "\e[31m"
+      }.each do |pattern, text|
+        expect(quoted_lexer("#{pattern}  emit :HIT").new(text).tokens).to eq([[:HIT, text]]), pattern
+      end
+    end
+
+    it "accepts them in definitions, keywords, trailing context, and caseless rules" do
+      expect(quoted_lexer("{ESC}  emit :HIT", head: "ESC  \"\\e\"|\"\\x00\"\n").new("\e\0").tokens).to eq([[:HIT, "\e"], [:HIT, "\0"]])
+      expect(quoted_lexer("[a-z]+  emit :WORD", head: "%keywords WORD \"\\x69f\"\n").new("if").tokens).to eq([[:IF, "if"]])
+      expect(quoted_lexer('"a"/"\f"  emit :HIT').new("a\f").tokens).to eq([[:HIT, "a"], [:OTHER, "\f"]])
+      expect(quoted_lexer('"\x41\f"  emit :HIT', head: "%option caseless\n").new("a\f").tokens).to eq([[:HIT, "a\f"]])
+    end
+
+    it "matches single bytes in binary lexers" do
+      lexer = quoted_lexer('"a.\xFF"+"b"  emit :HIT', head: "%encoding BINARY\n")
+      expect(lexer.new("a.\xFF\xFFb".b).tokens).to eq([[:HIT, "a.\xFF\xFFb".b]])
+      expect(lexer.new("ax\xFFb".b).tokens.map(&:first)).to eq(%i[OTHER OTHER OTHER OTHER])
+    end
+
+    it "rejects incomplete escapes and invalid text" do
+      { '"\x"' => /invalid \\x escape/, '"\u12"' => /invalid \\u escape/, '"\u{110000}"' => /invalid Unicode codepoint/,
+        '"\ud800"' => /invalid Unicode codepoint/, '"\xE9"' => /not valid UTF-8/ }.each do |pattern, message|
+        expect { quoted_lexer("#{pattern}  emit :HIT") }.to raise_error(Flexr::CompileError, message), pattern
+      end
+    end
+  end
 end

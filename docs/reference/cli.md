@@ -41,8 +41,10 @@ end
 
 On `a: b`, the generated lexer emits `LABEL`, `COLON`, and `NAME`.
 The slash tests the following pattern and leaves its input for the next
-rule. Double quotes match literal text. Use `{NAME}` to refer to an
-earlier pattern. Declare an exclusive state with `%x NAME`, switch to it
+rule. Double quotes match literal text. Inside them, `\n`, `\r`, `\t`, `\f`,
+`\v`, `\a`, `\b`, `\e`, `\0`, `\xHH`, `\uHHHH`, and `\u{...}` mean the same as
+in a Ruby string, and a backslash before any other character is dropped. Use
+`{NAME}` to refer to an earlier pattern. Declare an exclusive state with `%x NAME`, switch to it
 in an action with `begin_state :NAME`, and prefix its rules with `<NAME>`.
 Use `<NAME><<EOF>>` for its end-of-input action. Flexr applies its usual
 longest-match policy and breaks ties by priority, then rule order.

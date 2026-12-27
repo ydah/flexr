@@ -39,13 +39,15 @@ RSpec.describe "characters in rules of binary lexers" do
       source = "%%encoding BINARY\n%%%%\n%s  emit :HIT\n%%%%\nclass BinaryCharacter < Flexr::Lexer\nend\n"
       File.write(path, format(source, '"é"'))
       expect { Flexr::Generator.new(path).generate }.to raise_error(Flexr::CompileError) { |error|
-        expect(error.diagnostic.help).to include('\xC3\xA9 without quotes in a rule file')
+        expect(error.diagnostic.help).to include('\xC3\xA9 in a rule file')
       }
 
-      File.write(path, format(source, '\xC3\xA9'))
-      scope = Module.new
-      scope.module_eval(Flexr::Generator.new(path).generate, path)
-      expect(scope.const_get(:BinaryCharacter).new("é".b).tokens).to eq([[:HIT, "é".b]])
+      ['\xC3\xA9', '"\xC3\xA9"'].each do |pattern|
+        File.write(path, format(source, pattern))
+        scope = Module.new
+        scope.module_eval(Flexr::Generator.new(path).generate, path)
+        expect(scope.const_get(:BinaryCharacter).new("é".b).tokens).to eq([[:HIT, "é".b]])
+      end
     end
   end
 end

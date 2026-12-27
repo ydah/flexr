@@ -7,7 +7,12 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Upgrade from 4.4
 
-- A lexer with `encoding BINARY` no longer compiles if a rule contains a character that UTF-8 encodes as several bytes, such as `"é"`. Write its bytes instead: `\xC3\xA9` without quotes in a rule file, or `/\xC3\xA9/n` in Ruby. If you used `"é"` to match the single byte `E9`, write `\xE9` or `/\xE9/n`.
+- In a rule file, `\f`, `\v`, `\a`, `\b`, `\e`, `\0`, `\x`, and `\u` inside double quotes now mean what they mean in a Ruby string. Before, Flexr dropped the backslash, so `"\f"` matched the letter `f`. If a rule relies on that, remove the backslash before you run `flexr generate`. For a literal backslash, write `\\`.
+- A lexer with `encoding BINARY` no longer compiles if a rule contains a character that UTF-8 encodes as several bytes, such as `"é"`. Write its bytes instead: `"\xC3\xA9"` in a rule file, or `/\xC3\xA9/n` in Ruby. If you used `"é"` to match the single byte `E9`, write `"\xE9"` or `/\xE9/n`.
+
+### Escapes in quoted literals
+
+- Rule files accept `\xHH`, `\uHHHH`, `\u{...}`, `\0`, and the control escapes above in double quotes, so `"\e["` matches a terminal escape sequence and `"\x00"` a NUL byte. This applies to patterns, definitions, `%keywords`, and rule options. An incomplete `\x` or `\u`, or bytes that are not valid UTF-8 in a UTF-8 lexer, report `FLEXR-E010`.
 
 ### Characters in binary lexers
 

@@ -24,7 +24,8 @@ module Flexr
       NAME = /[A-Z][a-zA-Z0-9_]*/
       STATE = /[a-zA-Z_][a-zA-Z0-9_]*/
       QUOTED = /"(?:\\.|[^"\\])*"/
-      ESCAPES = { "n" => "\n", "r" => "\r", "t" => "\t" }.freeze
+      ESCAPES = { "n" => "\n", "r" => "\r", "t" => "\t", "f" => "\f", "v" => "\v", "a" => "\a", "b" => "\b", "e" => "\e" }.freeze
+      ESCAPE = /\\(?:x(\h{1,2})|u(\h{4})|u\{\s*(\h+(?:\s+\h+)*)\s*\}|(0[0-7]{0,2})|(.))/mn
 
       HEADER = "# frozen_string_literal: true\nrequire \"flexr\"\n"
       SUPERCLASS = /^([ \t]*)class[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*<[ \t]*((?:::)?Flexr::Lexer)\b/
@@ -272,8 +273,33 @@ module Flexr
         result
       end
 
+      # Escapes mean what they mean in a Ruby string. Bytes that a binary lexer names with \x come back as a binary string.
       def unquote(string)
-        string[1...-1].gsub(/\\(.)/) { ESCAPES.fetch(::Regexp.last_match(1)) { ::Regexp.last_match(1) } }
+        bytes = codepoints = false
+        text = string[1...-1].b.gsub(ESCAPE) do
+          byte, short, long, octal, char = ::Regexp.last_match.captures
+          if byte || octal
+            value = byte ? byte.hex : octal.oct
+            bytes ||= value > 0x7f
+            value.chr
+          elsif short || long
+            codepoints = true
+            (short || long).split.map { |digits| codepoint(digits.hex) }.join
+          else
+            fail_at("invalid \\#{char} escape in a quoted literal") if %w[x u].include?(char)
+            ESCAPES.fetch(char, char)
+          end
+        end
+        return text if bytes && !codepoints && string.ascii_only? && @config[:encoding] == Encoding::BINARY
+
+        text.force_encoding(Encoding::UTF_8)
+        fail_at("quoted literal #{string} is not valid UTF-8") unless text.valid_encoding?
+        text
+      end
+
+      def codepoint(value)
+        fail_at("invalid Unicode codepoint in a quoted literal") if value > 0x10ffff || value.between?(0xd800, 0xdfff)
+        [value].pack("U").b
       end
 
       def attribute_value(scanner)
@@ -389,7 +415,7 @@ module Flexr
         until scanner.eos? || scanner.check(%r{[ \t/]})
           if (quoted = scanner.scan(QUOTED))
             literal = unquote(quoted)
-            parts << [:literal, literal]
+            parts << (literal.encoding == Encoding::BINARY ? [:regex, byte_source(literal)] : [:literal, literal])
           elsif scanner.peek(1) == '"'
             fail_at("unterminated quoted literal")
           elsif scanner.scan("[")
@@ -426,6 +452,11 @@ module Flexr
         return unless parts.size > 1 && parts.size.odd?
         return unless parts.each_with_index.all? { |(kind, _), i| kind == (i.even? ? :literal : :or) }
         parts.filter_map { |kind, text| text if kind == :literal }
+      end
+
+      # Ruby reads a binary string in a generated file as UTF-8, so bytes become a regexp.
+      def byte_source(literal)
+        literal.each_char.map { |char| char.ascii_only? ? ::Regexp.escape(char) : format('\\x%02X', char.ord) }.join.encode(Encoding::UTF_8)
       end
 
       def regex_source(parts)
