@@ -9,7 +9,12 @@ module Flexr
       STATES = [SOURCE_START, AFTER_LF, OTHER].freeze
 
       Graph = Data.define(:transitions, :ec) do
+        # For each byte, the state after it if every state leads there, so that no earlier byte matters.
+        attr_reader :settled
+
         def initialize(transitions:, ec:)
+          after = transitions.transpose.map { |states| states.first if states.min == states.max }
+          @settled = ec.map { |byte_class| after[byte_class] }.freeze
           super(transitions: transitions.map(&:freeze).freeze, ec: ec.freeze)
         end
 

@@ -16,6 +16,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Performance
 
 - Lexers with `reject!` scan the rules that only emit or skip about as fast as other lexers. A generated lexer that reaches a `reject!` rule every 100 tokens scans about 5 times as fast with YJIT. Run `flexr generate` again to get this. Standalone lexers and lexers defined in Ruby gain less.
+- Rules with `\b`, `\B`, or lookbehind find their context from the previous byte when that byte decides it, instead of reading the last token again. In a generated lexer with `\b`, `next_token` and streams take about half the time with YJIT, and `tokens` about two thirds. Run `flexr generate` again to get all of this.
 
 ## [4.4.4](https://github.com/ydah/flexr/compare/v4.4.3...v4.4.4) - 2026-12-27
 

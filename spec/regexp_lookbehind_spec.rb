@@ -166,6 +166,34 @@ RSpec.describe "regexp lookbehind" do
     ["ab", StringIO.new("ab")].each { |input| expect(lexer.new(input).tokens).to eq([[:OTHER, "a"], [:B, "b"]]) }
   end
 
+  it "looks past the previous byte in generated scan loops when that byte does not decide the context" do
+    Dir.mktmpdir("flexr-lookbehind-") do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~'RUBY')
+        %%
+        (?<=ab)c  emit :AFTER_AB
+        (?<=é)x   emit :AFTER_E
+        \bz       emit :BOUNDARY
+        (?m:.)    emit :OTHER
+        %%
+        class PreviousByte < Flexr::Lexer
+        end
+      RUBY
+      scope = Module.new
+      scope.module_eval(Flexr::Generator.new(path).generate, path)
+      lexer = scope.const_get(:PreviousByte)
+
+      # The bytes before the two z's end alike, but only é is a word character. The same holds for é and © before x.
+      input = "abc bbc éx ©x éz ©z z" * 20
+      kinds = %i[OTHER OTHER AFTER_AB OTHER OTHER OTHER OTHER OTHER OTHER AFTER_E OTHER OTHER OTHER OTHER
+                 OTHER OTHER OTHER OTHER BOUNDARY OTHER BOUNDARY] * 20
+      expect(lexer.new(input).tokens.map(&:first)).to eq(kinds)
+      scanner = lexer.new(input)
+      expect(Array.new(kinds.size) { scanner.next_token.first }).to eq(kinds)
+      expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens.map(&:first)).to eq(kinds)
+    end
+  end
+
   it "keeps variable-width lookbehind in generated and standalone lexers" do
     Dir.mktmpdir("flexr-lookbehind-") do |directory|
       spec = File.join(directory, "lexer.flexr")

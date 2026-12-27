@@ -62,6 +62,9 @@ module Flexr
         end
 
         def left_state_at(graph, ending)
+          settled = graph.settled[getbyte(ending - 1)] if ending > base_offset
+          return settled if settled
+
           prefix = @left_prefixes.fetch(graph)
           return graph.advance(self, prefix.base_state, base_offset, ending) if @live_left_input
           if ending < prefix.cursor
@@ -124,6 +127,10 @@ module Flexr
             @replay_prefix = left_bytes_at(ending, @replay_bytes) if @replay_bytes
             @left_prefixes.each do |graph, prefix|
               prefix.base_state = left_state_at(graph, ending)
+              next unless prefix.cursor < ending
+
+              prefix.cursor = ending
+              prefix.state = prefix.base_state
             end
           end
           super

@@ -453,7 +453,24 @@ module Flexr
       def left_context? = compiled.machines.each_value.any? { |machine| machine.dfa.starts }
 
       # With left context, the previous character selects the start state.
-      def dfa_start = left_context? ? "__flexr_dfa_start(start, position)" : "start"
+      def dfa_start
+        return "start" unless left_context?
+
+        "(position.positive? && table.last[source.getbyte(position - 1)]) || __flexr_dfa_start(start, position)"
+      end
+
+      # The start state after each byte, or nil where earlier bytes also matter.
+      def starts_after_source
+        <<~RUBY.gsub(/^(?!\A)/, "    ").chomp
+          starts = dfa.starts
+          starts_after = if (graph = dfa.left_context)
+            after = graph.transitions.transpose.map { |lefts| starts[lefts.first] if lefts.min == lefts.max }
+            graph.ec.map { |byte_class| after[byte_class] }
+          else
+            ::Array.new(256) { |byte| starts ? starts[byte == 0x0a ? 1 : 2] : dfa.start }
+          end
+        RUBY
+      end
 
       def conditional_ends? = compiled.machines.each_value.any? { |machine| Runtime::ScanKernel.conditional_ends?(machine.dfa) }
 
@@ -659,6 +676,7 @@ module Flexr
         if left_context?
           left = <<~RUBY.gsub(/^(?!\A)/, "  ")
             starts = start.starts
+            starts_after = tables.last
             if (graph = start.left_context)
               left_rows = graph.transitions
               left_classes = graph.ec
@@ -667,7 +685,10 @@ module Flexr
             end
           RUBY
           select_start = <<~RUBY.gsub(/^(?!\A)/, "    ")
-            if graph
+            current = position.positive? && starts_after[source.getbyte(position - 1)]
+            if current
+              nil
+            elsif graph
               while left_end < position
                 left = left_rows[left][left_classes[source.getbyte(left_end)]]
                 left_end += 1
@@ -811,7 +832,8 @@ module Flexr
             tables = __flexr_compiled.machines.transform_values do |machine|
               dfa = machine.dfa
               #{winners.gsub("\n", "\n    ")}
-              [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}#{', __flexr_generated_trails(machine)' if trailing?}].freeze
+              #{starts_after_source if left_context?}
+              [#{left_context? ? 'dfa' : 'dfa.start'}, winners.freeze, #{tables}#{', __flexr_generated_trails(machine)' if trailing?}#{', starts_after.freeze' if left_context?}].freeze
             end.freeze
             @__flexr_generated_tables = tables if !frozen? && ::Ractor.main?
             tables
@@ -837,7 +859,7 @@ module Flexr
               return false if position >= limit || @halted || @pending || @more_start || @__flexr_pending_inputs
 
               scan_state = @state
-              #{locals} = #{'table = ' if trailing?}tables.fetch(scan_state)
+              #{locals} = #{'table = ' if trailing? || left_context?}tables.fetch(scan_state)
               #{select_winners}
               #{select_policy}
               current = #{dfa_start}
