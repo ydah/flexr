@@ -85,6 +85,30 @@ The module also exports `TOKEN_TYPES`, `STATES`, and `FlexrLexError`.
 Integers outside JavaScript's safe integer range use `BigInt`. Ruby symbols
 use `Symbol.for`. A byte slice that splits UTF-8 returns a `Uint8Array`.
 
+## Use the module in TypeScript
+
+Write the declarations next to the module with `--dts`. TypeScript finds
+`lexer.d.mts` when you import `./lexer.mjs`.
+
+```sh
+flexr generate lexer.flexr --target js -o lexer.mjs --dts lexer.d.mts
+```
+
+A check of `token.type` also narrows `token.value`. For a rule with the action
+`emit :FLOAT, text.to_f`, the value is a `number`:
+
+```ts
+import { createLexer, type Token } from "./lexer.mjs";
+
+function show(token: Token): string {
+  return token.type === "FLOAT" ? token.value.toFixed(2) : String(token.value);
+}
+```
+
+The compiler reports a token type, state, or channel that the lexer does not
+have. Add `--check` to the command in CI to find declarations that are out of
+date.
+
 ## Handle errors
 
 By default, an unmatched byte throws `FlexrLexError`. Its `code` is

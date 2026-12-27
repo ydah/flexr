@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Use a generated JavaScript lexer in TypeScript
+
+- `flexr generate --target js --dts lexer.d.mts` writes TypeScript declarations for the module. A check of `token.type` narrows `token.value`, and the compiler reports unknown token types, states, and channels. See [Use the module in TypeScript](https://github.com/ydah/flexr/blob/main/docs/how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript).
+
 ### Clearer errors
 
 - `LexError` names the character when the unmatched byte starts one outside ASCII, as in `unexpected byte "\xC3" of "é" (U+00E9)`. Before, the message was `unexpected byte "\xC3"`. Generated JavaScript lexers use the same message.

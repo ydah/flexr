@@ -105,6 +105,7 @@ module Flexr
       "--recognizer" => [%i[generate], "generation"],
       "--target-ruby" => [%i[generate], "generation"],
       "--rbs" => [%i[generate], "generation"],
+      "--dts" => [%i[generate], "generation"],
       "--check" => [%i[generate], "generation"],
       "--base" => [%i[diff], "diff"],
       "--target" => [%i[check generate], "check or generation"],
@@ -229,6 +230,8 @@ module Flexr
           options.set(:racc_grammar, required_argument!(args, argument))
         when "--rbs"
           options.set(:rbs, required_argument!(args, argument))
+        when "--dts"
+          options.set(:dts, required_argument!(args, argument))
         when "--check"
           command_args[:check] = true
         when "--verify"
@@ -978,6 +981,7 @@ module Flexr
               --lrama-grammar PATH    Generate parser-state contexts or check their ambiguity
               --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
               --rbs PATH              write an RBS signature for the lexer (generate only)
+              --dts PATH              write TypeScript declarations for a --target js lexer (generate only)
               --check                 fail if a generated file is missing or out of date; write nothing (generate only)
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)

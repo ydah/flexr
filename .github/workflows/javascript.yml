@@ -31,6 +31,7 @@ jobs:
         node: ["22", "24"]
     env:
       FLEXR_REQUIRE_NODE: "1"
+      FLEXR_REQUIRE_TYPESCRIPT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,5 +44,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: node --version
-      - run: bundle exec rspec spec/portability_spec.rb spec/javascript_target_spec.rb
+      - run: npm ci --prefix spec/support/typescript --ignore-scripts
+      - run: bundle exec rspec spec/portability_spec.rb spec/javascript_target_spec.rb spec/javascript_declarations_spec.rb
       - run: bundle exec rake js:conformance

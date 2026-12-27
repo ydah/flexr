@@ -1,0 +1,7 @@
+{
+  "name": "flexr-typescript-tests",
+  "private": true,
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}

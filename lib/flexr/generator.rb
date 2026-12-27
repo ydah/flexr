@@ -83,13 +83,14 @@ module Flexr
       validate_ruby_regexp_options! if @options[:ruby_regexp]
       validate_recognizer_options! if @options[:recognizer]
       return generate_javascript if @options[:target].to_s == "js"
+      raise ArgumentError, "--dts requires --target js" if @options[:dts]
       raise ArgumentError, "choose one parser grammar: --lrama-grammar or --racc-grammar" if
         @options[:lrama_grammar] && @options[:racc_grammar]
 
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
       grammar = @options[:lrama_grammar] || @options[:racc_grammar]
       ArtifactWriter.ensure_distinct!(grammar, @output) if @output && grammar
-      ensure_distinct_signature!(grammar)
+      ensure_distinct_signature!(:rbs, grammar)
       @legacy_ruby = legacy_target
       parsed = read_spec
       validate_legacy_source!(parsed) if @legacy_ruby
@@ -123,11 +124,11 @@ module Flexr
       parsed
     end
 
-    def ensure_distinct_signature!(grammar)
-      return unless (signature = @options[:rbs])
+    def ensure_distinct_signature!(option, grammar = nil)
+      return unless (signature = @options[option])
 
       [@path, grammar].compact.each { |input| ArtifactWriter.ensure_distinct!(input, signature) }
-      raise ArgumentError, "--rbs and the generated lexer must use different paths" if
+      raise ArgumentError, "--#{option} and the generated lexer must use different paths" if
         @output && File.expand_path(signature) == File.expand_path(@output)
     end
 
@@ -146,6 +147,7 @@ module Flexr
 
       require_relative "javascript"
       ArtifactWriter.ensure_distinct!(@path, @output) if @output
+      ensure_distinct_signature!(:dts)
       parsed = read_spec
       compiled = compile_parsed(parsed)
       @diagnostics = Array(compiled.diagnostics)
@@ -159,8 +161,10 @@ module Flexr
         raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
       end
       @diagnostics.concat(portability.diagnostics)
-      result = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed)).source
+      mod = JavaScript::Module.new(parsed, compiled, portability, backend: effective_backend(parsed))
+      result = mod.source
       write(@output, result) if @output
+      write(@options[:dts], mod.declarations) if @options[:dts]
       result
     end
 
