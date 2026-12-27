@@ -22,7 +22,8 @@ module Flexr
         return super if fast_path?(machine) || @lexer.scan_steps_guarded? || @lexer.token_limit_required? ||
           @scan_source.bytesize - position > @lexer.max_lookahead_size || position >= @scan_source.bytesize
 
-        scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine)) || super
+        match = scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine))
+        match.nil? ? super : match || nil
       end
 
       private

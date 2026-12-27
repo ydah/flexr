@@ -34,9 +34,9 @@ module Flexr
         interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity, starts: {}.compare_by_identity,
                                                 filtered: {}.compare_by_identity })
         config = lexer_class.__flexr_config
-        if config.backend != :firstmatch && !config.options[:shortest_states]
+        unless config.options[:shortest_states] || (config.backend == :firstmatch && lexer_class.__flexr_token_filters)
           interpreter.include(Collection)
-          interpreter.include(SingleMachine) if compiled.machines.one? && compiled.rules.none?(&:trailing) &&
+          interpreter.include(SingleMachine) if config.backend != :firstmatch && compiled.machines.one? && compiled.rules.none?(&:trailing) &&
             !lexer_class.__flexr_token_filters
         end
         interpreter.prepend(SharedTables)
@@ -82,7 +82,7 @@ module Flexr
           progress[3, 2] = line, column if progress.size > 3
           machine = unfiltered_machines.fetch(@lexer.state)
           return unless (name = collector(machine))
-          return if @scan_source.bytesize > @lexer.max_lookahead_size && !fast_path?(machine)
+          return if @scan_source.bytesize > @lexer.max_lookahead_size && (@config.backend == :firstmatch || !fast_path?(machine))
 
           types = token_types
           nil while __send__(name, machine, @scan_source, types, result, progress)
@@ -96,19 +96,41 @@ module Flexr
         def collector(machine)
           collectors = self.class::SHARED_TABLES[:collectors]
           collectors.fetch(machine) do
-            filters = @lexer.class.__flexr_token_filters
+            filters = !@lexer.class.__flexr_token_filters.nil?
+            next collectors[machine] = define_collector(:collect_matched_tokens) { ScanKernel.match_collection } if matches_by_method?(machine)
+
             conditions = !fast_path?(machine)
             next collectors[machine] = false if (machine.whole_tokens && !filters) || (conditions && !collects_conditions?(machine))
 
             layout = SpecializedScanners.layout(machine.dfa)
-            name = :"collect_#{layout}_#{'conditional_' if conditions}tokens"
-            unless respond_to?(name)
-              source = ScanKernel.collection_source(layout, name: name, struct: @config.token_kind == :struct, conditions: conditions,
-                                                            filters: filters, binary: @config.encoding == Encoding::BINARY)
-              self.class.class_eval(source, __FILE__, __LINE__)
+            collectors[machine] = define_collector(:"collect_#{layout}_#{'conditional_' if conditions}tokens") do
+              ScanKernel.table_collection(layout, conditions: conditions, filters: filters)
             end
-            collectors[machine] = name
           end
+        end
+
+        def define_collector(name)
+          unless respond_to?(name)
+            source = ScanKernel.collection_source(name: name, struct: @config.token_kind == :struct,
+                                                  binary: @config.encoding == Encoding::BINARY, **yield)
+            self.class.class_eval(source, __FILE__, __LINE__)
+          end
+          name
+        end
+
+        # Firstmatch rules and rules with followed_by: have methods that match them at a position.
+        def matches_by_method?(machine)
+          return true if @config.backend == :firstmatch
+          return false if @lexer.class.__flexr_token_filters || !last_acceptance_input?
+
+          rules = machine.dfa.rule_ids.map { |index| @rules.fetch(index) }
+          rules.any?(&:trailing) && rules.none? { |rule| rule.pattern_conditions.any? { |condition| condition&.bol_only } }
+        end
+
+        def batch_match(machine, position)
+          return scan_plain_rules(machine, @lexer.buffer, position) if @config.backend == :firstmatch
+
+          scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine))
         end
 
         def collects_conditions?(machine)

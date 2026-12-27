@@ -795,7 +795,11 @@ RSpec.describe "specialized scanner" do
       line_end: proc { rule(/[a-z]+$/, emit: :LAST) }, lookbehind: proc { rule(/(?<=\()[a-z]+/, emit: :ARGUMENT) },
       lookahead: proc { rule(/[a-z]+(?=\()/, emit: :CALL) },
       filter: proc { rule(/if/, not_after_token: %i[WORD BANG], emit: :IF) },
-      filtered_condition: proc { rule(/if\b/, after_token: [nil, :PAREN], emit: :IF) }
+      filtered_condition: proc { rule(/if\b/, after_token: [nil, :PAREN], emit: :IF) },
+      trailing: proc { rule(/[a-z]+/, followed_by: /\(/, emit: :CALL) },
+      firstmatch: proc { backend :firstmatch
+ rule(/^if/, emit: :FIRST)
+ rule(/[a-z]+$/, emit: :LAST) }
     }
     rules.each do |name, definition|
       %i[array struct].each do |kind|
@@ -821,6 +825,25 @@ RSpec.describe "specialized scanner" do
         expect(executed).to be <= 80, name.to_s
       end
     end
+  end
+
+  it "reads unfinished literals once in lexers with followed_by:" do
+    klass = Class.new(Flexr::Lexer) do
+      rule(/zz/, followed_by: / q/, emit: :MARK)
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/ +/, skip: true)
+      rule(%r{/\*([^*]|\*+[^*/])*\*+/}, emit: :COMMENT)
+    end
+    klass.new("a").tokens
+    transitions = [50, 100].map do |count|
+      calls = 0
+      trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :transition }
+      tokens = trace.enable { klass.new("a b /* " * count, error_mode: :token).tokens }
+      expect(tokens.size).to eq(count * 4)
+      calls
+    end
+
+    expect(transitions.last).to be < transitions.first * 3
   end
 
   it "leaves the runtime batch when a block replaces a method of its lexer" do

@@ -44,7 +44,7 @@ module Flexr
         scanner.pos = position
         rules.each do |regexp, rule, contextual, anchors|
           return false unless regexp
-          next if anchors&.bol_only && !@lexer.beginning_of_line?
+          next if anchors&.bol_only && !@lexer.__flexr_beginning_of_line_at?(position, @lexer.byte_pos)
 
           return false if contextual && buffer.bytesize - position > @lexer.max_lookahead_size
 

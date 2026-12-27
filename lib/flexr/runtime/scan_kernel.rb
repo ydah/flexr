@@ -122,42 +122,13 @@ module Flexr
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
-      def collection_source(layout, name:, struct:, binary: false, conditions: false, filters: false)
-        lazy = layout == :lazy
-        type = "types[winner.rule_index]"
-        setup = []
-        setup.push("  starts = starts_after(machine)", "  buffer = @lexer.buffer") if conditions
-        # Rules of other contexts only leave the acceptances of the DFA.
-        if filters
-          setup.push("  contexts = token_contexts", "  dfas = filtered_dfas(machine)", "  context = @lexer.__flexr_token_context",
-                     "  dfa = dfas[context]", "  accepts = dfa.accepts")
-          follow = ["if (following = contexts[winner.rule_index]) && following != context", "  context = following",
-                    "  dfa = dfas[context]", "  accepts = dfa.accepts", "end"]
-          save = '  @lexer.instance_variable_set(:@__flexr_token_context, context)'
-        end
-        lines = ["def #{name}(machine, source, types, result, progress)",
-                 "  dfa = machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
-                 *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(machine, #{lazy})",
+      # `find` sets rule_index and ending for a position, or breaks.
+      def collection_source(name:, struct:, find:, head: [], follow: [], save: [], binary: false)
+        lines = ["def #{name}(machine, source, types, result, progress)", *indent(head),
                  "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
-                 "  stop = position + 256", "  stop = limit if stop > limit", *setup, "  while position < stop"]
-        if conditions
-          lines << "    current = (position.positive? && starts[source.getbyte(position - 1)]) || @lexer.__flexr_dfa_start(dfa, position)"
-          accept = ["next unless acceptance", "winner = acceptance", "winner_state = current", "winner_end = cursor"]
-        else
-          lines << "    current = start"
-        end
-        lines.push("    cursor = position", "    winner = nil")
-        lines.concat(loop_source(layout: lazy ? :rows : layout, backup: true, indent: "    ", lexer: "@lexer.", accept: accept, tail: [],
-                                 lazy: ("backup_memo_states_for(machine, true)" if lazy)))
+                 "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop"]
         emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
-        body = ["break unless winner"]
-        if conditions
-          body.push("if winner.bol_only || winner.end_anchor", "  bol = position.zero? || source.getbyte(position - 1) == 0x0a",
-                    "  winner = accepts[winner_state].find do |entry|",
-                    "    (!entry.bol_only || bol) && entry.valid_end_at?(buffer, winner_end, @lexer, @rules[entry.rule_index], position)",
-                    "  end", "  break unless winner", "end")
-        end
-        body.push("type = #{type}", "break if type == false", "ending = winner_end")
+        body = [*find, "type = types[rule_index]", "break if type == false"]
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
                   "last_start = position", "position = ending", *follow)
@@ -165,7 +136,43 @@ module Flexr
         lines.concat(indent(indent(body)))
         lines.push("  end", "  progress[0] = position", "  progress[1] = last_start", "  progress[2] = text")
         lines.push("  progress[3] = line", "  progress[4] = column", "  progress[5] = plain") if struct
-        lines.push(*save, "  position >= stop && position < limit", "end").join("\n")
+        lines.push(*indent(save), "  position >= stop && position < limit", "end").join("\n")
+      end
+
+      # The parts of a collection that walks the tables of a machine.
+      def table_collection(layout, conditions:, filters:)
+        lazy = layout == :lazy
+        head = ["dfa = machine.dfa", "accepts = dfa.accepts", "start = dfa.start", *INTERPRETER_LAYOUTS.fetch(layout).last,
+                "memo_states = backup_memo_states_for(machine, #{lazy})"]
+        current = "start"
+        if conditions
+          head.push("starts = starts_after(machine)", "buffer = @lexer.buffer")
+          current = "(position.positive? && starts[source.getbyte(position - 1)]) || @lexer.__flexr_dfa_start(dfa, position)"
+          accept = ["next unless acceptance", "winner = acceptance", "winner_state = current", "winner_end = cursor"]
+          resolve = ["if winner.bol_only || winner.end_anchor", "  bol = position.zero? || source.getbyte(position - 1) == 0x0a",
+                     "  winner = accepts[winner_state].find do |entry|",
+                     "    (!entry.bol_only || bol) && entry.valid_end_at?(buffer, winner_end, @lexer, @rules[entry.rule_index], position)",
+                     "  end", "  break unless winner", "end"]
+        end
+        if filters
+          # Rules of other contexts only leave the acceptances of the DFA.
+          head.push("contexts = token_contexts", "dfas = filtered_dfas(machine)", "context = @lexer.__flexr_token_context",
+                    "dfa = dfas[context]", "accepts = dfa.accepts")
+          follow = ["if (following = contexts[rule_index]) && following != context", "  context = following",
+                    "  dfa = dfas[context]", "  accepts = dfa.accepts", "end"]
+          save = ["@lexer.instance_variable_set(:@__flexr_token_context, context)"]
+        end
+        find = ["current = #{current}", "cursor = position", "winner = nil",
+                *loop_source(layout: lazy ? :rows : layout, backup: true, lexer: "@lexer.", accept: accept, tail: [],
+                             lazy: ("backup_memo_states_for(machine, true)" if lazy)),
+                "break unless winner", *resolve, "rule_index = winner.rule_index", "ending = winner_end"]
+        { head: head, find: find, follow: follow || [], save: save || [] }
+      end
+
+      # The parts of a collection that calls batch_match, which leaves empty matches to next_token.
+      def match_collection
+        { find: ["match = batch_match(machine, position)", "break unless match && match.end_pos > position",
+                 "rule_index = match.rule.index", "ending = match.end_pos"] }
       end
 
       BUFFER_CONDITION = "cursor < (source ? source.bytesize : buffer.bytesize) || buffer.ensure_available?(cursor + 1)"
@@ -263,7 +270,8 @@ module Flexr
       # Bytes of trailing context that a token can read before the linear scan takes over.
       TRAILING_STEPS = 256
 
-      # Longest match over a fixed source whose last accepting state has end conditions.
+      # Longest match over a fixed source whose last accepting state has end conditions. Returns false if no rule matches,
+      # and nil if the full scan has to decide.
       def last_acceptance_source(layouts)
         accept = ["next unless acceptance", "outcome = outcomes[current]", "if outcome.trailers",
                   "  if trailer_starts?(outcome.trailers, source, cursor, position)", "    return unless outcome.trailing",
@@ -280,7 +288,7 @@ module Flexr
                 "  if !winner || trailed_total > winner_end || (!winner.conditional && winner.rule.loses_priority_tie?(trailed))",
                 "    match = reusable_match(trailed, position, trailed_end, trailed_total)", "    match.capture = trailed_capture",
                 "    return match", "  end",
-                "  return if winner.conditional", "end", "return unless winner",
+                "  return if winner.conditional", "end", "return false unless winner",
                 "return consider_acceptances(machine, winner_state, winner_end, position, @lexer.buffer, nil) if winner.conditional",
                 "match = reusable_match(winner.rule, position, winner_end, winner_end)", "match.capture = winner.capture", "match"]
         head = ["def scan_last_acceptance(machine, position, source, outcomes)", "  dfa = machine.dfa", "  accepts = dfa.accepts",

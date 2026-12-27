@@ -3,6 +3,16 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- `tokens` in lexers written as Ruby classes uses the fast loop with `backend :firstmatch` and for rules with `followed_by:` too. With YJIT, these take about 65% and 50% of the time.
+
+### Fixes
+
+- Lexers written as Ruby classes with a `followed_by:` rule scan inputs with many unfinished literals in linear time. Before, each unfinished literal read the rest of the input again.
+
 ## [4.6.0](https://github.com/ydah/flexr/compare/v4.5.0...v4.6.0) - 2026-12-27
 
 ### Upgrade from 4.5
