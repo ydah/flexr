@@ -678,6 +678,45 @@ RSpec.describe "previous-token rule filters" do
     end
   end
 
+  it "scans in one batch and stops where only filtered rules could match" do
+    body = <<~'RULES'
+      %keywords IDENT "return"
+      %%
+      [a-z]+  emit :IDENT
+      "/"([^/\n\\]|\\.)+"/"  [not_after_token: [:IDENT, :RPAREN, :REGEX]] emit :REGEX
+      "/"  emit :DIV
+      "("  emit :LPAREN
+      ")"  emit :RPAREN
+      "#"[a-z]*  [channel: :comment] emit :NOTE
+      [ \n]+  skip
+    RULES
+    input = "a / b (/c d/ / e) / f #g\n/ return /h i/ / j return /k\\/l/\n" * 20
+    collect = lambda do |scanner|
+      tokens = []
+      while (token = scanner.next_token)
+        tokens << token
+      end
+      tokens
+    end
+    cursor = %i[@position @line @column @match_start @match_end @__flexr_token_context]
+    %w[array struct].product(%w[table direct]).each do |kind, backend|
+      lexer = Flexr::Source.load_ruby(generate_static("%token_kind #{kind}\n%backend #{backend}\n#{body}"))::StaticFilters
+      batched, separate = Array.new(2) { lexer.new(input) }
+      calls = Hash.new(0)
+      trace = TracePoint.new(:call) { |event| calls[event.method_id] += 1 }
+      tokens = trace.enable { batched.tokens(channels: :default) }
+
+      expect(tokens).to eq(collect.call(separate).reject { |token| kind == "struct" && token.channel != :default })
+      expect(cursor.map { |name| batched.instance_variable_get(name) }).to eq(cursor.map { |name| separate.instance_variable_get(name) })
+      # A regexp literal may have no end, so only those need the scan that remembers failed attempts.
+      expect(calls[:scan_one]).to eq(60)
+      expect(tokens.map { |token| kind == "array" ? token : [token.type, token.value] }.first(16)).to eq(
+        [[:IDENT, "a"], [:DIV, "/"], [:IDENT, "b"], [:LPAREN, "("], [:REGEX, "/c d/"], [:DIV, "/"], [:IDENT, "e"], [:RPAREN, ")"],
+         [:DIV, "/"], [:IDENT, "f"], [:DIV, "/"], [:RETURN, "return"], [:REGEX, "/h i/"], [:DIV, "/"], [:IDENT, "j"], [:RETURN, "return"]]
+      )
+    end
+  end
+
   it "reuses relexed tokens when the previous token converges" do
     snapshot = lexer.incremental("a / b / c / d / e")
     edited = snapshot.relex(Flexr::Runtime::Edit.new(start_byte: 4, end_byte: 5, replacement: "x"))

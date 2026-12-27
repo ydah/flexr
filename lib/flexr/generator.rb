@@ -230,7 +230,7 @@ module Flexr
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
       stable_scan = profile.nil? && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !token_filters && !shortest_states&.any?
+      batch = batch_actions(parsed) if stable_scan && !shortest_states&.any? && !(token_filters && parsed.config.dig(:options, :indentation))
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(
@@ -306,7 +306,6 @@ module Flexr
         Automaton::OrderedDFA.build(@ordered.rules.select { |rule| machine.dfa.rule_ids.include?(rule.index) })
       end
       return unless dfas.each_value.all?
-      # Standalone lexers have no fast loop for conditions.
 
       compiled.machines.to_h do |name, machine|
         dfa = dfas.fetch(name)

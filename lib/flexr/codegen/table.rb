@@ -53,7 +53,7 @@ module Flexr
           lines << "#{indent}def scan_one"
           lines << "#{indent}  (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
           lines << "#{indent}end"
-          lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens)) if batch_actions
+          lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens, token_filters)) if batch_actions
           return "#{lines.join("\n")}\n"
         end
         profile_whole_tokens = profile&.whole_tokens&.any?
@@ -364,7 +364,7 @@ module Flexr
         )
         lines.concat(selection.map { |line| "#{indent}  #{line}" })
         lines << "#{indent}end"
-        lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens)) if batch_actions
+        lines.concat(token_batch_source(indent, batch_actions, stable_layout, memoized_body, struct_tokens, token_filters)) if batch_actions
         "#{lines.join("\n")}\n"
       end
 
@@ -445,9 +445,34 @@ module Flexr
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
         accept << "  break if shortest" if shortest
         # A false winner hands the entire attempt back to the memoizing scanner before a suffix can repeat.
-        accept.push("elsif rule == false", *hand_back.map { |line| "  #{line}" }) if memoized
+        stop = "break if hopeless&.key?(current)" if hopeless_states
+        accept.push("elsif rule == false", *[*stop, *hand_back].map { |line| "  #{line}" }) if memoized || stop
         Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: stable_transition(layout),
                                       accept: accept << "end").map { |line| "    #{line}" }.join("\n")
+      end
+
+      # For each state and each set of rules that filters leave out, the DFA states from which only those rules can match.
+      # A scan stops there, for example instead of reading a division as a regexp literal up to the end of the line.
+      def hopeless_states
+        return @hopeless_states if defined?(@hopeless_states)
+
+        filtered = compiled.rules.any? { |rule| Runtime::TokenFilters.filtered?(rule) }
+        masks = filtered ? Runtime::TokenFilters::Table.build(compiled.rules).masks : []
+        states = compiled.machines.transform_values do |machine|
+          masks.to_h { |mask| [compiled.rules.map(&:index).reject { |index| mask[index] }, hopeless(machine.dfa, mask)] }.reject { |_, ids| ids.empty? }
+        end
+        @hopeless_states = (states if states.each_value.any?(&:any?))
+      end
+
+      def hopeless(dfa, mask)
+        sources = Array.new(dfa.states) { [] }
+        dfa.transitions.each_with_index { |row, state| row.uniq.each { |target| sources[target] << state if target } }
+        queue = dfa.accepts.each_index.select { |state| dfa.accepts[state].any? { |entry| mask[entry.rule_index] } }
+        reached = queue.to_h { |state| [state, true] }
+        while (state = queue.pop)
+          sources[state].each { |source| queue << source unless reached.key?(source) || !(reached[source] = true) }
+        end
+        (0...dfa.states).reject { |state| reached.key?(state) }
       end
 
       def left_context? = compiled.machines.each_value.any? { |machine| machine.dfa.starts }
@@ -607,11 +632,27 @@ module Flexr
         RUBY
       end
 
-      def token_batch_source(indent, actions, layout, memoized, struct)
+      def token_batch_source(indent, actions, layout, memoized, struct, token_filters)
         emission = lambda do |value, type|
           next ["  result << [#{type}, #{value}]"] unless struct
 
           Runtime::ScanKernel.struct_token(type, value).map { |line| "  #{line}" }
+        end
+        if token_filters
+          select = hopeless_states ? "winners, hopeless" : "winners"
+          remember = ->(context) { ["  context = #{context}", "  #{select} = rows[context]"] }
+          emit = emission
+          emission = ->(value, type) { emit.call(value, type) + remember.call(type == "type" ? "filters.context(type)" : "contexts[winner]") }
+          select_rows = <<~RUBY.gsub(/^(?!\A)/, "  ")
+            # Only the winners depend on the previous token.
+            contexts = progress.last
+            #{'filters = self.class.__flexr_token_filters' if actions.any? { |kind,| kind == :keyword }}
+            rows = winners
+            context = @__flexr_token_context
+            #{select} = rows[context]
+          RUBY
+          save_context = "@__flexr_token_context = context"
+          contexts = "contexts = #{actions.map { |entry| entry[1] }.inspect}.map { |type| self.class.__flexr_token_filters.context(type) }"
         end
         # Rules that change the state have a branch each, and leave no type in FLEXR_BATCH_TYPES, because Parallel takes
         # rules with a type for rules without other effects.
@@ -659,7 +700,7 @@ module Flexr
         changes = actions.filter_map { |entry| entry[3]&.first }.uniq
         keywords = "keywords = self.class.__flexr_config.options.fetch(:keyword_tables)" if actions.any? { |kind,| kind == :keyword }
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
-        progress = struct ? "[@position, nil, nil, @line, @column, @position]" : "[@position, nil, nil]"
+        progress = "[@position, nil, nil#{', @line, @column, @position' if struct}#{', contexts' if token_filters}]"
         if struct
           breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS"
           restore = <<~RUBY.gsub(/^(?!\A)/, "  ")
@@ -727,6 +768,7 @@ module Flexr
             #{'return unless source.ascii_only? && String.instance_method(:upcase).source_location.nil?' if upcase}
             #{state_change_guard(changes) if changes.any?}
             tables = self.class.__flexr_generated_tables
+            #{contexts}
             result = []
             limit = source.bytesize
             # Handing one token to next_token costs about what four batched tokens save. Stop when that does not pay.
@@ -766,6 +808,7 @@ module Flexr
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
             #{keywords}
+            #{select_rows}
             #{restore}
             #{left}
             # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
@@ -789,6 +832,7 @@ module Flexr
               #{advance}
             end
             #{save}
+            #{save_context}
             progress[0] = position
             progress[1] = last_start if last_start
             progress[2] = text
@@ -833,8 +877,14 @@ module Flexr
         if token_filters
           # Only the winners depend on the previous token.
           rows = winners.gsub("winners", "row").sub("dfa.accepts", "__flexr_token_filters.machine(machine, context).dfa.accepts")
-          winners = "winners = __flexr_token_filters.masks.each_index.map do |context|\n#{rows.gsub(/^/, '  ')}\n  row.freeze\nend"
-          select_winners = "winners = winners[__flexr_token_context]"
+          if hopeless_states
+            rows << "\nleft_out = __flexr_rules.map(&:index).reject { |index| __flexr_token_filters.masks[context][index] }"
+            rows << "\nstates = #{hopeless_states.values.inspect}[machine_index][left_out]"
+            rows << "\nstates&.each { |state| row[state] = false }"
+            rows << "\nhopeless = states&.to_h { |state| [state, true] }.freeze"
+          end
+          winners = "winners = __flexr_token_filters.masks.each_index.map do |context|\n#{rows.gsub(/^/, '  ')}\n  #{hopeless_states ? '[row.freeze, hopeless].freeze' : 'row.freeze'}\nend"
+          select_winners = "winners#{', hopeless' if hopeless_states} = winners[__flexr_token_context]"
         end
         select_policy = "shortest = #{shortest_states.map { |state| "scan_state == #{state.inspect}" }.join(' || ')}" if shortest_states&.any?
         execution = "execute(winner)"
@@ -848,7 +898,7 @@ module Flexr
           def self.__flexr_generated_tables
             return @__flexr_generated_tables if @__flexr_generated_tables
 
-            tables = __flexr_compiled.machines.transform_values do |machine|
+            tables = __flexr_compiled.machines.transform_values#{'.with_index' if hopeless_states} do |machine#{', machine_index' if hopeless_states}|
               dfa = machine.dfa
               #{winners.gsub("\n", "\n    ")}
               #{starts_after_source if left_context?}

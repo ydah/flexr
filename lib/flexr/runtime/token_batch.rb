@@ -69,6 +69,8 @@ module Flexr
         passing << Channels if defined?(Channels)
         passing << Reject if defined?(Reject)
         passing << Keywords::Emission if defined?(Keywords::Emission) && !lexer.class.__flexr_config.options[:keyword_tables]
+        # Only generated batches choose rules by the previous token.
+        passing << TokenFilters if lexer.class.__flexr_token_filters && lexer.class.private_method_defined?(:__flexr_generated_token_batch)
         BATCH_HOOK_SOURCES.all? do |name, source|
           method = lexer.method(name)
           method = method.super_method while passing.include?(method.owner)
