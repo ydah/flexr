@@ -3,11 +3,15 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.4.4](https://github.com/ydah/flexr/compare/v4.4.3...v4.4.4) - 2026-12-27
+
+### Upgrade from 4.4.3
+
+- Run `flexr generate` again for generated `%backend firstmatch` lexers to get the faster tables. Lexers that 4.4.3 generated keep working. Other lexers need no change.
 
 ### Performance
 
-- Generated `%backend firstmatch` lexers scan up to 6 times as fast with YJIT, about as fast as `table` lexers; standalone ones about 1.8 times. `flexr generate` now writes tables that keep the rule order. Lexers whose rules start with `^` or end with `$` scan about 4 times as fast, except standalone ones. The tables need rules without trailing context, `\b`, lookarounds, or `after_token:`, and must be of moderate size. Other lexers keep trying the rules in order. Run `flexr generate` again to get the new tables.
+- Generated `%backend firstmatch` lexers scan up to 6 times as fast with YJIT, about as fast as `table` lexers; standalone ones about 1.8 times. `flexr generate` now writes tables that keep the rule order. Lexers whose rules start with `^` or end with `$` scan about 4 times as fast, except standalone ones. The tables need rules without trailing context, `\b`, lookarounds, or `after_token:`, and must be of moderate size. Other lexers keep trying the rules in order.
 - `%backend firstmatch` rules with named captures or trailing context scan about twice as fast with YJIT on strings, and on streams that load at once. Flexr now reads the captures only when an action calls `captures`; actions that do gain about 10%.
 
 ## [4.4.3](https://github.com/ydah/flexr/compare/v4.4.2...v4.4.3) - 2026-12-27
