@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "stringio"
 
 RSpec.describe "specialized scanner" do
@@ -760,6 +761,32 @@ RSpec.describe "specialized scanner" do
       hooked.tokens
       expect(types.size).to eq(121)
     end
+  end
+
+  it "batches the first tokens of a process, also after rules that change the state" do
+    script = <<~'RUBY'
+      require "flexr"
+      class StatesLexer < Flexr::Lexer
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/ +/, skip: true)
+        rule(/"/) { push :STRING; skip }
+        state(:STRING) do
+          rule(/"/) { pop; emit :END }
+          rule(/[^"\\]/, emit: :CHAR)
+          rule(/\\./, emit: :ESCAPE)
+        end
+      end
+      executed = 0
+      trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute }
+      tokens = trace.enable { StatesLexer.new("#{'ab ' * 100}\"#{'x\\n' * 100}\"#{' cd' * 100}").tokens }
+      p executed, tokens.map(&:first).tally
+    RUBY
+    output, error, status = Open3.capture3(RbConfig.ruby, "-W0", "-Ilib", "-e", script)
+
+    expect(status).to be_success, error
+    executed, types = output.lines(chomp: true)
+    expect(executed.to_i).to be <= 4
+    expect(types).to eq({ WORD: 200, CHAR: 100, ESCAPE: 100, END: 1 }.inspect)
   end
 
   it "leaves the runtime batch when a block replaces a method of its lexer" do

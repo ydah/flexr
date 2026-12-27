@@ -122,17 +122,17 @@ module Flexr
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
-      def collection_source(layout, struct:, binary: false)
+      def collection_source(layout, name:, struct:, binary: false)
         lazy = layout == :lazy
         type = "types[winner.rule_index]"
-        lines = ["def collect_tokens(source, types, result, progress)",
-                 "  dfa = @fixed_machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
-                 *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(@fixed_machine, #{lazy})",
+        lines = ["def #{name}(machine, source, types, result, progress)",
+                 "  dfa = machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
+                 *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(machine, #{lazy})",
                  "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
                  "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop",
                  "    current = start", "    cursor = position", "    winner = nil"]
         lines.concat(loop_source(layout: lazy ? :rows : layout, backup: true, indent: "    ", lexer: "@lexer.", tail: [],
-                                 lazy: ("backup_memo_states_for(@fixed_machine, true)" if lazy)))
+                                 lazy: ("backup_memo_states_for(machine, true)" if lazy)))
         emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
         body = ["break unless winner", "type = #{type}", "break if type == false", "ending = winner_end"]
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct

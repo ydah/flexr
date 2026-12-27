@@ -22,7 +22,7 @@ The numbers compare `tokens` with 4.5.0, with YJIT.
 - Generated lexers with `after_token:` or `not_after_token:` scan faster. Simple rules take about 40% of the time. A `/` that can only be a division no longer reads ahead as a regexp literal, so a lexer for code with many divisions takes about 15% of the time, and `next_token` about 40%.
 - `parallel_tokens` in standalone lexers uses these loops too. With struct tokens it was slower than `tokens`; now it is as fast or faster.
 - `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. To keep `direct`, name it with `%backend direct`.
-- `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. A lexer for a C-like language takes about 60% of the time. Inputs where most tokens come from blocks take the same time as before.
+- `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. A lexer for a C-like language takes about 60% of the time. If strings are read in a state of their own, `tokens` takes about 60% of the time when one word in ten is a string. Inputs where most tokens come from blocks take the same time as before.
 
 ### Fixes
 
