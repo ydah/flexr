@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Clearer errors
+
+- `LexError` names the character when the unmatched byte starts one outside ASCII, as in `unexpected byte "\xC3" of "é" (U+00E9)`. Before, the message was `unexpected byte "\xC3"`. Generated JavaScript lexers use the same message.
+
 ### Performance
 
 - `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 2 to 9 ms.

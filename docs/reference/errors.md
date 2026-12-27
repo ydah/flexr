@@ -10,7 +10,9 @@ Compile-time failures raise `Flexr::CompileError` or its
 ## Input errors
 
 `Flexr::LexError` records the message, filename, byte position, line, matched
-text, and optional diagnostic. `Flexr::Runtime::TokenTooLargeError` is a
+text, and optional diagnostic. The message names the unmatched byte. For a
+UTF-8 character outside ASCII, it also names the character, as in
+`unexpected byte "\xC3" of "é" (U+00E9)`. `Flexr::Runtime::TokenTooLargeError` is a
 `LexError` with code `FLEXR-E012`. Other runtime guard failures use stable codes
 `FLEXR-E021` through `FLEXR-E027`; see the
 [diagnostics catalog](diagnostics.md). `StateStackOverflowError` is raised when

@@ -521,6 +521,7 @@ module Flexr
 
     def handle_unmatched_byte(expected = nil)
       bad = @buffer.byteslice(@position, 1)
+      character = unmatched_character_label if (@on_error || @error_mode == :raise) && utf8_input? && !bad.ascii_only?
       details = unmatched_input_details(expected)
       @match_start = @position
       @match_end = @position + 1
@@ -535,7 +536,7 @@ module Flexr
       previous_details = @__flexr_error_details
       @__flexr_error_details = details
       begin
-        error!("unexpected byte #{bad.inspect}")
+        error!("unexpected byte #{bad.inspect}#{character}")
       ensure
         @__flexr_error_details = previous_details
       end
@@ -543,6 +544,12 @@ module Flexr
       @pending = nil
       discard_consumed_input! unless @retain_input
       token
+    end
+
+    # Only looks at bytes that are already read, because reading an IO can wait.
+    def unmatched_character_label
+      character = @buffer.byteslice(@position, [4, @buffer.bytesize - @position].min).force_encoding(Encoding::UTF_8)[0]
+      " of #{character.inspect} (U+#{character.ord.to_s(16).upcase.rjust(4, '0')})" if character.valid_encoding?
     end
 
     def unmatched_input_details(expected)

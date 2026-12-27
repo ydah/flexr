@@ -18,6 +18,25 @@ RSpec.describe "runtime lexical error continuations" do
     expect(lexer.new("abc").next_token).to eq([:WORD, "abc"])
   end
 
+  it "names the character that an unexpected byte starts" do
+    lexer = Class.new(Flexr::Lexer) { rule(/[a-z]+/, emit: :WORD) }
+    binary = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/[a-z]+/n, emit: :WORD)
+    end
+    message = lambda do |input, klass = lexer|
+      klass.new(input).tokens
+    rescue Flexr::LexError => e
+      e.message
+    end
+
+    expect(message.call("ab日")).to eq('unexpected byte "\xE6" of "日" (U+65E5)')
+    expect(message.call(StringIO.new("ab\u00a0"))).to eq("unexpected byte \"\\xC2\" of \"\u00a0\" (U+00A0)")
+    expect(message.call("ab\xE6\x97")).to eq('unexpected byte "\xE6"')
+    expect(message.call("ab1")).to eq('unexpected byte "1"')
+    expect(message.call("日".b, binary)).to eq('unexpected byte "\xE6"')
+  end
+
   it "names the state when no token starts with the character" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/[a-zê]+/, emit: :WORD)

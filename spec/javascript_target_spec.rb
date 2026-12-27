@@ -157,6 +157,19 @@ RSpec.describe "JavaScript target" do
     expect(result.fetch("before").length).to eq(9)
   end
 
+  it "names the character of an unexpected byte as the Ruby lexer does" do
+    output = generate_js(example_path("json"))
+    inputs = ["é", "日", "😀", "\u00a0", "\ufffd", "\xFF", "\xE6\x97", "\xEF\xBF"]
+    messages = node_eval(output, <<~JS)
+      return #{JSON.generate(inputs.map(&:bytes))}.map((bytes) => {
+        try { lexer.createLexer(Uint8Array.from(bytes)).tokens(); } catch (error) { return error.message; }
+      });
+    JS
+
+    expect(messages).to eq(inputs.map { |input| ruby_error(example_path("json"), input).message })
+    expect(messages.first).to eq('unexpected byte "\xC3" of "é" (U+00E9)')
+  end
+
   it "keeps the exact computed and literal value of every JSON token" do
     output = generate_js(example_path("json"))
     input = JSON.generate("a" => [true, false, nil, -150.0, 'x"y', "日本😀"])
