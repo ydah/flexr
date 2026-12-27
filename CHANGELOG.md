@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 
 ### Find mistakes in the Ruby code of a rule file
 
