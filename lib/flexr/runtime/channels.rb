@@ -16,6 +16,14 @@ module Flexr
 
         self.class.new(**to_h, channel: channel, leading_trivia: leading_trivia, **changes)
       end
+
+      # Marshal cannot restore instance variables of a frozen record.
+      def _dump(level) = Marshal.dump([to_h, channel, leading_trivia], level)
+
+      def self._load(data)
+        members, channel, leading_trivia = Marshal.load(data) # rubocop:disable Security/MarshalLoad -- only Marshal.load calls this
+        new(**members, channel: channel, leading_trivia: leading_trivia)
+      end
     end
 
     module Channels

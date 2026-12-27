@@ -13,6 +13,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - Struct tokens in lexers with `channel:` rules create fewer objects. With YJIT, a lexer that keeps whitespace and comments as trivia takes about 80% of the time, and with `tokens(channels: :all)` about 70%.
 
+### Fixes
+
+- `Marshal.load` restores struct tokens that have a channel or leading trivia. Before, it raised a `FrozenError`.
+
 ## [4.7.0](https://github.com/ydah/flexr/compare/v4.6.0...v4.7.0) - 2026-12-27
 
 ### Find characters that a state cannot read

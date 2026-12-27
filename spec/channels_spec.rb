@@ -268,4 +268,20 @@ RSpec.describe "token channels" do
       end
     end
   end
+
+  it "restores channels and nested trivia with Marshal" do
+    klass = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/#[^\n]*/, channel: :comment)
+      rule(/\s+/, channel: :space)
+      rule(/[a-z]+/, emit: :NAME)
+    end
+    tokens = klass.new("# n\na b\n", filename: "x").tokens(channels: :all)
+    restored = Marshal.load(Marshal.dump(tokens))
+
+    expect(restored).to eq(tokens)
+    expect(restored.map(&:channel)).to eq(%i[comment space default space default space])
+    expect(restored[2].leading_trivia.map { |token| [token.channel, token.value] }).to eq([[:comment, "# n"], [:space, "\n"]])
+    expect(restored).to all(be_frozen)
+  end
 end
