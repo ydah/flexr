@@ -172,6 +172,7 @@ artifact records, the message and the note, for example
 | `FLEXR-E036` | `flexr export` cannot represent a rule in the target, or the target would select a different match | Rewrite the rule at the location, using the witness input when one is given |
 | `FLEXR-E037` | The generator needs Syntrix 0.1.1 or later for `--target-ruby`, `--isolate-runtime`, or `__END__` | Add `gem "syntrix", "~> 0.1.1"` to the generator's Gemfile and run `bundle install` |
 | `FLEXR-E038` | A construct is outside the [portable subset](cli.md#check-portability) | Use a portable construct or keep the lexer in Ruby |
+| `FLEXR-E039` | An action or the Ruby section has a Ruby syntax error (`flexr check`) | Correct the Ruby code at the reported line |
 
 ### Pattern operations
 

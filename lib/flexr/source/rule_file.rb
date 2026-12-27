@@ -120,6 +120,25 @@ module Flexr
         end
       end
 
+      # Compiles the actions and the Ruby section without running them. Only CRuby can do this without a parser gem.
+      def syntax_diagnostics
+        return [] unless defined?(RubyVM::InstructionSequence)
+
+        verbose = $VERBOSE
+        $VERBOSE = nil
+        RubyVM::InstructionSequence.compile(@ruby, @path.to_s, @path.to_s)
+        []
+      rescue SyntaxError => e
+        line, message = (e.message.match(/^> *(\d+) \|.*\n +\| +\^~* (.+)$/) || e.message.match(/:(\d+): (.+)/)).captures
+        lines = @ruby.b.lines
+        index = [line.to_i, lines.length].min - 1
+        first = lines.first(index).sum(&:bytesize)
+        first += lines[index][/\A\s*/].bytesize unless lines[index].strip.empty?
+        [Diagnostics.error("FLEXR-E039", "invalid Ruby: #{message}", location: [first, first + lines[index].strip.bytesize])]
+      ensure
+        $VERBOSE = verbose
+      end
+
       # Copied Ruby keeps byte offsets; a generated rule points to its entire source line.
       def original_span(span)
         from, to = span

@@ -72,6 +72,33 @@ RSpec.describe "state diagnostic locations" do
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
   end
 
+  it "locates Ruby syntax errors without running the code" do
+    footer = "class SyntaxLexer < Flexr::Lexer\nend"
+    {
+      "%%\r\né  emit :E\r\n[a-z]+  { emit :W, [1 }\r\n%%\r\n#{footer}" => "[a-z]+  { emit :W, [1 }",
+      "%x s\n%%\na  BEGIN(s);\n<s>b  pop\n%%\n#{footer}" => "a  BEGIN(s);",
+      "%%\na  skip\n<<EOF>>  { emit :E,, 1 }\n%%\n#{footer}" => "<<EOF>>  { emit :E,, 1 }",
+      "%%\na  skip\n%%\nraise 'ran'\nclass SyntaxLexer < Flexr::Lexer\n  def x = )\nend" => "def x = )"
+    }.each do |source, line|
+      File.binwrite(@path, @source = source)
+      [[], ["--warn", "none"]].each do |options|
+        status, diagnostics = check(*options)
+        errors = diagnostics.select { |item| item.fetch("severity") == "error" }
+
+        expect(status).to eq(1)
+        expect(errors.map { |item| item.fetch("code") }).to eq(["FLEXR-E039"])
+        expect(errors.first.fetch("message")).to start_with("invalid Ruby: ")
+        expect(errors.first["location"]).to eq(span(line))
+      end
+    end
+  end
+
+  it "accepts valid Ruby without running it" do
+    File.binwrite(@path, "%%\na  { X = text; emit :A, X }\n%%\nraise 'ran'\nclass SyntaxLexer < Flexr::Lexer\nend")
+
+    expect(check).to eq([0, []])
+  end
+
   it "locates settings and rules in the class body" do
     body = <<~RUBY
       class BodyLexer < Flexr::Lexer

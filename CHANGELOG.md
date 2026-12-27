@@ -5,8 +5,9 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
-### Find settings in the wrong place
+### Find mistakes in the Ruby code of a rule file
 
+- `flexr check` reports Ruby syntax errors in actions and in the Ruby section, with the line in the rule file (`FLEXR-E039`). It compiles the code without running it. Before, only loading the generated lexer showed them.
 - `flexr check` warns about settings and rules in the class body of a rule file, such as `token_kind :struct`, and names the declaration to write instead (`FLEXR-W029`). Before, `flexr check` and `flexr generate` accepted them, and the generated lexer failed to load.
 
 ### Performance

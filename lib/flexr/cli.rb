@@ -504,8 +504,8 @@ module Flexr
           help: "standalone lexers embed their runtime; regenerate them to adopt v3.0 behavior (see docs/migration-v3.md)"
         )
       end
-      portable = portability_diagnostics(parsed, compiled, options) if options.portable
-      diagnostics.concat(portable) if portable
+      diagnostics.concat(parsed.rule_file.syntax_diagnostics)
+      diagnostics.concat(portability_diagnostics(parsed, compiled, options)) if options.portable
       set = DiagnosticSet.new
       parsed.rule_file.original_diagnostics(diagnostics).each { |diagnostic| set << diagnostic }
       if options.format == :json
@@ -517,9 +517,8 @@ module Flexr
                             source: parsed.rule_file.source)
       end
       return EXIT_FAILURE if options.warn_as_error && set.any?(&:warning?)
-      return EXIT_FAILURE if portable&.any?(&:error?)
 
-      EXIT_OK
+      set.any_error? ? EXIT_FAILURE : EXIT_OK
     end
 
     def portability_diagnostics(parsed, compiled, options)
