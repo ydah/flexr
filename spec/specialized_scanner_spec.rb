@@ -509,6 +509,40 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "scans at full speed between errors in every recovery mode" do
+    specification = <<~'RULES'
+      %%
+      "("[^)]*")"  emit :GROUP
+      [a-zé]+  emit :WORD
+      [ \n]+  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    with_lexer(specification) do |lexer|
+      input = "#{"ab (c d) é\n" * 40}あ ( x"
+      words = [[:WORD, "ab"], [:GROUP, "(c d)"], [:WORD, "é"]] * 40
+      errors = "あ(".b.each_char.map { |byte| [:error, byte] }
+      lines = []
+      handler = lambda do |error|
+        lines << [error.line, error.byte_pos]
+        :skip
+      end
+      { { error_mode: :token } => errors, { error_mode: :panic } => [], { on_error: handler } => [] }.each do |options, expected|
+        scanner = lexer.new(input, **options.except(:on_error))
+        scanner.on_error = options[:on_error] if options.key?(:on_error)
+        calls = 0
+        trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :scan_one }
+        tokens = trace.enable { scanner.tokens }.map { |type, text| [type, type == :error ? text.b : text] }
+
+        expect(tokens).to eq(words + expected + [[:WORD, "x"]])
+        expect(calls).to be < 10
+      end
+      start = input.bytesize - 7
+      expect(lines).to eq([start, start + 1, start + 2, start + 4].map { |position| [41, position] })
+    end
+  end
+
   it "changes states without leaving the batch" do
     specification = <<~'RULES'
       %x string comment

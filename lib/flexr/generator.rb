@@ -238,7 +238,8 @@ module Flexr
         parser_contexts: !contexts.nil?, profile: profile,
         token_filters: token_filters, stable_scan: stable_scan, batch_actions: batch,
         struct_tokens: effective_token_kind(parsed) == :struct,
-        deferred_acceleration: deferred_acceleration, ordered: @ordered_tables
+        deferred_acceleration: deferred_acceleration, ordered: @ordered_tables,
+        binary: parsed.config[:encoding] == Encoding::BINARY
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"

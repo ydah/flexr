@@ -29,6 +29,10 @@ instance with `lexer.on_error = ->(error) { :skip }`, `:raise`, `:token`, or
 `:halt`. The callback receives the `LexError` and may inspect its filename,
 byte position, line, and text.
 
+To continue after errors, use `:token`, `:panic`, or `on_error`. They take time
+in proportion to the input. If you rescue `LexError` and call `next_token`
+again instead, each unfinished literal can read the rest of the input once more.
+
 `error!` creates the same error from an action. `max_token_size` protects the
 runtime from unexpectedly large tokens and raises `FLEXR-E012` before the
 action runs. Lookahead, buffer, step, state-stack, cancellation, and progress

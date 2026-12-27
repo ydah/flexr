@@ -34,14 +34,17 @@ module CalculatorExample
     # Returns false where next_token has to take over, such as at EOF or without a match.
     def __flexr_generated_next_token
       source = @__flexr_stable_scan_source
-      return false unless @generated_scanner && source && !@on_error
+      return false unless @generated_scanner && source
       unless @__flexr_generated_checked_source.equal?(source)
-        return false unless @valid_utf8_input && @error_mode == :raise && !@max_steps && !@cancellation &&
+        return false unless @valid_utf8_input && !@max_steps && !@cancellation &&
           !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none) &&
           source.instance_of?(String) && source.singleton_methods.empty?
 
         @__flexr_generated_checked_source = source
+        @__flexr_reread = 0
       end
+      return false if @__flexr_reread > @position + 64
+
       limit = @stable_input_end
       tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)
       rules = self.class.__flexr_rules
@@ -63,7 +66,10 @@ module CalculatorExample
             ending = cursor
           end
         end
-        return false unless winner
+        unless winner
+          @__flexr_reread += cursor - position
+          return false
+        end
 
         winner = rules.fetch(winner)
         @match_start = @text_start = position
@@ -317,7 +323,7 @@ module CalculatorExample
       source = @__flexr_stable_scan_source
       return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
         @stable_input_end >= 128 &&
-        @state == :initial && (@token_kind == :array || @token_kind == :yield) && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+        @state == :initial && (@token_kind == :array || @token_kind == :yield) && !@max_steps && !@cancellation && !@token_limit_required &&
         !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
         (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
         source.singleton_methods.empty? && @valid_utf8_input &&
@@ -350,7 +356,7 @@ module CalculatorExample
 
         result << token
         break unless @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending && !@more_start &&
-          !@__flexr_pending_inputs && !@__flexr_input_frames && !@on_error && @non_progress_signatures.empty? &&
+          !@__flexr_pending_inputs && !@__flexr_input_frames && @non_progress_signatures.empty? &&
           singleton_methods.empty?
       end
       while (token = next_token)
@@ -362,6 +368,8 @@ module CalculatorExample
     def __flexr_generated_token_chunk(source, limit, tables, result, progress)
       start, winners, transitions = tables
       position = progress[0]
+      return false if (@__flexr_reread ||= 0) > position + 64
+
       # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
       stop = position + 256
       stop = limit if stop > limit
@@ -378,7 +386,10 @@ module CalculatorExample
             ending = cursor
           end
         end
-        break unless winner
+        unless winner
+          @__flexr_reread += cursor - position
+          break
+        end
 
         text = nil
         case winner

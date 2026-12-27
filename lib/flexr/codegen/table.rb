@@ -37,7 +37,8 @@ module Flexr
 
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
                  token_filters: false, stable_scan: false, batch_actions: nil, struct_tokens: false,
-                 deferred_acceleration: false, ordered: false)
+                 deferred_acceleration: false, ordered: false, binary: false)
+        @binary = binary
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         lines = []
         if stable_scan
@@ -445,7 +446,7 @@ module Flexr
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
         accept << "  break if shortest" if shortest
         # At a false winner, the next attempts can read the text after the last match again. The memoizing scanner takes over
-        # when such text adds up to more than the input scanned so far. Without a match, the attempt finds one or fails.
+        # when such text and failed attempts add up to more than the input scanned so far.
         stop = "break if hopeless&.key?(current)" if hopeless_states
         hand_back = ["if winner && (@__flexr_reread += 1) > position + 64", *hand_back.map { |line| "  #{line}" }, "end"] if rereads?(memoized)
         accept.push("elsif rule == false", *[*stop, *hand_back].map { |line| "  #{line}" }) if memoized || stop
@@ -515,6 +516,18 @@ module Flexr
         ["winner = __flexr_generated_trailing(#{tables}, source, position, current, cursor, winner, ending)",
          "ending = @match_end if winner", "break"]
       end
+
+      # After an error, scans can start inside a UTF-8 character, where scan_one matches nothing.
+      def recoverable?
+        return @recoverable if defined?(@recoverable)
+
+        @recoverable = @binary || compiled.machines.each_value.all? do |machine|
+          dfa = machine.dfa
+          (dfa.starts&.uniq || [dfa.start]).all? { |start| (0x80..0xbf).none? { |byte| dfa.transitions[start][dfa.ec[byte]] } }
+        end
+      end
+
+      def raising_guard = (" && @error_mode == :raise && !@on_error" unless recoverable?)
 
       # These loops skip the lookahead of shorter texts, so they need an input that cannot exceed its limit.
       def lookahead_guard
@@ -764,7 +777,7 @@ module Flexr
             source = @__flexr_stable_scan_source
             return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
               @stable_input_end >= 128#{lookahead_guard} &&
-              @state == :initial && #{token_kinds} && @error_mode == :raise && !@on_error && !@max_steps && !@cancellation && !@token_limit_required &&
+              @state == :initial && #{token_kinds}#{raising_guard} && !@max_steps && !@cancellation && !@token_limit_required &&
               !@halted && !@pending && !@more_start && !@more_requested && !@__flexr_pending_inputs && !@__flexr_input_frames &&
               (@accel_mode == :auto || @accel_mode == :none) && !$VERBOSE && source.instance_of?(String) &&
               source.singleton_methods.empty? && @valid_utf8_input &&
@@ -801,7 +814,7 @@ module Flexr
 
               result << token
               break unless @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending && !@more_start &&
-                !@__flexr_pending_inputs && !@__flexr_input_frames && !@on_error && @non_progress_signatures.empty? &&
+                !@__flexr_pending_inputs && !@__flexr_input_frames#{" && !@on_error" unless recoverable?} && @non_progress_signatures.empty? &&
                 singleton_methods.empty?
             end
             while (token = next_token)
@@ -813,7 +826,8 @@ module Flexr
           def __flexr_generated_token_chunk(source, limit, tables, result, progress)
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
-            #{'@__flexr_reread ||= 0' if rereads?(memoized)}
+            return false if (@__flexr_reread ||= 0) > position + 64
+
             #{keywords}
             #{select_rows}
             #{restore}
@@ -826,7 +840,10 @@ module Flexr
               cursor = position
               winner = nil
           #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('tables', ['winner = nil', 'break']))}
-              break unless winner
+              unless winner
+                @__flexr_reread += cursor - position
+                break
+              end
 
               #{resolve_condition('break').join("\n    ")}
               #{locate}
@@ -919,15 +936,17 @@ module Flexr
           # Returns false where next_token has to take over, such as at EOF or without a match.
           def __flexr_generated_next_token
             source = @__flexr_stable_scan_source
-            return false unless @generated_scanner && source && !@on_error
+            return false unless @generated_scanner && source#{" && !@on_error" unless recoverable?}
             unless @__flexr_generated_checked_source.equal?(source)
-              return false unless @valid_utf8_input && @error_mode == :raise && !@max_steps && !@cancellation &&
+              return false unless @valid_utf8_input#{" && @error_mode == :raise" unless recoverable?} && !@max_steps && !@cancellation &&
                 !@token_limit_required && (@accel_mode == :auto || @accel_mode == :none) &&
                 source.instance_of?(String) && source.singleton_methods.empty?#{lookahead_guard}
 
               @__flexr_generated_checked_source = source
-              #{'@__flexr_reread = 0' if rereads?(memoized)}
+              @__flexr_reread = 0
             end
+            return false if @__flexr_reread > @position + 64
+
             limit = @stable_input_end
             tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)
             rules = self.class.__flexr_rules
@@ -943,7 +962,10 @@ module Flexr
               cursor = position
               winner = nil
           #{stable_loop(layout, memoized || trailing?, hand_back: hand_back('table', ['return false']), shortest: shortest_states&.any?)}
-              return false unless winner
+              unless winner
+                @__flexr_reread += cursor - position
+                return false
+              end
 
               #{resolve_condition('return false').join("\n    ")}
               winner = rules.fetch(winner)
