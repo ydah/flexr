@@ -17,6 +17,11 @@ can be used for literal trailing context. The body and trailing expression
 should be fixed length when possible; variable-length context produces
 `FLEXR-W003` and can prevent region acceleration (`FLEXR-W012`).
 
-Trailing context is not the same as regexp lookahead. Lookahead syntax is
-rejected with `FLEXR-E014`; `followed_by:` is the supported replacement.
+A regexp [lookahead](../reference/regexp.md#lookahead), such as
+`/name(?=\()/`, also leaves the following text in the input. The two differ
+when several rules match in a longest-match state. `followed_by:` adds the
+length of its text to the match, and a lookahead does not. On `name(`, a rule
+`/[a-z]+\(/` therefore wins over `/name(?=\()/`, but only ties with the
+`CALL` rule above.
+
 Disable acceleration with `accel :none` only when the trade-off is understood.
