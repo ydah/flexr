@@ -93,6 +93,21 @@ RSpec.describe "flexr lsp" do
     ])
   end
 
+  it "reads the first error in the state where it occurs" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :W)
+      rule(/</) { push_state :tag }
+      state(:tag) { rule(/[0-9]+\.[0-9]+/, emit: :N) }
+    end
+    snapshot = Flexr::Runtime::PositionedIncremental.new(lexer, "é<1.5", error_mode: :token, pure_actions: true)
+    snapshot = snapshot.relex(Flexr::Runtime::Edit.new(start_byte: 0, end_byte: 2, replacement: "ab"))
+    snapshot = snapshot.relex(Flexr::Runtime::Edit.new(start_byte: 6, end_byte: 6, replacement: "2."))
+    error = snapshot.lex_error_from(snapshot.tokens.each_with_index.find { |token, _| token.type == :error }.last)
+
+    expect(error).to have_attributes(byte_pos: 7, line: 1, message: 'unexpected byte "."')
+    expect(error.diagnostic.help).to eq('no token can start with "." here in state :tag')
+  end
+
   it "rescans the document only for actions with unknown effects" do
     rules = "[a-z]+  emit :W\n[0-9]+  emit :N, text.to_i\n[<]  push :tag\n<tag>[a-z]+  emit :T, \"<\#{text}>\"\n<tag>>  pop\n\\s+  skip"
     tokens = {"W" => "variable", "N" => "number", "T" => "type"}

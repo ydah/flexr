@@ -13,6 +13,16 @@ module Flexr
 
       attr_reader :reused_tokens
 
+      # The first LexError at or after a token, as a scan of the whole input raises it if no error comes before that token.
+      def lex_error_from(index)
+        scanner = RelexScanner.new(@lexer_class, @input, **@options, error_mode: :raise, track_reads: false)
+        following = @entries&.bsearch_index { |entry| entry.token_index > index } || @entries&.size
+        scanner.restore(@entries[following - 1].boundary) if following&.positive?
+        nil while scanner.next_token
+      rescue LexError => e
+        e
+      end
+
       private
 
       def scan_all

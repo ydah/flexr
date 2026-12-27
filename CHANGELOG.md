@@ -11,7 +11,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 2 to 9 ms.
+- `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 1 to 2 ms.
 - `flexr lsp --spec` reuses tokens after an edit when the actions only emit, skip, or change the state, such as `emit :NUMBER, text.to_i` and `push :string`. Before, one such action made it scan the whole document again unless you passed `--pure-actions`. With YJIT, an edit of a 180 KB document took 51 ms and takes 1 ms; opening the document takes 0.4 s instead of 0.1 s.
 
 ### Fixes

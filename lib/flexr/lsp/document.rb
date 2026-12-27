@@ -71,7 +71,7 @@ module Flexr
 
         errors = @errors.map { |index| @snapshot.tokens[index].location }
         errors = errors.uniq { |location| @positions.character_range(location.byte_begin, location.byte_end) }
-        detail = first_lex_error if @options.fetch(:pure_actions) ||
+        detail = @snapshot.lex_error_from(@errors.first) if @options.fetch(:pure_actions) ||
           @lexer.__flexr_spec.rules.all? { |rule| rule.emit? || rule.skip? }
         errors.map do |location|
           error = detail&.byte_pos == location.byte_begin ? detail : nil
@@ -242,13 +242,6 @@ module Flexr
           result[:data] = { expectedBytes: continuation.expected_bytes, suffix: continuation.suffix&.bytes, eof: continuation.eof }
         end
         result
-      end
-
-      def first_lex_error
-        @lexer.new(@snapshot.input, filename: @options.fetch(:filename)).tokens
-        nil
-      rescue LexError => e
-        e
       end
     end
   end
