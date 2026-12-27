@@ -34,6 +34,21 @@ See the [runtime reference](../reference/runtime.md) for initialization options
 and the [action reference](../reference/actions.md) for methods available in a
 rule block.
 
+## Keep scanning fast
+
+- Call `tokens` when you need all tokens of a String. It scans several tokens
+  per step, but `next_token` and `each_token` return after each token.
+- Write `emit: :KIND` or `skip: true` instead of a block that only emits or
+  skips. A rule with a block leaves the fast loop for its token. If such rules
+  match every few tokens, the lexer reads the rest of the input token by token.
+- Use `keywords` to tell keywords from identifiers. The fast loop finds them
+  without a block.
+- Generate a `firstmatch` lexer if its input can contain many unfinished
+  literals, such as `/*` without `*/`. At runtime, each one can make Ruby's
+  regexp read the rest of the input, so the time grows with the square of the
+  input size. Generated lexers without trailing context or token filters
+  usually scan the same input in linear time.
+
 ## Feed chunks from an application
 
 Build a push lexer when your application owns the input loop.
