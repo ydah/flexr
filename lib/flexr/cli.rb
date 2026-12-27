@@ -17,7 +17,10 @@ module Flexr
 
     def run(argv, out: $stdout, err: $stderr, input: $stdin)
       args = argv.dup
-      command = args.first == "export" || COMMANDS.include?(args.first) ? args.shift.to_sym : :generate
+      known = args.first == "export" || COMMANDS.include?(args.first)
+      raise ArgumentError, unknown_command(args.first) if !known && args.first&.match?(/\A[a-z]+\z/i) && !File.exist?(args.first)
+
+      command = known ? args.shift.to_sym : :generate
       if command == :lsp
         require_relative "lsp"
         return LSP.usage(out) if args.intersect?(%w[--help -h])
@@ -59,6 +62,11 @@ module Flexr
     rescue StandardError => e
       err.puts "error: #{e.class}: #{e.message}"
       command == :diff ? EXIT_USAGE : EXIT_FAILURE
+    end
+
+    def unknown_command(name)
+      similar = DidYouMean::SpellChecker.new(dictionary: [*COMMANDS, "export"]).correct(name).first if defined?(DidYouMean::SpellChecker)
+      "unknown command: #{name}#{"; did you mean #{similar}?" if similar}"
     end
 
     def new_project(args, out)
@@ -260,7 +268,7 @@ module Flexr
         command_args[:generated] && !command_args.key?(:input) && !command_args[:input_file]
       [options, output, rule_number, benchmark_args, positionals, command_args]
     rescue ArgumentError => e
-      raise e if e.message.start_with?("unsupported ", "--rule")
+      raise unless e.message.start_with?("invalid value")
 
       raise ArgumentError, "invalid option value: #{e.message}"
     end
@@ -905,12 +913,14 @@ module Flexr
         )
       end
 
+      message = error.message
+      message = message.sub(/(?: @ \w+)? - /, ": ") if error.is_a?(SystemCallError)
       if options&.format == :json
-        JSON.generate([{ code: "FLEXR-E000", severity: "error", message: error.message }])
+        JSON.generate([{ code: "FLEXR-E000", severity: "error", message: message }])
       elsif options&.format == :github
-        github_annotation(Diagnostics.error("FLEXR-E000", error.message), nil, path)
+        github_annotation(Diagnostics.error("FLEXR-E000", message), nil, path)
       else
-        "error: #{error.message}"
+        "error: #{message}"
       end
     end
 

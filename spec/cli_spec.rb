@@ -82,7 +82,22 @@ RSpec.describe Flexr::CLI do
     status, _output, errors = run_cli("check", spec_path, "--not-a-real-flag")
 
     expect(status).to eq(2)
-    expect(errors).to include("unknown option")
+    expect(errors).to start_with("error: unknown option: --not-a-real-flag\n")
+  end
+
+  it "names a misspelled command" do
+    expect(run_cli("chek", spec_path)).to match([2, "", start_with("error: unknown command: chek; did you mean check?\n")])
+    expect(run_cli("expotr", spec_path, "--to", "rouge")).to match([2, "", start_with("error: unknown command: expotr; did you mean export?\n")])
+    expect(run_cli("zzz")).to match([2, "", start_with("error: unknown command: zzz\n")])
+  end
+
+  it "names a missing file or directory without Ruby internals" do
+    Dir.mktmpdir do |directory|
+      missing = File.join(directory, "missing")
+
+      expect(run_cli("check", "#{missing}.flexr")).to eq([1, "", "error: No such file or directory: #{missing}.flexr\n"])
+      expect(run_cli("generate", spec_path, "-o", File.join(missing, "lexer.rb"))).to eq([1, "", "error: No such file or directory: #{missing}\n"])
+    end
   end
 
   it "turns unexpected command failures into a CLI error" do
