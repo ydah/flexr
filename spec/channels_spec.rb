@@ -269,6 +269,40 @@ RSpec.describe "token channels" do
     end
   end
 
+  it "keeps trivia when an action drops, replaces, or rejects its token" do
+    klass = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      option :reject
+      rule(/ +/, channel: :space)
+      rule(/drop/) { emit(:DROP) && skip }
+      rule(/twice/) { emit(:FIRST) && emit(:SECOND) }
+      rule(/late/) { emit(:LATE) && reject! }
+      rule(/#/, channel: :comment) { error!("bad comment") }
+      rule(/[a-z]+/, emit: :WORD)
+    end
+    tokens = klass.new(" drop twice a # b", error_mode: :token).tokens
+
+    expect(tokens.map { |token| [token.type, token.channel, token.leading_trivia.map(&:value)] }).to eq([
+      [:SECOND, :default, [" ", " "]], [:WORD, :default, [" "]], [:error, :default, [" "]], [:WORD, :default, [" "]]
+    ])
+    expect { klass.new(" late").tokens }.to raise_error(Flexr::RejectAfterEffectError)
+  end
+
+  it "gives leading trivia to the first delegated token only" do
+    child = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/[a-z]/, emit: :LETTER)
+    end
+    klass = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/ +/, channel: :space)
+      rule(/<(?<body>[a-z]+)>/) { emit(:TAG) && delegate(child, capture: :body) }
+    end
+    tokens = klass.new(" <ab>").tokens
+
+    expect(tokens.map { |token| [token.type, token.leading_trivia.size] }).to eq([[:LETTER, 1], [:LETTER, 0], [:TAG, 0]])
+  end
+
   it "restores channels and nested trivia with Marshal" do
     klass = Class.new(Flexr::Lexer) do
       token_kind :struct

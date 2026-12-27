@@ -13,7 +13,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- Struct tokens in lexers with `channel:` rules create fewer objects. With YJIT, a lexer that keeps whitespace and comments as trivia takes about 80% of the time, and with `tokens(channels: :all)` about 70%.
+- Struct tokens in lexers with `channel:` rules create fewer objects. With YJIT, a lexer that keeps whitespace and comments as trivia takes about 60% of the time, also with `tokens(channels: :all)`.
 
 ### Fixes
 

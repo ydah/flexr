@@ -47,8 +47,11 @@ module Flexr
 
           if @__flexr_token_channel
             if @token_kind == :struct
-              token = ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, channel: @__flexr_token_channel)
-              (@__flexr_leading_trivia ||= []) << token
+              token = ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, channel: @__flexr_token_channel) unless
+                token.channel == @__flexr_token_channel
+              # An emitted token that a later skip dropped has frozen the array.
+              @__flexr_leading_trivia = [*@__flexr_leading_trivia] if @__flexr_leading_trivia.nil? || @__flexr_leading_trivia.frozen?
+              @__flexr_leading_trivia << token
             end
             return token if @__flexr_all_channels
           else
@@ -56,10 +59,25 @@ module Flexr
 
             trivia = @__flexr_leading_trivia
             @__flexr_leading_trivia = nil
-            trivia.concat(token.leading_trivia)
-            return ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, leading_trivia: trivia)
+            return token if token.leading_trivia.equal?(trivia)
+
+            return ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location,
+                                              leading_trivia: trivia + token.leading_trivia)
           end
         end
+      end
+
+      # Builds most tokens with their channel or trivia at once. next_token completes the others: errors have no channel,
+      # delegated tokens can come before the token of a rule with captures, and Reject records that an action emitted.
+      def emit(type, value = text)
+        return super if @token_kind != :struct || type == :error || @capture_match || @__flexr_reject_attempt
+
+        channel = @active_rule&.channel
+        trivia = @__flexr_leading_trivia unless channel
+        return super unless channel || trivia
+
+        @pending = ChannelToken.__flexr_build(type: type, value: value, location: last_location, channel: channel || :default,
+                                              leading_trivia: trivia || EMPTY_TRIVIA)
       end
 
       def error!(message)
