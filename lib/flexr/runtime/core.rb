@@ -550,15 +550,17 @@ module Flexr
 
       search = ErrorContinuation.new(self, expected)
       buffer = @buffer
+      start = @position
+      state = self.state
       build = lambda do
         continuation = search.find
-        [continuation, continuation && unmatched_input_diagnostic(continuation, buffer)]
+        [continuation, continuation && unmatched_input_diagnostic(continuation, buffer, start, state)]
       end
       source = @__flexr_stable_scan_source
       source.instance_of?(String) && source.singleton_methods.empty? ? build : build.call
     end
 
-    def unmatched_input_diagnostic(continuation, buffer)
+    def unmatched_input_diagnostic(continuation, buffer, start, state)
       byte_pos = continuation.byte_pos
       first = last = byte_pos
       if continuation.eof
@@ -580,7 +582,9 @@ module Flexr
         message = "unexpected input #{unexpected.inspect}"
       end
       suffix = continuation.suffix
-      help = if suffix == ""
+      help = if unexpected && first <= start
+        "no token can start with #{unexpected.inspect} here in state :#{state}"
+      elsif suffix == ""
         "remove input after the matched prefix"
       elsif suffix
         continuation.eof ? "append #{suffix.inspect}" : "complete the matched prefix with #{suffix.inspect}"

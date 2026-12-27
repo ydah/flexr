@@ -11,10 +11,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr check` warns about settings and rules in the class body of a rule file, such as `token_kind :struct`, and names the declaration to write instead (`FLEXR-W029`). Before, `flexr check` and `flexr generate` accepted them, and the generated lexer failed to load.
 - `flexr check --warn all` names the declared states that nothing in the file enters (`FLEXR-I009`), such as a comment state without a rule that pushes it.
 
-### Clearer command line errors
+### Clearer errors
 
 - `flexr` names an unknown command and suggests a similar one. Before, `flexr chek lexer.flexr` reported `unexpected argument: lexer.flexr`.
 - Errors about a missing file or output directory give its path without the names of Ruby functions and temporary files.
+- A lexical error at a character that no token can start with names the character and the lexer state. Before, its help suggested completing a matched prefix, although nothing had matched.
 
 ### Performance
 

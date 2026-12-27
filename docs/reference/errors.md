@@ -77,7 +77,8 @@ A suffix may start in the middle of a UTF-8 character. Concatenate it to a
 byte slice of the prefix before decoding the result.
 
 The `FLEXR-E000` diagnostic marks the unexpected character or the EOF
-insertion point and shows the suffix when available. An LSP server can map
+insertion point and shows the suffix when available. When no token can start
+with the character, it names the lexer state instead. An LSP server can map
 `diagnostic.location` to its negotiated position encoding and use
 `diagnostic.help` as the correction hint. Use a text edit only when the
 edit range and replacement can be represented in the editor's encoding.

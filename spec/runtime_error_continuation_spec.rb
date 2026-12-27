@@ -18,6 +18,20 @@ RSpec.describe "runtime lexical error continuations" do
     expect(lexer.new("abc").next_token).to eq([:WORD, "abc"])
   end
 
+  it "names the state when no token starts with the character" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-zê]+/, emit: :WORD)
+      rule(/</) { push_state :TAG }
+      state(:TAG) { rule(/[a-z]+/, emit: :NAME) }
+    end
+
+    { "ab1" => ["1", :initial], "é" => ["é", :initial], "<1" => ["1", :TAG] }.each do |input, (character, state)|
+      expect { lexer.new(input).tokens }.to raise_error(Flexr::LexError) do |error|
+        expect(error.diagnostic.help).to eq("no token can start with #{character.inspect} here in state :#{state}")
+      end
+    end
+  end
+
   it "reports an insertion point for an unfinished token after streamed UTF-8 input" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/😀|\n/, skip: true)
