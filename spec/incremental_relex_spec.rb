@@ -159,6 +159,22 @@ RSpec.describe "incremental lexing" do
     expect(revised.tokens).to eq([[:HEAD, "b"], [:X, "x"], [:Q, "q"], [:Y, "y"]])
   end
 
+  it "gives UTF-8 text for UTF-8 input that is marked as US-ASCII" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z日]+/, emit: :WORD)
+      rule(/ /, skip: true)
+    end
+    input = "ab 日c".dup.force_encoding(Encoding::US_ASCII)
+    expected = [[:WORD, "ab"], [:WORD, "日c"]]
+
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(input.dup.freeze).tokens).to eq(expected)
+    expect(lexer.parallel_tokens(input, min_bytes: 0)).to eq(expected)
+    expect(lexer.incremental(input).tokens).to eq(expected)
+    expect(lexer.new(input, freeze_input: false).input).to equal(input)
+    expect(input.encoding).to eq(Encoding::US_ASCII)
+  end
+
   it "reads an ASCII document as UTF-8 so that an edit can insert other characters" do
     lexer = Class.new(Flexr::Lexer) { rule(/[a-z日]+/, emit: :WORD) }
     document = lexer.incremental("ab".encode(Encoding::US_ASCII))

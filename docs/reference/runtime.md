@@ -81,6 +81,10 @@ File.open(path, "r:Shift_JIS:UTF-8") { |file| Lexer.new(file).tokens }
 
 Locations then count bytes in the converted text, not in the file.
 
+Token text has the encoding of the String. The exception is UTF-8 text in a
+String that is marked as US-ASCII, which `File.read` returns under `LANG=C`:
+its token text is UTF-8. This does not apply with `freeze_input: false`.
+
 ## Consumption
 
 | Method | Result |

@@ -26,7 +26,7 @@ module Flexr
         return lexer_class.new(input, filename: filename).tokens if
           workers == 1 || input.bytesize < min_bytes || !eligible?(lexer_class, input, filename)
 
-        source = String.new(input).freeze
+        source = Buffer.new(input, max_buffer_size: input.bytesize, freeze_input: true, encoding: lexer_class.__flexr_config.encoding).source
         tokens = slice_tokens(lexer_class, source, workers, filename) if sliceable?(lexer_class)
         return tokens if tokens
         return lexer_class.new(source, filename: filename).tokens if batched?(lexer_class)

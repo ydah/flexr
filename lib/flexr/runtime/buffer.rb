@@ -28,9 +28,15 @@ module Flexr
         @source = input.is_a?(String) ? input : String.new(encoding: encoding)
         @eof = @io.nil?
         ensure_buffer_size!(@source.bytesize)
-        return unless freeze_input && input.is_a?(String) && !input.frozen?
+        return unless freeze_input && input.is_a?(String)
 
-        @source = input.dup.freeze
+        # File.read does this under LANG=C.
+        mislabeled = encoding == Encoding::UTF_8 && input.encoding == Encoding::US_ASCII && !input.ascii_only?
+        return if input.frozen? && !mislabeled
+
+        @source = input.dup
+        @source.force_encoding(encoding) if mislabeled
+        @source.freeze
         ensure_buffer_size!(@source.bytesize)
       end
 
