@@ -20,13 +20,14 @@ module Flexr
       def initialize(lexer_class, input, filename: nil, error_mode: :raise, pure_actions: false, previous: nil, edit: nil)
         raise ArgumentError, "incremental input must be a String" unless input.is_a?(String)
         raise ArgumentError, "filename must be a String" unless filename.nil? || filename.is_a?(String)
-        raise ArgumentError, "pure_actions must be true or false" unless true.equal?(pure_actions) || false.equal?(pure_actions)
+        raise ArgumentError, "pure_actions must be true or false" unless [true, false].include?(pure_actions)
 
         @lexer_class = lexer_class
         @options = { filename: filename && String.new(filename).freeze, error_mode: error_mode }.freeze
         @pure_actions = pure_actions
-        @input = String.new(input).freeze
-        ensure_encoding!(@input)
+        @input = String.new(input)
+        @input.force_encoding("UTF-8") if utf8? && input.encoding == Encoding::US_ASCII
+        ensure_encoding!(@input.freeze)
         @tokens, @entries = scan(previous, edit) if reusable? && (!previous || previous.entries)
         @tokens ||= scan_all
         @tokens.freeze
@@ -43,10 +44,10 @@ module Flexr
           utf8? && (!utf8_boundary?(first) || !utf8_boundary?(last))
         ensure_encoding!(replacement)
         bytes = @input.b
-        return self if @entries && bytes.byteslice(first...last) == replacement.b && reusable?
+        return self if @entries && bytes[first...last] == replacement.b && reusable?
 
-        updated = bytes.byteslice(0, first) + replacement.b + bytes.byteslice(last..)
-        self.class.new(@lexer_class, updated.force_encoding(@input.encoding), **@options,
+        bytes[first...last] = replacement.b
+        self.class.new(@lexer_class, bytes.force_encoding(@input.encoding), **@options,
                        pure_actions: @pure_actions, previous: self, edit: edit)
       end
 
@@ -61,7 +62,7 @@ module Flexr
       end
 
       def ensure_encoding!(string)
-        return unless utf8? && !string.b.force_encoding(Encoding::UTF_8).valid_encoding?
+        return unless utf8? && !string.b.force_encoding("UTF-8").valid_encoding?
 
         raise ArgumentError, "incremental input and replacements must be valid UTF-8"
       end

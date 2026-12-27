@@ -16,6 +16,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- `Lexer.incremental` reads a US-ASCII String as UTF-8, so an edit can insert other characters. Before, the input and tokens after such an edit were invalid US-ASCII Strings, for example with a file that Ruby read under `LANG=C`.
 - `flexr` generates the same file in every locale when a rule contains a character outside ASCII. Before, `LANG=C` wrote such characters as escapes, so `flexr --check` reported a current file as out of date.
 - `flexr trace --input-file` gives actions UTF-8 text, as a lexer gets from `File.read`. Before, `text.length` counted bytes and the trace showed characters outside ASCII as escaped bytes.
 
