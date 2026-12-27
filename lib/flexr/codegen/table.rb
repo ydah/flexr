@@ -444,8 +444,10 @@ module Flexr
       def stable_loop(layout, memoized, hand_back:, shortest: false)
         accept = ["if (rule = winners[current])", "  winner = rule", "  ending = cursor"]
         accept << "  break if shortest" if shortest
-        # A false winner hands the entire attempt back to the memoizing scanner before a suffix can repeat.
+        # At a false winner, the next attempts can read the text after the last match again. The memoizing scanner takes over
+        # when such text adds up to more than the input scanned so far. Without a match, the attempt finds one or fails.
         stop = "break if hopeless&.key?(current)" if hopeless_states
+        hand_back = ["if winner && (@__flexr_reread += 1) > position + 64", *hand_back.map { |line| "  #{line}" }, "end"] if rereads?(memoized)
         accept.push("elsif rule == false", *[*stop, *hand_back].map { |line| "  #{line}" }) if memoized || stop
         Runtime::ScanKernel.scan_loop(condition: "(byte = source.getbyte(cursor))", transition: stable_transition(layout),
                                       accept: accept << "end").map { |line| "    #{line}" }.join("\n")
@@ -503,6 +505,8 @@ module Flexr
 
       # Trailing context can make a shorter text win, so its states continue in __flexr_generated_trailing.
       def trailing? = compiled.rules.any?(&:trailing)
+
+      def rereads?(memoized) = (memoized || hopeless_states) && !trailing? && !conditional_ends?
 
       # What a loop does at a false winner.
       def hand_back(tables, failure)
@@ -807,6 +811,7 @@ module Flexr
           def __flexr_generated_token_chunk(source, limit, tables, result, progress)
             #{STABLE_LAYOUTS.fetch(layout).first} = tables
             position = progress[0]
+            #{'@__flexr_reread ||= 0' if rereads?(memoized)}
             #{keywords}
             #{select_rows}
             #{restore}
@@ -919,6 +924,7 @@ module Flexr
                 source.instance_of?(String) && source.singleton_methods.empty?#{lookahead_guard}
 
               @__flexr_generated_checked_source = source
+              #{'@__flexr_reread = 0' if rereads?(memoized)}
             end
             limit = @stable_input_end
             tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)

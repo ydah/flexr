@@ -449,6 +449,37 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "reads literals and comments that may have no end without the memoizing scanner" do
+    specification = <<~'RULES'
+      %%
+      "/*"([^*]|\*+[^*/])*\*+"/"  skip
+      '([^']|'')*'  emit :STRING
+      [a-z]+  emit :WORD
+      [/*]  emit :OPERATOR
+      [ \n]+  skip
+      %%
+      class SpecializedScannerFixture < Flexr::Lexer
+      end
+    RULES
+    %w[table direct].each do |backend|
+      with_lexer("%backend #{backend}\n#{specification}") do |lexer|
+        input = "a / b /* #{'long * comment ' * 20}*/ * 'it''s' /* c */\n" * 20
+        %i[tokens next_token].each do |method|
+          scanner = lexer.new(input)
+          calls = 0
+          trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :scan_one }
+          tokens = trace.enable { method == :tokens ? scanner.tokens : Array.new(100) { scanner.next_token } }
+
+          expect(tokens).to eq([[:WORD, "a"], [:OPERATOR, "/"], [:WORD, "b"], [:OPERATOR, "*"], [:STRING, "'it''s'"]] * 20)
+          # The first comments are longer than the text before them, out of 80 matches that may have no end.
+          expect(calls).to be < 5
+        end
+        expect(lexer.new("a /* b * c").then { |scanner| Array.new(6) { scanner.next_token } })
+          .to eq([[:WORD, "a"], [:OPERATOR, "/"], [:OPERATOR, "*"], [:WORD, "b"], [:OPERATOR, "*"], [:WORD, "c"]])
+      end
+    end
+  end
+
   it "changes states without leaving the batch" do
     specification = <<~'RULES'
       %x string comment

@@ -42,6 +42,7 @@ module Flexr
             source.instance_of?(String) && source.singleton_methods.empty?
 
           @__flexr_generated_checked_source = source
+          @__flexr_reread = 0
         end
         limit = @stable_input_end
         tables = (@__flexr_generated_tables ||= self.class.__flexr_generated_tables)
@@ -63,7 +64,9 @@ module Flexr
               winner = rule
               ending = cursor
             elsif rule == false
-              return false
+              if winner && (@__flexr_reread += 1) > position + 64
+                return false
+              end
             end
           end
           return false unless winner
@@ -389,6 +392,7 @@ module Flexr
       def __flexr_generated_token_chunk(source, limit, tables, result, progress)
         start, winners, transitions = tables
         position = progress[0]
+        @__flexr_reread ||= 0
         # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
         stop = position + 256
         stop = limit if stop > limit
@@ -404,8 +408,10 @@ module Flexr
               winner = rule
               ending = cursor
             elsif rule == false
-              winner = nil
-              break
+              if winner && (@__flexr_reread += 1) > position + 64
+                winner = nil
+                break
+              end
             end
           end
           break unless winner
@@ -477,7 +483,7 @@ module Flexr
   end
 end
 
-# spec-digest: sha256:8ad80c9d78b1849bff305e06417bbd86660eb0935fe562bda1f669b9abe94ec6
+# spec-digest: sha256:39e720b0185cb1aedb01bdca800112c2c70c9ffb3d92d7a45498a9d7a67cfedb
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

@@ -708,8 +708,7 @@ RSpec.describe "previous-token rule filters" do
 
       expect(tokens).to eq(collect.call(separate).reject { |token| kind == "struct" && token.channel != :default })
       expect(cursor.map { |name| batched.instance_variable_get(name) }).to eq(cursor.map { |name| separate.instance_variable_get(name) })
-      # A regexp literal may have no end, so only those need the scan that remembers failed attempts.
-      expect(calls[:scan_one]).to eq(60)
+      expect(calls[:scan_one]).to eq(0)
       expect(tokens.map { |token| kind == "array" ? token : [token.type, token.value] }.first(16)).to eq(
         [[:IDENT, "a"], [:DIV, "/"], [:IDENT, "b"], [:LPAREN, "("], [:REGEX, "/c d/"], [:DIV, "/"], [:IDENT, "e"], [:RPAREN, ")"],
          [:DIV, "/"], [:IDENT, "f"], [:DIV, "/"], [:RETURN, "return"], [:REGEX, "/h i/"], [:DIV, "/"], [:IDENT, "j"], [:RETURN, "return"]]
