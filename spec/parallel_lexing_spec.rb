@@ -170,6 +170,30 @@ RSpec.describe "parallel lexing" do
     end
   end
 
+  it "scans generated lexers with other values in one batch, because their actions cannot move to a Ractor" do
+    Dir.mktmpdir("flexr-parallel-expression-") do |directory|
+      specification = File.join(directory, "expression.flexr")
+      File.write(specification, <<~'FLEXR')
+        %%
+        [a-z]+  emit :NAME, text.to_sym
+        [0-9]+  emit :INTEGER, text.to_i
+        [ \n]+  skip
+        %%
+        class ParallelExpressionLexer < Flexr::Lexer
+        end
+      FLEXR
+      [false, true].each do |standalone|
+        artifact = File.join(directory, "expression_#{standalone}.rb")
+        File.write(artifact, Flexr::Generator.new(specification, options: { standalone: standalone }).generate)
+        script = 'load ARGV[0]; p ParallelExpressionLexer.parallel_tokens("ab 12\n" * 40, workers: 3, min_bytes: 0).uniq'
+        output, error, status = Open3.capture3(RbConfig.ruby, *(standalone ? [] : %w[-Ilib -rflexr]), "-W0", "-e", script, artifact)
+
+        expect(status).to be_success, error
+        expect(output.chomp).to eq("[[:NAME, :ab], [:INTEGER, 12]]")
+      end
+    end
+  end
+
   # Workers scan slices, or join scans of the whole input in lexers without a token batch.
   # A match that depends on text around it needs the whole input, and the serial loop is faster there.
   [[:table, false, :array, "", 3], [:table, true, :array, "", 3], [:table, false, :struct, "", 3], [:direct, true, :struct, "^é+  emit :LINE_START", 0],

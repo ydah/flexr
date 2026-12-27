@@ -342,7 +342,7 @@ module Flexr
         best
       end
       FLEXR_BATCH_OWNER = self
-      FLEXR_BATCH_TYPES = [nil, :PROPERTY, :ESCAPE, :CHAR_CLASS, :QUANTIFIER, :ALTERNATION, :GROUP_OPEN, :GROUP_CLOSE, :ANCHOR, :DOT, :LITERAL].freeze
+      FLEXR_BATCH_TYPES = [nil, nil, :ESCAPE, :CHAR_CLASS, :QUANTIFIER, :ALTERNATION, :GROUP_OPEN, :GROUP_CLOSE, :ANCHOR, :DOT, :LITERAL].freeze
       FLEXR_BATCH_VALUES = [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil].freeze
       FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
       private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
@@ -431,7 +431,7 @@ module Flexr
             nil
           when 1
             text = source.byteslice(position, ending - position)
-            result << [FLEXR_BATCH_TYPES[winner], text.byteslice(3...-1)]
+            result << [:PROPERTY, text.byteslice(3...-1)]
           when 2, 3, 4, 5, 6, 7, 8, 9, 10
             text = source.byteslice(position, ending - position)
             result << [FLEXR_BATCH_TYPES[winner], text]
@@ -493,7 +493,7 @@ module Flexr
   end
 end
 
-# spec-digest: sha256:e34173e537f88a22f91ba75b7372f23c19dc746524c0490ec11b79b42852b630
+# spec-digest: sha256:876672c9721827ea098533dc23ec5f085b7cb17bf92e0e1eff65c5929cdd2ac6
 # artifact-schema: 3
 # runtime-abi: 3
 # unicode: 17.0.0

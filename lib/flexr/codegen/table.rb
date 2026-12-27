@@ -671,13 +671,14 @@ module Flexr
           save_context = "@__flexr_token_context = context"
           contexts = "contexts = #{actions.map { |entry| entry[1] }.inspect}.map { |type| self.class.__flexr_token_filters.context(type) }"
         end
-        # Rules that change the state leave no type in FLEXR_BATCH_TYPES, because Parallel takes rules with a type for rules
-        # without other effects.
-        branches = actions.each_index.group_by { |index| actions[index].first == :expression || actions[index][3] ? index : actions[index].first }
+        # Parallel takes rules with a type in FLEXR_BATCH_TYPES for rules without a Proc or other effects. Rules that change
+        # the state or emit an expression keep their Proc, so they have their type in a branch of their own.
+        own_branch = ->(action) { action.first == :expression || action[3] }
+        branches = actions.each_index.group_by { |index| own_branch.call(actions[index]) ? index : actions[index].first }
         cases = branches.each_value.flat_map do |ids|
           kind, _, expression, change = actions[ids.first]
           match = ["when #{ids.join(', ')}", *(state_change(*change).map { |line| "  #{line}" } if change)]
-          type = change ? actions[ids.first][1].inspect : "FLEXR_BATCH_TYPES[winner]"
+          type = own_branch.call(actions[ids.first]) ? actions[ids.first][1].inspect : "FLEXR_BATCH_TYPES[winner]"
           case kind
           when :skip
             [*match, "  nil"]
@@ -767,7 +768,7 @@ module Flexr
         end
         <<~RUBY.lines(chomp: true).reject { |line| !line.empty? && line.strip.empty? }.map { |line| line.empty? ? line : indent + line }
           FLEXR_BATCH_OWNER = self#{breaks}
-          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] unless entry[3] }.inspect}.freeze
+          FLEXR_BATCH_TYPES = #{actions.map { |entry| entry[1] unless own_branch.call(entry) }.inspect}.freeze
           FLEXR_BATCH_VALUES = #{actions.map { |entry| entry[2] if entry.first == :literal }.inspect}.freeze
           FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
           private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,

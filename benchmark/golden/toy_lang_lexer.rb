@@ -326,7 +326,7 @@ module ToyLang
       best
     end
     FLEXR_BATCH_OWNER = self
-    FLEXR_BATCH_TYPES = [nil, :INT, :IDENT, :PLUS, :STRING].freeze
+    FLEXR_BATCH_TYPES = [nil, :INT, :IDENT, :PLUS, nil].freeze
     FLEXR_BATCH_VALUES = [nil, nil, nil, nil, nil].freeze
     FLEXR_BATCH_SCAN_SOURCE = instance_method(:scan_one).source_location.map(&:freeze).freeze
     private_constant :FLEXR_BATCH_OWNER, :FLEXR_BATCH_TYPES,
@@ -416,7 +416,7 @@ module ToyLang
           result << [FLEXR_BATCH_TYPES[winner], text]
         when 4
           text = source.byteslice(position, ending - position)
-          result << [FLEXR_BATCH_TYPES[winner], text[1...-1]]
+          result << [:STRING, text[1...-1]]
         end
         last_start = position
         position = ending
