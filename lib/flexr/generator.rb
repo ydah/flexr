@@ -219,6 +219,9 @@ module Flexr
       contexts = parser_contexts(compiled)
       capabilities = Capabilities.derive(parsed, compiled, backend: effective_backend(parsed), parser_contexts: !contexts.nil?)
       profile = generation_profile(parsed, compiled, optimize: contexts.nil?) if @options[:profile]
+      machines = ordered_machines(parsed, compiled) if @ordered && contexts.nil?
+      compiled.machines = machines if machines
+      @ordered_tables = !machines.nil?
       payload = generated_payload(parsed, compiled, capabilities)
       indent = Source::Passthrough.indentation(parsed.source, parsed.first_dsl_offset)
       # The payload lists the lexer's capabilities; the runtime names any it lacks with FLEXR-E020.
@@ -235,7 +238,7 @@ module Flexr
         parser_contexts: !contexts.nil?, profile: profile,
         token_filters: token_filters, stable_scan: stable_scan, batch_actions: batch,
         struct_tokens: effective_token_kind(parsed) == :struct,
-        deferred_acceleration: deferred_acceleration
+        deferred_acceleration: deferred_acceleration, ordered: @ordered_tables
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby
       install = "#{install}#{scanner}"
@@ -293,15 +296,38 @@ module Flexr
       Source::Passthrough.insert_after_preamble(result, notice)
     end
 
+    # The states of a firstmatch lexer with tables that select in rule order, so that it scans like a table lexer.
+    # Scans with expect: skip rules, which these tables cannot do, and still try the rules in order.
+    def ordered_machines(parsed, compiled)
+      return if @legacy_ruby || effective_options(parsed)[:allow_empty_match]
+
+      require_relative "automaton/ordered_dfa"
+      dfas = compiled.machines.transform_values do |machine|
+        Automaton::OrderedDFA.build(@ordered.rules.select { |rule| machine.dfa.rule_ids.include?(rule.index) })
+      end
+      return unless dfas.each_value.all?
+
+      compiled.machines.to_h do |name, machine|
+        dfa = dfas.fetch(name)
+        # A class of the new tables can join bytes that the longest-match tables tell apart.
+        bytes = (0..255).group_by { |byte| dfa.ec[byte] }
+        first_rules = Array.new(dfa.class_count) do |class_id|
+          bytes.fetch(class_id).flat_map { |byte| machine.first_rules.fetch(machine.dfa.ec[byte]) }.uniq.sort.freeze
+        end
+        memo_states, = Automaton::Analysis.backup_memo_states(dfa)
+        [name, Automaton::Machine.new(**machine.to_h, dfa: dfa, first_rules: first_rules.freeze, backup_memo_states: memo_states)]
+      end
+    end
+
     def stable_scan?(parsed, compiled, capabilities)
-      return false if @legacy_ruby || !%i[direct table].include?(effective_backend(parsed))
-      return false if effective_backend(parsed) == :table && standalone?(parsed)
+      return false if @legacy_ruby || !(@ordered_tables || %i[direct table].include?(effective_backend(parsed)))
+      return false if effective_backend(parsed) != :direct && standalone?(parsed)
       return false if effective_options(parsed)[:allow_empty_match]
       shortest = effective_options(parsed)[:shortest_states]&.any?
       return false if (token_filters?(parsed) || shortest) && parsed.rules.any?(&:trailing)
       return false if compiled.machines.each_value.any? { |machine| machine.dfa.accepts.values_at(*(machine.dfa.starts || machine.dfa.start)).any?(&:any?) }
 
-      capabilities.names.all? { |name| STABLE_SCAN_CAPABILITIES.include?(name) }
+      (capabilities.names - [:firstmatch]).all? { |name| STABLE_SCAN_CAPABILITIES.include?(name) }
     end
 
     def batch_actions(parsed)
@@ -483,7 +509,8 @@ module Flexr
       # Only the ordered programs, which the artifact leaves out, tell which firstmatch rules can win.
       ordered = spec.dup.tap { |copy| copy.rules = rules.map(&:dup) } if spec.backend == :firstmatch
       compiled = Automaton::Compiler.new(spec, construction: construction).compile
-      compiled.diagnostics = Automaton::Compiler.new(ordered, retain_firstmatch_order: true).compile.diagnostics if ordered
+      @ordered = Automaton::Compiler.new(ordered, retain_firstmatch_order: true).compile if ordered
+      compiled.diagnostics = @ordered.diagnostics if ordered
       @resolved_backend = resolve_backend(spec.backend, compiled, standalone: standalone?(parsed))
       parsed.rules.each do |rule|
         compiled_rule = spec.rules.fetch(rule.index)

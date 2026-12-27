@@ -259,7 +259,26 @@ RSpec.describe "load boundaries" do
     RUBY
   end
 
-  it "loads the Unicode property data at first match for a compiled firstmatch lexer" do
+  it "loads the Unicode property data at first match for a compiled firstmatch lexer that tries its rules" do
+    source = <<~'RUBY'
+      %backend firstmatch
+      %%
+      ^\p{Greek}+  emit :WORD
+      %%
+      class LoadBoundaryLexer < Flexr::Lexer
+      end
+    RUBY
+
+    run_generated(source, <<~RUBY)
+      load ARGV.fetch(0)
+      properties = "/flexr/unicode/data/properties.rb"
+      abort "loaded Unicode data at startup" if $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
+      abort "wrong Unicode tokens" unless LoadBoundaryLexer.new("αβ").tokens == [[:WORD, "αβ"]]
+      abort "missing Unicode data" unless $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
+    RUBY
+  end
+
+  it "does not load the Unicode property data for a compiled firstmatch lexer with ordered tables" do
     source = <<~'RUBY'
       %backend firstmatch
       %%
@@ -272,9 +291,8 @@ RSpec.describe "load boundaries" do
     run_generated(source, <<~RUBY)
       load ARGV.fetch(0)
       properties = "/flexr/unicode/data/properties.rb"
-      abort "loaded Unicode data at startup" if $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
       abort "wrong Unicode tokens" unless LoadBoundaryLexer.new("αβ").tokens == [[:WORD, "αβ"]]
-      abort "missing Unicode data" unless $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
+      abort "loaded Unicode data" if $LOADED_FEATURES.any? { |path| path.end_with?(properties) }
     RUBY
   end
 

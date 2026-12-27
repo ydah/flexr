@@ -37,7 +37,7 @@ module Flexr
 
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
                  token_filters: false, stable_scan: false, batch_actions: nil, struct_tokens: false,
-                 deferred_acceleration: false)
+                 deferred_acceleration: false, ordered: false)
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
         lines = []
         if stable_scan
@@ -141,7 +141,9 @@ module Flexr
           lines << "#{indent}    return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan(parser_context.expected)"
           lines << "#{indent}  end"
         end
-        lines << "#{indent}  return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless #{scan_cache}"
+        # Ordered tables can read past the token, so limits on the text of a rule need the rules in order.
+        limited = " && !scan_steps_guarded? && !token_limit_required?" if ordered
+        lines << "#{indent}  return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless #{scan_cache}#{limited}"
         lines << "#{indent}  position = byte_pos"
         lines << "#{indent}  return nil unless valid_utf8_at?(position)"
         if whole_tokens && !profile_whole_tokens
@@ -333,7 +335,8 @@ module Flexr
           lines << "#{indent}  end"
         else
           lines << "#{indent}  rules = dfa.rule_ids.map { |rule_index| self.class.__flexr_rules.fetch(rule_index) }"
-          lines << "#{indent}  @__flexr_generated_fast_paths[dfa] = self.class.__flexr_config.backend != :firstmatch &&"
+          longest = "self.class.__flexr_config.backend != :firstmatch &&" unless ordered
+          lines << "#{indent}  @__flexr_generated_fast_paths[dfa] = #{longest}".rstrip
           lines << "#{indent}    self.class.__flexr_config.options[:allow_empty_match] != true && rules.none?(&:trailing)"
         end
         lines << "#{indent}end"

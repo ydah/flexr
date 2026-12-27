@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require "stringio"
+require "tmpdir"
+require "flexr/generator"
+
+RSpec.describe "Generated firstmatch lexers with tables in rule order" do
+  def generate(name, rules, options: {})
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, "%backend firstmatch\n%s S\n%%\n#{rules}\n%%\nclass #{name} < Flexr::Lexer\nend\n")
+      scope = Module.new
+      scope.module_eval(Flexr::Generator.new(path, options: options).generate, path)
+      scope.const_get(name)
+    end
+  end
+
+  it "keeps the rule order and the order inside each rule" do
+    lexer = generate("OrderedRules", <<~RULES)
+      if            emit :IF
+      (?:a|ab)c?    emit :A
+      [a-z]+        emit :WORD
+      "é"+          emit :E
+      <S>[0-9]+     begin_state(:initial); emit(:IN_S)
+      [0-9]         begin_state(:S); emit(:DIGIT)
+      [ ]+          skip
+    RULES
+    input = "ifx abc xab éé 1234 5"
+    expected = [[:IF, "if"], [:WORD, "x"], [:A, "a"], [:WORD, "bc"], [:WORD, "xab"], [:E, "éé"], [:DIGIT, "1"],
+                [:IN_S, "234"], [:DIGIT, "5"]]
+
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+    scanner = lexer.new(input)
+    expect(Array.new(10) { scanner.next_token }).to eq([*expected, nil])
+  end
+
+  it "still tries later rules for expected tokens" do
+    lexer = generate("OrderedExpectation", "a  emit :A\na[xy]|z  emit :LONG\n[a-z]+  emit :WORD")
+
+    expect(lexer.new("axb").tokens).to eq([[:A, "a"], [:WORD, "xb"]])
+    expect(lexer.new("axb").next_token(expect: [:LONG])).to eq([:LONG, "ax"])
+    expect(lexer.new("axb").next_token(expect: [:WORD])).to eq([:WORD, "axb"])
+  end
+
+  it "limits the size of tokens, not of the text that a longer attempt reads" do
+    lexer = generate("OrderedLimit", "a+b  emit :LONG\na  emit :A")
+
+    expect(lexer.new("aaaa", max_token_size: 2).tokens).to eq([[:A, "a"]] * 4)
+    expect { lexer.new("aaab", max_token_size: 2).tokens }.to raise_error(Flexr::Runtime::TokenTooLargeError)
+  end
+
+  it "builds tables only for rules that need no other check" do
+    build = lambda do |*patterns, **options|
+      lexer = Class.new(Flexr::Lexer) do
+        backend :firstmatch
+        patterns.each { |pattern| rule(pattern, emit: :A, **options) }
+      end
+      compiled = Flexr::Automaton::Compiler.new(lexer.__flexr_spec, retain_firstmatch_order: true).compile
+      Flexr::Automaton::OrderedDFA.build(compiled.rules)
+    end
+
+    expect(build.call(/if/, /[a-z]+/).states).to eq(4)
+    expect(build.call(/a|ab/).accepts.flatten.length).to eq(1)
+    [/^a/, /a$/, /a\b/, /a(?!b)/].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
+    expect(build.call(/a/, followed_by: "b")).to be_nil
+    expect(build.call(/a/, after_token: :A)).to be_nil
+    expect(build.call(/[ab]*a[ab]{12}c/)).to be_nil
+  end
+end
