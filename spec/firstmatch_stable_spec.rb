@@ -105,6 +105,22 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
   end
 
+  it "matches ^ and $ only at the ends of lines" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/^#/, emit: :HEAD)
+      rule(/[a-z]+$/, emit: :LAST)
+      rule(/[a-zé]+/, emit: :WORD)
+      rule(/(?m:.)/, emit: :OTHER)
+    end
+
+    input = "#a b\n #c\n#é"
+    expected = [[:HEAD, "#"], [:WORD, "a"], [:OTHER, " "], [:LAST, "b"], [:OTHER, "\n"], [:OTHER, " "], [:OTHER, "#"],
+                [:LAST, "c"], [:OTHER, "\n"], [:HEAD, "#"], [:WORD, "é"]]
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")

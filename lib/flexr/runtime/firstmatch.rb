@@ -33,7 +33,7 @@ module Flexr
           firstmatch_candidates.select { |rule, _| indexes.include?(rule.index) }
       end
 
-      # Matches rules that need no check besides their regexp. Returns false at a rule that does.
+      # Matches rules that need only their regexp and line anchors. Returns false at a rule that needs more.
       def scan_plain_rules(machine, buffer, position)
         return false if !buffer.eof_loaded? || @lexer.scan_steps_guarded? || @lexer.token_limit_required?
         return false unless (scanner = source_scanner(buffer)) && (byte = buffer.getbyte(position))
@@ -42,8 +42,9 @@ module Flexr
         tables = (@plain_rules ||= {}.compare_by_identity)[machine] ||= {}
         rules = tables[byte] ||= plain_rules(firstmatch_rules(machine, buffer, position))
         scanner.pos = position
-        rules.each do |regexp, rule, contextual|
+        rules.each do |regexp, rule, contextual, anchors|
           return false unless regexp
+          next if anchors&.bol_only && !@lexer.beginning_of_line?
 
           if contextual
             return false unless (whole = context_scanner(buffer, position))
@@ -54,6 +55,7 @@ module Flexr
             size = scanner.match?(regexp)
           end
           next unless size
+          next if anchors&.end_anchor && !anchors.valid_end?(buffer.getbyte(position + size))
 
           match = reusable_match(rule, position, position + size, position + size)
           match.capture = nil
@@ -70,8 +72,8 @@ module Flexr
 
           regexp, _, condition, context, reference = patterns.first
           plain = patterns.one? && !reference && !rule.trailing && !rule.capture_patterns &&
-            !condition.bol_only && !condition.end_anchor && [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
-          [(regexp if plain), rule, context && !context.replay]
+            [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
+          [(regexp if plain), rule, context && !context.replay, (condition if condition.bol_only || condition.end_anchor)]
         end
       end
 
