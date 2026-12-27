@@ -53,6 +53,17 @@ module Flexr
         end
       end
 
+      # States whose name no Ruby code in the file mentions. Other files can still enter them.
+      def unentered_state_diagnostics(parsed)
+        code = [*parsed.rules.select(&:bind_action).map(&:action_source), *parsed.eof_action_sources.values.map(&:first), parsed.rule_file.body]
+        parsed.states.filter_map do |name, attributes|
+          next if name == :initial || code.any? { |source| source.match?(/\b#{name}\b/) }
+
+          Diagnostics.info("FLEXR-I009", "nothing in this file enters state :#{name}", location: attributes[:location],
+                                                                                       help: "enter it with push :#{name} in an action, or remove it")
+        end
+      end
+
       # With values: false, an action that emits another value than the text still has a known effect.
       def for_rule(rule, values: true)
         if rule.bind_action

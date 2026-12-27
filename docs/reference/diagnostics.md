@@ -403,6 +403,15 @@ info[FLEXR-I008]: no rule in state :string starts with "\\"
 The check looks only at the first character of a match. It does not report
 matches that can fail later, such as an unfinished literal.
 
+`flexr check --warn all` reports `FLEXR-I009` for each declared state that no
+action and no code in the Ruby section names. Its rules never match unless
+another file enters the state. The usual cause is a missing `push`:
+
+```text
+info[FLEXR-I009]: nothing in this file enters state :comment
+  help: enter it with push :comment in an action, or remove it
+```
+
 `flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
 runtime ABI requirements. Flexr 3.0 rejects removed options while reading
 the specification. See the

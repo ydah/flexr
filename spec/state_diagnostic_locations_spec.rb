@@ -72,6 +72,19 @@ RSpec.describe "state diagnostic locations" do
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
   end
 
+  it "names states that nothing in the file enters" do
+    declaration = "%x comment string heredoc tail"
+    File.binwrite(@path, @source = "#{declaration}\n%%\nq  push :string\nh  { heredoc }\n<comment,string,heredoc,tail>.  skip\n" \
+                                   "<<EOF>>  { begin_state(:tail); skip }\n%%\nclass UnenteredLexer < Flexr::Lexer\n" \
+                                   "  def heredoc = push_state(:heredoc)\nend\n")
+
+    _status, diagnostics = check("--warn", "all")
+    infos = diagnostics.select { |item| item.fetch("code") == "FLEXR-I009" }
+    expect(infos.map { |item| [item.fetch("message"), item["location"]] })
+      .to eq([["nothing in this file enters state :comment", span(declaration)]])
+    expect(check("--warn-as-error")).to eq([0, []])
+  end
+
   it "locates Ruby syntax errors without running the code" do
     footer = "class SyntaxLexer < Flexr::Lexer\nend"
     {

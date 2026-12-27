@@ -101,11 +101,13 @@ module Flexr
         end
       end
 
+      def body = @ruby.byteslice(@body.first..)
+
       # A generated lexer runs the class body after it loads its tables, too late for rules and settings.
       # Warns instead of failing: Ruby text cannot show whether the class replaces such a method.
       def body_diagnostics
         start, indent = @body
-        body = @ruby.b.byteslice(start..)
+        body = self.body.b
         body = body[/\A.*?(?=^#{indent}end\b)/m] || body
         return [] unless (depth = body[/^[ \t]+(?=\S)/])
 
