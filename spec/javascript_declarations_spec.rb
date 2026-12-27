@@ -16,6 +16,9 @@ RSpec.describe "TypeScript declarations" do
     %%
     [a-z日]+  emit :WORD
     [0-9]+  emit :INT, 1
+    0x[0-9a-f]+  emit :HEX, text.to_i(16)
+    ":"[a-z]+  emit :NAME, text.to_sym
+    "`"[^`]*"`"  emit :RAW, text[1...-1]
     [0-9]+\.[0-9]+  emit :FLOAT, text.to_f
     "#t"  emit :BOOL, true
     "#f"  emit :BOOL, false
@@ -57,10 +60,11 @@ RSpec.describe "TypeScript declarations" do
 
     expect(declarations).to include(
       'export type State = "initial" | "str";', 'export type Channel = "default" | "trivia";',
-      'export type TokenType = "UNUSED" | "WORD" | "IF" | "LET" | "INT" | "FLOAT" | "BOOL" | "SYM" | "BIG" | "Q" | "s-t" | "WS" | "EOF";'
+      'export type TokenType = "UNUSED" | "WORD" | "IF" | "LET" | "INT" | "HEX" | "NAME" | "RAW" | "FLOAT" | "BOOL" | "SYM" | "BIG" | "Q" | "s-t" | "WS" | "EOF";'
     )
     expect(declarations.scan(/^  \| TokenOf<(.+), (.+)>;?$/)).to eq([
       ['"error"', "string | Uint8Array"], ['"WORD"', "string"], ['"IF"', "string"], ['"LET"', "string"], ['"INT"', "1"],
+      ['"HEX"', "number | bigint"], ['"NAME"', "symbol"], ['"RAW"', "string | null"],
       ['"FLOAT"', "number"], ['"BOOL"', "true | false"], ['"SYM"', "symbol"], ['"BIG"', "bigint"],
       ['"Q"', "string | Uint8Array | null"], %w[null string], ['"s-t"', "string"], ['"WS"', "string"], ['"EOF"', "string"]
     ])

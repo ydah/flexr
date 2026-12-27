@@ -325,9 +325,13 @@ accepts these constructs.
 - Actions combining `emit`, `skip`, `push`, `pop`, and `begin_state`.
   Separate operations with semicolons or line breaks. EOF actions can emit a token or skip.
 
-Portable values include text, literal values, and the supported operations
-`text.to_f`, `text.upcase`, and `text.byteslice` with literal indices or
-ranges. Other value expressions fail the check at the expression's location.
+Portable values include text, literal values, and these operations. Other value
+expressions fail the check at the expression's location.
+
+- `text.to_i`, also with the base `2`, `8`, `10`, or `16`, as in `text.to_i(16)`
+- `text.to_f`, `text.to_sym`, and `text.upcase`
+- `text[...]` and `text.byteslice(...)` with literal indices or ranges, as in
+  `text[1...-1]`
 
 Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,

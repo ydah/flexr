@@ -8,7 +8,7 @@ module Flexr
   module JavaScript
     RUNTIME_PATH = File.expand_path("javascript/runtime.js", __dir__)
     DECLARATIONS_PATH = File.expand_path("javascript/runtime.d.ts", __dir__)
-    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer].each_with_index.to_h.freeze
+    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer to_i to_sym slice].each_with_index.to_h.freeze
     OPERATIONS = { push: 0, pop: 1, begin_state: 2 }.freeze
 
     def self.uppercase
@@ -82,8 +82,10 @@ module Flexr
         when :literal then JSON.generate(literal)
         when :float then "number"
         when :byteslice then "string | Uint8Array | null"
-        when :symbol then "symbol"
+        when :slice then "string | null"
+        when :symbol, :to_sym then "symbol"
         when :integer then "bigint"
+        when :to_i then "number | bigint"
         else "string"
         end
       end

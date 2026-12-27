@@ -406,6 +406,17 @@ RSpec.describe "JavaScript target" do
     expect(report.fetch(:mismatches)).to be_empty
   end
 
+  it "converts integers, symbols, and slices as Ruby does" do
+    inputs = ["12", " -0_7", "+0x1F", "0b101", "0o17", "0d9", "1__2", "-0", "9007199254740991", "-9007199254740992", "f" * 40,
+              "\"日本😀\"", "é", "😀", "x"]
+    require "flexr/javascript/conformance"
+    ["to_i", "to_i()", "to_i(2)", "to_i( 8 )", "to_i(16)", "to_sym", "[0]", "[-2, 2]", "[1...-1]", "[2..]", "[..-2]"].each do |operation|
+      path = write_spec("[^;]+  emit :V, text#{'.' unless operation.start_with?('[')}#{operation}\n;  skip", guard: false)
+      report = Flexr::JavaScript::Conformance.new(path).compare([{ state: :initial, input: inputs.join(";") }])
+      expect([operation, report.fetch(:mismatches)]).to eq([operation, []])
+    end
+  end
+
   it "accepts named patterns and absence rules and matches Ruby on skeleton cases" do
     # Skeleton verification loads the generated Ruby, which keeps top-level code.
     path = write_spec(<<~'SPEC', guard: false, preamble: "%emits COMMENT WORD\nWORD [a-z]+\n")

@@ -35,8 +35,8 @@ RSpec.describe "portable specification subset" do
     @source.byteslice(0, diagnostic.fetch("location").first).count("\n") + 1
   end
 
-  it "accepts the JSON, TOML, GraphQL, and SQL examples with exact value plans" do
-    %w[json toml graphql sql].each do |name|
+  it "accepts the portable examples with exact value plans" do
+    %w[json toml graphql sql calculator toy_lang with_lrama with_racc].each do |name|
       status, diagnostics, err = check(example_path(name))
 
       expect([name, status, diagnostics, err]).to eq([name, Flexr::CLI::EXIT_OK, [], ""])
@@ -94,7 +94,7 @@ RSpec.describe "portable specification subset" do
 
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
     errors = diagnostics.select { |item| item.fetch("severity") == "error" }
-    expect(errors.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 6], ["FLEXR-E038", 7], ["FLEXR-E038", 8]])
+    expect(errors.map { |item| [item.fetch("code"), line_of(item)] }).to eq([["FLEXR-E038", 7]])
     expect(errors.first.fetch("message")).to include("value expression")
   end
 
@@ -138,10 +138,14 @@ RSpec.describe "portable specification subset" do
       g  emit :G, text.byteslice(1, 2, 3)
       h  pop_state(1)
       i  emit :I, :42
+      j  emit :J, text.to_i(36)
+      k  emit :K, text.to_i + 1
+      l  emit :L, text[/x/]
+      m  emit :M, text[1][0]
     SPEC
     status, diagnostics, = check(path)
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
-    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq((2..10).to_a)
+    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq((2..14).to_a)
   end
 
   it "lists non-portable constructs at their source locations with reasons" do

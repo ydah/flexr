@@ -8,7 +8,7 @@ require "flexr/javascript/conformance"
 
 module FlexrJavaScriptConformance
   ROOT = File.expand_path("..", __dir__)
-  EXAMPLES = %w[json toml graphql sql].freeze
+  EXAMPLES = %w[json toml graphql sql calculator toy_lang].freeze
   CORPUS = File.join(ROOT, "spec/fixtures/javascript_conformance")
 
   module_function
@@ -26,7 +26,7 @@ module FlexrJavaScriptConformance
                  corpus: corpus.map { |input| { state: "initial", input: input } },
                  fuzz: fuzz.map { |input| { state: "initial", input: input } } }
       result = Flexr::JavaScript::Conformance.new(spec).compare(inputs.values.flatten)
-      out.puts format("%<name>-8s %<matched>5d/%<compared>-5d runs matched (skeleton %<skeleton>d, corpus %<corpus>d, " \
+      out.puts format("%<name>-10s %<matched>5d/%<compared>-5d runs matched (skeleton %<skeleton>d, corpus %<corpus>d, " \
                       "fuzz %<fuzz>d inputs x error modes %<modes>s)",
                       name: name, matched: result.fetch(:matched), compared: result.fetch(:compared),
                       skeleton: inputs[:skeleton].length, corpus: inputs[:corpus].length, fuzz: inputs[:fuzz].length,

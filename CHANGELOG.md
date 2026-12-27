@@ -9,6 +9,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr generate --target js --dts lexer.d.mts` writes TypeScript declarations for the module. A check of `token.type` narrows `token.value`, and the compiler reports unknown token types, states, and channels. See [Use the module in TypeScript](https://github.com/ydah/flexr/blob/main/docs/how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript).
 
+### Generate JavaScript from more rule files
+
+- Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.to_sym`, and slices such as `text[1...-1]`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
+
 ### Performance
 
 - Generated JavaScript lexers scan faster. In Node.js, the GraphQL and SQL examples run about 3 times as fast, the TOML example 2 times, and the JSON example 1.6 times, or 1.5 times for input with characters outside ASCII. Generate the module again to get the change.

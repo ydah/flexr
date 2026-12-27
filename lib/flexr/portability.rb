@@ -241,8 +241,11 @@ module Flexr
 
     def value_plan(scanner)
       return [:float] if scanner.skip(/text\.to_f(?:\(\s*\))?/)
+      return [:to_i, (scanner[1] || 10).to_i] if scanner.skip(/text\.to_i(?:\(\s*(2|8|10|16)?\s*\))?/)
       return [:upcase] if scanner.skip(/text\.upcase(?:\(\s*\))?/)
-      return byte_slice(scanner) if scanner.skip(/text\.byteslice\(\s*/)
+      return [:to_sym] if scanner.skip(/text\.to_sym(?:\(\s*\))?/)
+      return slice(scanner, :byteslice, /\)/) if scanner.skip(/text\.byteslice\(\s*/)
+      return slice(scanner, :slice, /\]/) if scanner.skip(/text\[\s*/)
       return [:text] if scanner.skip(/text\b/)
 
       if (keyword = scanner.scan(/nil|true|false/))
@@ -260,20 +263,20 @@ module Flexr
       end
     end
 
-    def byte_slice(scanner)
-      if scanner.scan(/(#{INTEGER})?\s*(\.\.\.?)\s*(#{INTEGER})?\s*\)/)
+    def slice(scanner, kind, close)
+      if scanner.scan(/(#{INTEGER})?\s*(\.\.\.?)\s*(#{INTEGER})?\s*#{close}/)
         return unless scanner[1] || scanner[3]
 
         first = scanner[1]&.to_i
         last = scanner[3]&.to_i
         return if [first, last].compact.any? { |value| value.abs > MAX_SAFE_INTEGER }
 
-        [:byteslice, ["range", first, last, scanner[2] == "..."]]
-      elsif scanner.scan(/(#{INTEGER})(?:\s*,\s*(#{INTEGER}))?\s*\)/)
+        [kind, ["range", first, last, scanner[2] == "..."]]
+      elsif scanner.scan(/(#{INTEGER})(?:\s*,\s*(#{INTEGER}))?\s*#{close}/)
         indices = scanner.captures.compact.map(&:to_i)
         return if indices.any? { |value| value.abs > MAX_SAFE_INTEGER }
 
-        [:byteslice, ["index", *indices]]
+        [kind, ["index", *indices]]
       end
     end
 

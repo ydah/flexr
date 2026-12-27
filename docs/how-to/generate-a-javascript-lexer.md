@@ -13,19 +13,19 @@ The check prints nothing for the TOML example. Resolve each `FLEXR-E038`
 blocker before generating. See the
 [portable subset](../reference/cli.md#check-portability).
 
-A Ruby value conversion is a blocker. The calculator example converts each
-integer with `text.to_i`:
+A value that needs Ruby is a blocker. The Ruby subset example builds a string
+for each identifier:
 
 ```sh
-flexr check examples/calculator/lexer.flexr --portable
+flexr check examples/ruby_subset/lexer.flexr --portable
 ```
 
 ```text
 error[FLEXR-E038]: token value expression cannot be reproduced outside Ruby
-  --> examples/calculator/lexer.flexr:8:1
+  --> examples/ruby_subset/lexer.flexr:7:1
   |
-8 | [0-9]+            emit :INTEGER, text.to_i
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+7 | {IDENT}           emit :IDENT, "#{text}:identifier"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: emit text, a literal, or apply a supported String operation directly to text
 ```
 
@@ -104,6 +104,8 @@ function show(token: Token): string {
   return token.type === "FLOAT" ? token.value.toFixed(2) : String(token.value);
 }
 ```
+
+The value of `text.to_i` has the type `number | bigint`.
 
 The compiler reports a token type, state, or channel that the lexer does not
 have. Add `--check` to the command in CI to find declarations that are out of
