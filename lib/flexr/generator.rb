@@ -307,7 +307,6 @@ module Flexr
       end
       return unless dfas.each_value.all?
       # Standalone lexers have no fast loop for conditions.
-      return if standalone?(parsed) && dfas.each_value.any? { |dfa| dfa.starts || Runtime::ScanKernel.conditional_ends?(dfa) }
 
       compiled.machines.to_h do |name, machine|
         dfa = dfas.fetch(name)
@@ -323,7 +322,6 @@ module Flexr
 
     def stable_scan?(parsed, compiled, capabilities)
       return false if @legacy_ruby || !(@ordered_tables || %i[direct table].include?(effective_backend(parsed)))
-      return false if effective_backend(parsed) != :direct && standalone?(parsed)
       return false if effective_options(parsed)[:allow_empty_match]
       shortest = effective_options(parsed)[:shortest_states]&.any?
       return false if (token_filters?(parsed) || shortest) && parsed.rules.any?(&:trailing)
@@ -513,7 +511,7 @@ module Flexr
       compiled = Automaton::Compiler.new(spec, construction: construction).compile
       @ordered = Automaton::Compiler.new(ordered, retain_firstmatch_order: true).compile if ordered
       compiled.diagnostics = @ordered.diagnostics if ordered
-      @resolved_backend = resolve_backend(spec.backend, compiled, standalone: standalone?(parsed))
+      @resolved_backend = resolve_backend(spec.backend, compiled)
       parsed.rules.each do |rule|
         compiled_rule = spec.rules.fetch(rule.index)
         rule.pattern_conditions = compiled_rule.pattern_conditions
@@ -530,11 +528,9 @@ module Flexr
       @resolved_backend || resolve_backend(@options.fetch(:backend, parsed.config[:backend]).to_sym, nil)
     end
 
-    def resolve_backend(requested, compiled, standalone: false)
+    def resolve_backend(requested, compiled)
       return requested unless requested == :auto
       return :table unless compiled
-      # Standalone table lexers have no fast loop.
-      return :direct if standalone
 
       Automaton::BackendCostModel.choose(compiled)
     end

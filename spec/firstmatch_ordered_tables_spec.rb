@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "open3"
+require "rbconfig"
 require "stringio"
 require "tmpdir"
 require "flexr/generator"
@@ -86,5 +88,19 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
     expect(build.call(/a/, followed_by: "b")).to be_nil
     expect(build.call(/a/, after_token: :A)).to be_nil
     expect(build.call(/[ab]*a[ab]{12}c/)).to be_nil
+  end
+
+  it "scans line anchors with the same tables in a standalone lexer" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      output = File.join(directory, "lexer.rb")
+      rules = "^a  emit :HEAD\na$  emit :LAST\n[a-z]+  emit :WORD\n[ \\n]+  skip"
+      File.write(path, "%backend firstmatch\n%%\n#{rules}\n%%\nclass StandaloneOrdered < Flexr::Lexer\nend\n")
+      expect(Flexr::Generator.new(path, output: output, options: { standalone: true }).generate).to include("def __flexr_generated_next_token")
+      program = 'load ARGV.fetch(0); print StandaloneOrdered.new("a a ab\na b a\n").tokens.map(&:first).join(" ")'
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", program, output)
+      expect(status).to be_success, stderr
+      expect(stdout).to eq("HEAD WORD WORD HEAD WORD LAST")
+    end
   end
 end

@@ -11,8 +11,7 @@ Use `%token_kind yield` when the consumer streams tokens and does not need an
 intermediate token array. Use generated mode to move DFA construction out of
 application startup. For patterns such as `\p{L}` that need large tables, `%backend auto` or
 `%backend direct` scans slightly faster than `table`.
-`auto` also selects `direct` for standalone lexers, and compares memory and lookup costs
-for the smaller tables of other lexers. `:table` and
+For smaller tables, `auto` compares memory and lookup costs. `:table` and
 `:direct` preserve the same longest-match semantics.
 
 Use `emit :KIND` for tokens whose value is the unchanged matched text. For example,
