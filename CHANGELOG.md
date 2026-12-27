@@ -13,7 +13,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Clearer errors
 
-- `flexr` names an unknown command and suggests a similar one. Before, `flexr chek lexer.flexr` reported `unexpected argument: lexer.flexr`.
+- `flexr` names an unknown command and suggests a similar one. Before, it treated the misspelled command as a rule file and reported the next argument as unexpected.
 - Errors about a missing file or output directory give its path without the names of Ruby functions and temporary files.
 - A lexical error at a character that no token can start with names the character and the lexer state. Before, its help suggested completing a matched prefix, although nothing had matched.
 
