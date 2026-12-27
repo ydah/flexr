@@ -65,6 +65,22 @@ Pass `freeze_input: false` to borrow the supplied mutable String. With
 `retain_input: false`, compaction can detach the retained window from that
 String. [Streaming input](#streaming-input) describes how the lexer reads an IO.
 
+### Input in other encodings
+
+A UTF-8 lexer reads the bytes of a String as UTF-8, whatever its encoding is.
+Text in another encoding raises `Flexr::LexError` at the first character that
+UTF-8 writes differently. Convert it when you read it:
+
+```ruby
+Lexer.new(File.read(path, encoding: "Shift_JIS:UTF-8"))
+Lexer.new(File.read(path, mode: "rb", encoding: "BOM|UTF-16LE:UTF-8"))
+Lexer.new(File.read(path, encoding: "BOM|UTF-8")) # Drops a byte order mark.
+
+File.open(path, "r:Shift_JIS:UTF-8") { |file| Lexer.new(file).tokens }
+```
+
+Locations then count bytes in the converted text, not in the file.
+
 ## Consumption
 
 | Method | Result |

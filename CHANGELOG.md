@@ -18,6 +18,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Fixes
 
 - `Marshal.load` restores struct tokens that have a channel or leading trivia. Before, it raised a `FrozenError`.
+- A UTF-8 lexer reads the converted text of a `File` or pipe that Ruby converts to UTF-8, such as `File.open(path, "r:Shift_JIS:UTF-8")`. Before, it read the bytes in the file and raised a `LexError`. See [input in other encodings](https://github.com/ydah/flexr/blob/v4.8.0/docs/reference/runtime.md#input-in-other-encodings).
 
 ## [4.7.0](https://github.com/ydah/flexr/compare/v4.6.0...v4.7.0) - 2026-12-27
 

@@ -25,6 +25,38 @@ RSpec.describe "IO input" do
     end
   end
 
+  it "reads the converted text of an IO with an internal encoding" do
+    lexers do |lexer, directory|
+      expected = lexer.new(text).tokens
+      path = File.join(directory, "input.txt")
+      %w[ISO-8859-1 UTF-16LE].each do |encoding|
+        File.binwrite(path, text.encode(encoding))
+        [1, 7, 64 * 1024].product([true, false]).each do |chunk_size, retain_input|
+          options = { chunk_size: chunk_size, retain_input: retain_input }
+          File.open(path, "rb:#{encoding}:UTF-8") { |file| expect(lexer.new(file, **options).tokens).to eq(expected), "#{encoding} #{options}" }
+        end
+        File.open(path, "rb:#{encoding}:UTF-8") do |file|
+          expect(lexer.new(file, max_buffer_size: text.bytesize, max_token_size: 100).tokens).to eq(expected)
+        end
+        File.open(path, "rb:#{encoding}:UTF-8") do |file|
+          expect { lexer.new(file, max_buffer_size: text.bytesize - 1, max_token_size: 100).tokens }.to raise_error(Flexr::Runtime::BufferTooLargeError)
+        end
+      end
+    end
+  end
+
+  it "keeps the bytes of a converting IO for binary lexers" do
+    klass = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/[^\n]+/n, emit: :BYTES)
+    end
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "input.txt")
+      File.binwrite(path, "\xE9".b)
+      File.open(path, "rb:ISO-8859-1:UTF-8") { |file| expect(klass.new(file).tokens.map { |_, value| value.b }).to eq(["\xE9".b]) }
+    end
+  end
+
   it "gives the same tokens and locations as String input" do
     lexers do |lexer, directory|
       expected = lexer.new(text).tokens

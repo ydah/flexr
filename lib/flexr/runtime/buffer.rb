@@ -21,7 +21,9 @@ module Flexr
         @io = input.is_a?(String) ? nil : input
         raise ArgumentError, "input must be a String or IO" if @io && !@io.respond_to?(:read)
         @push_source = input if @io && input.is_a?(Push::Source)
-        @native_io = @short_read_ends = native_reader?
+        @native_io = native_reader?
+        @converting = @native_io && encoding == Encoding::UTF_8 && @io.internal_encoding == Encoding::UTF_8
+        @short_read_ends = @native_io && !@converting
 
         @source = input.is_a?(String) ? input : String.new(encoding: encoding)
         @eof = @io.nil?
@@ -224,7 +226,7 @@ module Flexr
       def read_chunk
         capacity = max_buffer_size - retained_bytesize
         if capacity.zero?
-          probe = @io.read(1)
+          probe = read_io(1)
           if probe.nil? || probe.empty?
             @eof = true
             return nil
@@ -234,10 +236,18 @@ module Flexr
         end
 
         size = [@chunk_size, capacity].min
-        chunk = @io.read(size)
+        chunk = read_io(size)
         # IO#read(size) returns fewer bytes only at the end of the input.
         @eof = true if @short_read_ends && chunk && chunk.bytesize < size
         chunk
+      end
+
+      # IO#read(size) returns the bytes from before a conversion such as "r:Shift_JIS:UTF-8".
+      def read_io(size)
+        return @io.read(size) unless @converting
+
+        # gets completes the last character, which can exceed the size.
+        @io.gets(nil, size)&.tap { |chunk| ensure_buffer_size!(retained_bytesize + chunk.bytesize) }
       end
 
       def compact_storage!
