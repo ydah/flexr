@@ -33,7 +33,8 @@ module Flexr
         passing << Lookbehind if defined?(Lookbehind)
         passing << Channels if defined?(Channels)
         passing << Reject if defined?(Reject)
-        passing << Keywords::Emission if defined?(Keywords::Emission) && !lexer.class.__flexr_config.options[:keyword_tables]
+        passing << Keywords::Emission if defined?(Keywords::Emission) &&
+          !(lexer.class.__flexr_generated? && lexer.class.__flexr_config.options[:keyword_tables])
         passing << TokenFilters if lexer.class.__flexr_token_filters
         BATCH_HOOK_SOURCES.all? do |name, source|
           method = lexer.method(name)

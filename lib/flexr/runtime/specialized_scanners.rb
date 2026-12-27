@@ -104,7 +104,7 @@ module Flexr
 
             layout = SpecializedScanners.layout(machine.dfa)
             collectors[machine] = define_collector(:"collect_#{layout}_#{'conditional_' if conditions}tokens") do
-              ScanKernel.table_collection(layout, conditions: conditions, filters: filters)
+              ScanKernel.table_collection(layout, conditions: conditions, filters: filters, keywords: keywords?)
             end
           end
         end
@@ -112,7 +112,7 @@ module Flexr
         def define_collector(name)
           unless respond_to?(name)
             source = ScanKernel.collection_source(name: name, struct: @config.token_kind == :struct,
-                                                  binary: @config.encoding == Encoding::BINARY, **yield)
+                                                  binary: @config.encoding == Encoding::BINARY, keywords: keywords?, **yield)
             self.class.class_eval(source, __FILE__, __LINE__)
           end
           name
@@ -161,6 +161,13 @@ module Flexr
         # The context after the token of a rule, by rule index.
         def token_contexts
           self.class::SHARED_TABLES[:contexts] ||= token_types.map { |type| @lexer.class.__flexr_token_filters.context(type) if type }
+        end
+
+        def keywords? = @config.options.key?(:keyword_tables)
+
+        # The keywords among the tokens of a rule, by rule index.
+        def keyword_tables
+          self.class::SHARED_TABLES[:keywords] ||= token_types.map { |type| @config.options[:keyword_tables][type] if type }.freeze
         end
 
         # Types by rule index. A skipped rule has nil, and a rule that needs next_token has false.

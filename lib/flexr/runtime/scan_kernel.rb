@@ -123,13 +123,15 @@ module Flexr
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
       # `find` sets rule_index and ending for a position, or breaks.
-      def collection_source(name:, struct:, find:, head: [], follow: [], save: [], binary: false)
+      def collection_source(name:, struct:, find:, head: [], follow: [], save: [], binary: false, keywords: false)
+        head += ["keywords = keyword_tables"] if keywords
         lines = ["def #{name}(machine, source, types, result, progress)", *indent(head),
                  "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
                  "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop"]
         emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
         body = [*find, "type = types[rule_index]", "break if type == false"]
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
+        emission = ["entry = keywords[rule_index]&.[](Flexr::Keywords.spelling(text))", "type = entry.first if entry", *emission] if keywords
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
                   "last_start = position", "position = ending", *follow)
         body.push("line = line_end", "column = column_end") if struct
@@ -140,7 +142,7 @@ module Flexr
       end
 
       # The parts of a collection that walks the tables of a machine.
-      def table_collection(layout, conditions:, filters:)
+      def table_collection(layout, conditions:, filters:, keywords: false)
         lazy = layout == :lazy
         head = ["dfa = machine.dfa", "accepts = dfa.accepts", "start = dfa.start", *INTERPRETER_LAYOUTS.fetch(layout).last,
                 "memo_states = backup_memo_states_for(machine, #{lazy})"]
@@ -158,7 +160,9 @@ module Flexr
           # Rules of other contexts only leave the acceptances of the DFA.
           head.push("contexts = token_contexts", "dfas = filtered_dfas(machine)", "context = @lexer.__flexr_token_context",
                     "dfa = dfas[context]", "accepts = dfa.accepts")
-          follow = ["if (following = contexts[rule_index]) && following != context", "  context = following",
+          head.push("filters = @lexer.class.__flexr_token_filters") if keywords
+          following = keywords ? "(filters.context(type) if type)" : "contexts[rule_index]"
+          follow = ["if (following = #{following}) && following != context", "  context = following",
                     "  dfa = dfas[context]", "  accepts = dfa.accepts", "end"]
           save = ["@lexer.instance_variable_set(:@__flexr_token_context, context)"]
         end

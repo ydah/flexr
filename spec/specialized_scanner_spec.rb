@@ -797,9 +797,17 @@ RSpec.describe "specialized scanner" do
       filter: proc { rule(/if/, not_after_token: %i[WORD BANG], emit: :IF) },
       filtered_condition: proc { rule(/if\b/, after_token: [nil, :PAREN], emit: :IF) },
       trailing: proc { rule(/[a-z]+/, followed_by: /\(/, emit: :CALL) },
-      firstmatch: proc { backend :firstmatch
- rule(/^if/, emit: :FIRST)
- rule(/[a-z]+$/, emit: :LAST) }
+      firstmatch: proc do
+        backend :firstmatch
+        rule(/^if/, emit: :FIRST)
+        rule(/[a-z]+$/, emit: :LAST)
+      end,
+      keywords: proc { keywords({ "if" => :IF, "ifé" => :WORD_IF }, among: :WORD) },
+      filtered_keywords: proc do
+        keywords({ "if" => :IF }, among: :WORD)
+        rule(/x/, not_after_token: %i[IF PAREN], emit: :X)
+        rule(/[a-z]+/, after_token: :IF, emit: :CONDITION)
+      end
     }
     rules.each do |name, definition|
       %i[array struct].each do |kind|
@@ -818,13 +826,24 @@ RSpec.describe "specialized scanner" do
           expected << token
         end
         executed = 0
-        trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute }
+        trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute && event.defined_class == Flexr::Runtime }
         tokens = trace.enable { klass.new(input).tokens }
 
         expect(tokens).to eq(expected), name.to_s
-        expect(executed).to be <= 80, name.to_s
+        expect(executed).to be <= 40, name.to_s
       end
     end
+  end
+
+  it "finds keywords of runtime batches in BINARY input" do
+    klass = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      keywords({ "\"é\"" => :ACCENT }, among: :STRING)
+      rule(/"[^"]*"/, emit: :STRING)
+      rule(/ +/, skip: true)
+    end
+
+    expect(klass.new("\"é\" \"e\" ".b * 40).tokens.map(&:first).tally).to eq({ ACCENT: 40, STRING: 40 })
   end
 
   it "reads unfinished literals once in lexers with followed_by:" do
