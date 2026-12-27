@@ -62,7 +62,7 @@ RSpec.describe "equal-length overlap diagnostics" do
   it "does not fail warn-as-error for information alone" do
     status, output = check("--warn", "all", "--warn-as-error", "--format", "json")
     expect(status).to eq(0)
-    expect(JSON.parse(output).map { |item| item.fetch("severity") }).to eq(["info"])
+    expect(JSON.parse(output).map { |item| item.fetch("severity") }.uniq).to eq(["info"])
   end
 
   it "still fails warn-as-error for an unreachable-rule warning" do

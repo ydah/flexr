@@ -835,6 +835,7 @@ module Flexr
         if @spec.options[:warn_level] == :all
           diagnostics.concat(overlap_diagnostics(compiled, rules_by_index))
           diagnostics.concat(backup_diagnostics(compiled)) unless @spec.backend == :firstmatch
+          diagnostics.concat(start_gap_diagnostics(compiled))
         end
 
         @spec.states.each do |state_name, state|
@@ -970,6 +971,20 @@ module Flexr
           Diagnostics.warning("FLEXR-W023", "state #{state.inspect} has unbounded DFA backup",
                               location: @spec.states.fetch(state).location,
                               note: "body DFA example: #{backup.example.inspect} followed by repetitions of #{backup.cycle.inspect}")
+        end
+      end
+
+      def start_gap_diagnostics(compiled)
+        require_relative "start_gaps"
+        compiled.machines.filter_map do |state, machine|
+          next if rules_for(state).empty?
+
+          gaps = StartGaps.new(machine.dfa, encoding: @spec.encoding).description
+          next unless gaps
+
+          Diagnostics.info("FLEXR-I008", "no rule in state #{state.inspect} starts with #{gaps}",
+                           location: @spec.states.fetch(state).location,
+                           help: "if input can contain them there, add a rule or handle the lexical error")
         end
       end
 

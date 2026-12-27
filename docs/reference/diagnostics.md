@@ -384,6 +384,18 @@ info[FLEXR-I007]: lazy quantifier in /'.+?'/ stops at the first terminator
   note: lowered to `'` · `.` · ((`.`* · `'`) ∩ upto(`'`))
 ```
 
+`flexr check --warn all` reports `FLEXR-I008` for each state in which some
+characters start no rule. Input with such a character raises `Flexr::LexError`
+there unless the lexer handles the error. The usual cause is a string or
+comment state that leaves out its escape character:
+
+```text
+info[FLEXR-I008]: no rule in state :string starts with "\\"
+```
+
+The check looks only at the first character of a match. It does not report
+matches that can fail later, such as an unfinished literal.
+
 `flexr check --target 3.0` includes `FLEXR-I006` with the artifact schema and
 runtime ABI requirements. Flexr 3.0 rejects removed options while reading
 the specification. See the

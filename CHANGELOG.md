@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Find characters that a state cannot read
+
+- `flexr check --warn all` names the characters that start no rule in a state (`FLEXR-I008`), such as `\` in a string state without a rule for escapes. See [informational diagnostics](https://github.com/ydah/flexr/blob/v4.7.0/docs/reference/diagnostics.md#informational-diagnostics).
+
 ### Performance
 
 - `tokens` in lexers written as Ruby classes uses the fast loop with `backend :firstmatch` and for rules with `followed_by:` too. With YJIT, these take about 65% and 50% of the time.

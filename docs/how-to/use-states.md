@@ -36,6 +36,10 @@ state :interpolation, inclusive: true do
 end
 ```
 
+Without the rule for `\\.`, a backslash in a string raises `Flexr::LexError`.
+`flexr check SPEC --warn all` finds such gaps in rule files and prints
+`no rule in state :string starts with "\\"`.
+
 ## Declare states in a rule file
 
 `%x` declares an exclusive state and `%s` an inclusive one. Put the state
