@@ -32,6 +32,8 @@ module RubyLsp
         STATE_CHANGES = %i[begin_state push push_state state=].freeze
         BLOCKS = %i[state all_states].freeze
         DECLARATIONS = %i[rule state all_states emits keywords on_eof].freeze
+        # Prism 2 names the node for missing code differently.
+        RECOVERED = %i[missing_node error_recovery_node].freeze
 
         def initialize(klass)
           @klass = klass
@@ -97,7 +99,7 @@ module RubyLsp
           body = declaration.block&.body
           return unless body&.type == :statements_node
 
-          emit = body.body.reverse_each.find { |statement| statement.type != :missing_node }
+          emit = body.body.reverse_each.find { |statement| !RECOVERED.include?(statement.type) }
           return unless emit&.type == :call_node && emit.name == :emit && action_call?(emit)
 
           if emit.arguments
