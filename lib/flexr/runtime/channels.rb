@@ -5,10 +5,10 @@ module Flexr
     class ChannelToken < Token
       attr_reader :channel, :leading_trivia
 
-      def initialize(type:, value:, location:, channel: :default, leading_trivia: EMPTY_TRIVIA)
+      def initialize(type:, value:, location:, channel: :default, leading_trivia: EMPTY_TRIVIA) # rubocop:disable Lint/MissingSuper -- super would fill in members
         @channel = channel
         @leading_trivia = leading_trivia.freeze
-        super(type: type, value: value, location: location)
+        __flexr_initialize(type: type, value: value, location: location)
       end
 
       def with(**changes)
@@ -39,7 +39,7 @@ module Flexr
 
           if @__flexr_token_channel
             if @token_kind == :struct
-              token = ChannelToken.new(**token.to_h, channel: @__flexr_token_channel)
+              token = ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, channel: @__flexr_token_channel)
               (@__flexr_leading_trivia ||= []) << token
             end
             return token if @__flexr_all_channels
@@ -49,7 +49,7 @@ module Flexr
             trivia = @__flexr_leading_trivia
             @__flexr_leading_trivia = nil
             trivia.concat(token.leading_trivia)
-            return ChannelToken.new(**token.to_h, leading_trivia: trivia)
+            return ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, leading_trivia: trivia)
           end
         end
       end
