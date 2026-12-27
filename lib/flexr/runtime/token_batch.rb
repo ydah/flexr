@@ -62,10 +62,15 @@ module Flexr
           method.owner.equal?(String) && method.source_location.nil?
         end
 
+        # Batches keep to the default channel, leave out actions that could reject, and generated ones report their end to
+        # the left context themselves.
+        passing = [Lookbehind]
+        passing << Channels if defined?(Channels)
+        passing << Reject if defined?(Reject)
+        passing << Keywords::Emission if defined?(Keywords::Emission) && !lexer.class.__flexr_config.options[:keyword_tables]
         BATCH_HOOK_SOURCES.all? do |name, source|
           method = lexer.method(name)
-          # Batches keep to the default channel, and generated ones report their end to the left context themselves.
-          method = method.super_method while method.owner.equal?(Lookbehind) || (defined?(Channels) && method.owner.equal?(Channels))
+          method = method.super_method while passing.include?(method.owner)
           method.owner.equal?(Runtime) && method.source_location == source
         end
       end

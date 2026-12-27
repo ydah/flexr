@@ -230,7 +230,7 @@ module Flexr
       shortest_states = parsed.config.dig(:options, :shortest_states)
       token_filters = token_filters?(parsed)
       stable_scan = profile.nil? && stable_scan?(parsed, compiled, capabilities)
-      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !token_filters && !reject?(parsed) && !shortest_states&.any?
+      batch = batch_actions(parsed) if stable_scan && !standalone?(parsed) && !token_filters && !shortest_states&.any?
       deferred_acceleration = parsed.declarative_require_span && !standalone?(parsed) && profile.nil? && contexts.nil? &&
         %i[table direct].include?(effective_backend(parsed)) && lightweight_actions?(parsed)
       scanner = Codegen::Table.new(compiled).source(

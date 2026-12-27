@@ -764,6 +764,31 @@ RSpec.describe "reject!" do
     expect(states.map { |state| state[:reason] }).to all(eq("a rule in this state can call reject!"))
   end
 
+  it "collects tokens of rules that cannot reject in the generated loop" do
+    generate = lambda do |name, body = ""|
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "lexer.flexr")
+        rules = "ab+  text.size > 3 ? reject! : emit(:AB)\n[a-z]+  emit :WORD\n[ ]+  skip"
+        File.write(path, "%option reject\n%%\n#{rules}\n%%\nclass #{name} < Flexr::Lexer\n#{body}\nend\n")
+        scope = Module.new
+        scope.module_eval(Flexr::Generator.new(path).generate, path)
+        scope.const_get(name)
+      end
+    end
+
+    input = "xy abb abbb " * 40
+    expected = [[:WORD, "xy"], [:AB, "abb"], [:WORD, "abbb"]] * 40
+    plain = generate.call("RejectBatch")
+    expect(plain.new(input).tokens).to eq(expected)
+    expect(plain.new(input).send(:__flexr_generated_token_batch)).to eq(expected)
+
+    # An override can reject from any rule, so its lexer takes every token through the rejecting scan.
+    override = "def emit(type, value = text) = value == \"xy\" ? reject! : super"
+    overriding = generate.call("RejectOverride", override)
+    expect(overriding.new(input).send(:__flexr_generated_token_batch)).to be_nil
+    expect(overriding.new("xy abb").tokens).to eq([[:WORD, "x"], [:WORD, "y"], [:AB, "abb"]])
+  end
+
   it "gives generated and standalone lexers the normal API" do
     source = <<~SPEC
       %x inner

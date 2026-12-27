@@ -176,6 +176,8 @@ module Flexr
         @max_reject_candidates = max_reject_candidates.to_i
         states = self.class.__flexr_config.options[:reject_states]
         @__flexr_reject_states = states&.to_h { |state| [state, true] }
+        # Without an override, a rule that only emits or skips cannot reach reject!.
+        @__flexr_reject_actions_only = %i[emit text].all? { |name| method(name).owner.name&.start_with?("Flexr::") }
       end
 
       attr_reader :max_reject_candidates
@@ -258,6 +260,7 @@ module Flexr
 
       def execute(rule)
         return super unless @__flexr_reject_states.nil? || @__flexr_reject_states[@state]
+        return super if @__flexr_reject_actions_only && (rule.action == :skip || rule.action.is_a?(Array))
 
         begin
           @__flexr_reject_tag ||= Object.new.freeze
