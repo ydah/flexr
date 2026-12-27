@@ -157,6 +157,27 @@ RSpec.describe "JavaScript target" do
     expect(result.fetch("before").length).to eq(9)
   end
 
+  it "gives the text of tokens that follow skipped characters, surrogate pairs, a BOM, and error tokens" do
+    path = write_spec(<<~'SPEC')
+      [a-zé日😀\uFEFF]+  emit :WORD
+      [0-9]+  emit :INT
+      「[^」]*」  skip
+      [ \n]+  skip
+    SPEC
+    output = generate_js(path)
+    input = "\uFEFFab 「😀日」é😀 12!日本 😀a「é」42 z"
+    result = node_eval(output, <<~JS)
+      const scanner = lexer.createLexer(#{JSON.generate(input)}, { errorMode: "token" });
+      return scanner.tokens().map((t) => [t, scanner.text(t), scanner.utf16Range(t)])
+        .filter(([t]) => t.type !== "error").map(([t, text, range]) => [t.type, t.value, text, #{JSON.generate(input)}.slice(...range)]);
+    JS
+
+    expect(result.map { |token| token.first(2) }).to eq([
+      ["WORD", "\uFEFFab"], ["WORD", "é😀"], %w[INT 12], ["WORD", "日"], ["WORD", "😀a"], %w[INT 42], %w[WORD z]
+    ])
+    expect(result.map { |token| token[2] }).to eq(result.map(&:last))
+  end
+
   it "names the character of an unexpected byte as the Ruby lexer does" do
     output = generate_js(example_path("json"))
     inputs = ["é", "日", "😀", "\u00a0", "\ufffd", "\xFF", "\xE6\x97", "\xEF\xBF"]

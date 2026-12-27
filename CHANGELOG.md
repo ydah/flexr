@@ -9,6 +9,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr generate --target js --dts lexer.d.mts` writes TypeScript declarations for the module. A check of `token.type` narrows `token.value`, and the compiler reports unknown token types, states, and channels. See [Use the module in TypeScript](https://github.com/ydah/flexr/blob/main/docs/how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript).
 
+### Performance
+
+- Generated JavaScript lexers scan faster. In Node.js, the GraphQL and SQL examples run about 3 times as fast, the TOML example 2 times, and the JSON example 1.6 times, or 1.5 times for input with characters outside ASCII. Generate the module again to get the change.
+
 ## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 
 ### Find mistakes in the Ruby code of a rule file
