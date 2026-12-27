@@ -9,6 +9,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr check` reports Ruby syntax errors in actions and in the Ruby section, with the line in the rule file (`FLEXR-E039`). It compiles the code without running it. Before, only loading the generated lexer showed them.
 - `flexr check` warns about settings and rules in the class body of a rule file, such as `token_kind :struct`, and names the declaration to write instead (`FLEXR-W029`). Before, `flexr check` and `flexr generate` accepted them, and the generated lexer failed to load.
+- `flexr check` and `flexr generate` warn about `return` in an action, as in a flex rule such as `{ return :ID }`, which raises a `LocalJumpError` when it runs (`FLEXR-W030`). Write `emit :ID` instead.
 - `flexr check --warn all` names the declared states that nothing in the file enters (`FLEXR-I009`), such as a comment state without a rule that pushes it.
 
 ### Clearer errors

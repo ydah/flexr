@@ -530,7 +530,7 @@ module Flexr
         compiled_rule = spec.rules.fetch(rule.index)
         rule.pattern_conditions = compiled_rule.pattern_conditions
       end
-      compiled.diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.undefined_state_diagnostics(parsed) +
+      compiled.diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.action_diagnostics(parsed) +
                              (parsed.rule_file&.body_diagnostics || [])
       compiled
     end

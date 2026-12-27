@@ -17,7 +17,9 @@ module Flexr
       VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*|true|false|nil/
       EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
       VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(#{VALUE}))?\s*\)?\z/
-      private_constant :ENTERED_STATE, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
+      # ponytail: an action that defines a lambda or a method is not checked, because it can return there.
+      RETURN = /\A(?!.*(?:->|\b(?:lambda|def|define_method)\b)).*?(?:[;{\n]|\b(?:then|else|and|or)\b)\s*return\b(?!:)/m
+      private_constant :ENTERED_STATE, :RETURN, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
 
@@ -42,14 +44,18 @@ module Flexr
       end
 
       # Warns instead of failing: Ruby text cannot show whether the statement runs.
-      def undefined_state_diagnostics(parsed)
+      def action_diagnostics(parsed)
         actions = parsed.rules.select(&:bind_action).map { |rule| [rule.action_source, rule.span] }
         (actions + parsed.eof_action_sources.values).flat_map do |source, span|
           entered = source.scan(ENTERED_STATE).flatten.uniq
-          entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
+          undefined = entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
             Diagnostics.warning("FLEXR-W028", "action enters undefined state :#{name}", location: span,
                                                                                         help: "declare the state with %x or %s, or correct its name")
           end
+          next undefined unless source.match?(RETURN)
+
+          undefined << Diagnostics.warning("FLEXR-W030", "return in an action raises LocalJumpError", location: span,
+                                                                                                      help: "write emit :TOKEN to return a token, or next to leave the action")
         end
       end
 

@@ -42,7 +42,8 @@ Source ranges are available for:
   limits (`FLEXR-E007`), misplaced anchors (`FLEXR-E009`), and unsupported regexp
   constructs (`FLEXR-E014`), including errors in trailing context.
 - Rule warnings: `FLEXR-W001`, `FLEXR-W003`, `FLEXR-W010`, `FLEXR-W012`,
-  `FLEXR-W013`, `FLEXR-W014`, `FLEXR-W027`, `FLEXR-W028`, and `FLEXR-W029`.
+  `FLEXR-W013`, `FLEXR-W014`, `FLEXR-W027`, `FLEXR-W028`,
+  `FLEXR-W029`, and `FLEXR-W030`.
 - Rule overlap information: `FLEXR-I001`, pointing to the lower-ranked rule.
 - State and specification diagnostics: DFA state limits (`FLEXR-E006`), empty
   states (`FLEXR-W002`), large transition tables (`FLEXR-W011`), and slow DFA
@@ -336,6 +337,7 @@ of the intended byte. See
 | `FLEXR-W027` | No possible previous token makes a filtered rule eligible | Name a type that a default-channel rule emits, or remove the filter |
 | `FLEXR-W028` | A rule-file action enters a state that is not declared | Declare the state or correct its name |
 | `FLEXR-W029` | The class body of a rule file sets up the lexer | Write a declaration such as `%token_kind struct`, or a rule |
+| `FLEXR-W030` | A rule-file action uses `return` | Write `emit :TOKEN`, or `next` to leave the action |
 
 `FLEXR-W028` reads `push_state`, `push`, `begin_state`, and `self.state =` with
 a literal state name at the start of a statement in rule and `<<EOF>>` actions.
@@ -346,6 +348,10 @@ state raises `FLEXR-E003` when the action runs.
 first level of the class body. They work in a lexer written as a Ruby class. A
 generated lexer loads its tables first, so there they raise
 `Flexr::FrozenSpecificationError`.
+
+An action is a Ruby block, so `return` raises `LocalJumpError` when it runs.
+`FLEXR-W030` skips actions that contain a lambda or a method definition, where
+`return` is valid.
 
 `FLEXR-E018` also rejects a rule that uses both `after_token:` and
 `not_after_token:`. If the class declares `emits` or `keywords`, it rejects a

@@ -72,6 +72,20 @@ RSpec.describe "state diagnostic locations" do
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
   end
 
+  it "warns about return in actions" do
+    invalid = ["a  { return :A }", "b  { return if text == 'b'; emit :B }", "c  {\n  emit :C\n  return\n}", "d  { if eof? then return end; emit :D }",
+               "l  return :L", "<<EOF>>  { emit :E; return }"]
+    valid = ["f  { check = lambda { return 1 }; emit :F, check.call }", "g  { emit :G, -> { return 1 }.call }", "h  { next if text == 'h'; emit :H }",
+             "i  { emit :return }", "j  { emit :J, returned }", "k  { emit :K, 'a return' }", "m  { emit :M, { return: 1 } }"]
+    File.binwrite(@path, @source = "%%\n#{(valid + invalid).join("\n")}\n%%\nclass ReturnLexer < Flexr::Lexer\nend\n")
+
+    status, diagnostics = check
+    warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W030" }
+    expect(status).to eq(0)
+    expect(warnings.map { |item| item["location"] }).to eq(invalid.map { |rule| span(rule.start_with?("c") ? "c  {" : rule) })
+    expect(check("--warn-as-error").first).to eq(1)
+  end
+
   it "names states that nothing in the file enters" do
     declaration = "%x comment string heredoc tail"
     File.binwrite(@path, @source = "#{declaration}\n%%\nq  push :string\nh  { heredoc }\n<comment,string,heredoc,tail>.  skip\n" \
