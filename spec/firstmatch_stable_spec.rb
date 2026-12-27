@@ -121,6 +121,19 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
   end
 
+  it "selects rules by the previous token when the same character comes again" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/a/, after_token: [:B], emit: :AFTER)
+      rule(/a/, emit: :A)
+      rule(/b/, emit: :B)
+    end
+
+    expected = [[:A, "a"], [:A, "a"], [:B, "b"], [:AFTER, "a"], [:A, "a"], [:B, "b"]]
+    expect(lexer.new("aabaab").tokens).to eq(expected)
+    expect(lexer.new(StringIO.new("aabaab"), chunk_size: 1).tokens).to eq(expected)
+  end
+
   it "writes the tables of word boundaries once in generated lexers" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "words.flexr")
