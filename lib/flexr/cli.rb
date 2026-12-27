@@ -802,6 +802,7 @@ module Flexr
         end
       end
       input = trace_args[:input_file] ? File.binread(trace_args[:input_file]) : trace_args.fetch(:input)
+      input = input.dup.force_encoding(Encoding::UTF_8) if klass.__flexr_config.encoding == Encoding::UTF_8
       trace = Trace.new(klass.new(input, filename: trace_args[:input_file]), residuals: trace_args[:residuals])
       trace.run
       out.puts(options.format == :json ? JSON.pretty_generate(steps: trace.steps) : trace.render)

@@ -56,6 +56,22 @@ RSpec.describe "generated artifact safety" do
     end
   end
 
+  it "writes the same characters outside ASCII under the C and UTF-8 locales" do
+    Dir.mktmpdir("flexr-locale-") do |directory|
+      File.write(File.join(directory, "lexer.flexr"), "%%\n[a-zé]+  emit :語\n\"「\"  { emit :OPEN, \"→\" }\n%%\nclass LocaleLexer < Flexr::Lexer\nend\n")
+      cli = File.expand_path("../exe/flexr", __dir__)
+      [[], ["--standalone"], ["--backend", "firstmatch"], ["--standalone", "--ruby-regexp"]].each do |options|
+        generated = %w[C en_US.UTF-8].map do |locale|
+          _out, stderr, status = Open3.capture3({ "LC_ALL" => locale }, RbConfig.ruby, cli, "generate", "lexer.flexr",
+                                                "-o", "lexer.rb", *options, chdir: directory)
+          expect(status).to be_success, stderr
+          File.binread(File.join(directory, "lexer.rb"))
+        end
+        expect(generated.first == generated.last).to be(true), "#{options} depends on the locale"
+      end
+    end
+  end
+
   it "writes the same UTF-8 source name under the C and UTF-8 locales" do
     Dir.mktmpdir("flexr-locale-") do |directory|
       name = "日本語 lexer.flexr"

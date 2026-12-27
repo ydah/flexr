@@ -3,6 +3,13 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Fixes
+
+- `flexr` generates the same file in every locale when a rule contains a character outside ASCII. Before, `LANG=C` wrote such characters as escapes, so `flexr --check` reported a current file as out of date.
+- `flexr trace --input-file` gives actions UTF-8 text, as a lexer gets from `File.read`. Before, `text.length` counted bytes and the trace showed characters outside ASCII as escaped bytes.
+
 ## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 
 ### Find mistakes in the Ruby code of a rule file

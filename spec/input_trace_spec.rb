@@ -259,6 +259,20 @@ RSpec.describe "input tracing" do
     end
   end
 
+  it "gives actions the text of a file in the lexer's encoding" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      input = File.join(directory, "input.txt")
+      File.write(path, "%%\né+  { emit :E, [text, text.length] }\n%%\nclass EncodingTraceLexer < Flexr::Lexer\nend\n")
+      File.write(input, "éé")
+      [["--input-file", input], ["--input", "éé".dup.force_encoding(Encoding::US_ASCII)]].product([[], ["--generated"]]).each do |source, mode|
+        output = StringIO.new
+        expect(Flexr::CLI.run(["trace", path, *source, *mode], out: output, err: StringIO.new)).to eq(0)
+        expect(output.string).to include('[:E, ["éé", 2]]')
+      end
+    end
+  end
+
   it "rejects ambiguous input sources and trace-only options on other commands" do
     output = StringIO.new
     errors = StringIO.new
