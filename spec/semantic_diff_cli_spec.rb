@@ -343,7 +343,7 @@ RSpec.describe "flexr diff" do
     left = Class.new(Flexr::Lexer) do
       encoding Encoding::BINARY
       backend :firstmatch
-      rule(/é(?=a)/, emit: :A)
+      rule(/\u00e9(?=a)/, emit: :A)
     end
     right = Class.new(Flexr::Lexer) { encoding Encoding::BINARY }
     expect(compare_lexers(left, right)).to include(status: :inconclusive, reason: /UTF-8.*ASCII-8BIT/)

@@ -6,12 +6,12 @@ RSpec.describe "regexp engine contracts" do
   it "distinguishes the empty language from an empty match in binary mode" do
     lexer_class = Class.new(Flexr::Lexer) do
       encoding Encoding::BINARY
-      rule("Ā") { emit :IMPOSSIBLE }
+      rule(/\u0100/) { emit :IMPOSSIBLE }
       rule(/./n) { emit :BYTE }
     end
 
     normalized = Flexr::Regexp::Normalizer.new(
-      Flexr::Regexp::Parser.new("Ā", encoding: Encoding::BINARY).parse,
+      Flexr::Regexp::Parser.new('\u0100', encoding: Encoding::BINARY).parse,
       encoding: Encoding::BINARY
     ).normalize
     expect(normalized).to be_a(Flexr::Regexp::AST::Fail)

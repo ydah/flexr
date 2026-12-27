@@ -347,6 +347,9 @@ indentation type. `FLEXR-W027` needs every default-channel rule to state its
 types with `emit:` or `emits:`. Its note lists the possible previous tokens
 and names filter types that appear only on non-default channels.
 
+A rule in a binary lexer also reports `FLEXR-E018` if it contains a character
+that UTF-8 encodes as several bytes.
+
 `--warn all` includes `FLEXR-W023` for longest-match backends. Its note
 shows the shortest prefix that visits a nonaccepting cycle after an
 acceptance, followed by a byte sequence that can repeat in that cycle.

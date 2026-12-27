@@ -253,7 +253,7 @@ module Flexr
 
         char = advance
         raise_syntax("unexpected end of expression") unless char
-        codepoint_node(char.ord, span(starting))
+        codepoint_node(literal_codepoint(char), span(starting))
       end
 
       def parse_group
@@ -507,7 +507,8 @@ module Flexr
         end
         char = advance
         raise_syntax("unterminated character class") unless char
-        [[char.ord, char.ord]]
+        codepoint = literal_codepoint(char)
+        [[codepoint, codepoint]]
       end
 
       def expand_class_range(first, last)
@@ -630,7 +631,7 @@ module Flexr
           add_reference(read_until(closer), "backreferences")
         when "R", "\t".."\r", " ".."/", ":".."@", "[".."`", "{".."~"
           @escaped_value = true
-          @last_codepoint = char.ord
+          @last_codepoint = literal_codepoint(char)
         else
           raise unsupported("unknown escape \\#{char}",
                             'if q is literal, rewrite rule(/\q/) as rule(/q/); otherwise use a supported escape; keep the action')
@@ -1283,6 +1284,15 @@ module Flexr
 
       def read_codepoint
         @last_codepoint
+      end
+
+      # A binary lexer reads bytes, so a character that UTF-8 encodes as several bytes never matches as written.
+      def literal_codepoint(char)
+        return char.ord unless @encoding == Encoding::BINARY && char.bytesize > 1
+
+        bytes = char.bytes.map { |byte| format('\\x%02X', byte) }.join
+        raise_diagnostic(diagnostic("FLEXR-E018", "character #{char.inspect} cannot be used with encoding BINARY",
+                                    help: "write its bytes as #{bytes} without quotes in a rule file, or as /#{bytes}/n in Ruby"))
       end
 
       def assign_codepoint(digits)

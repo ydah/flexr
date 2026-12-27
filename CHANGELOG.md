@@ -5,6 +5,14 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Upgrade from 4.4
+
+- A lexer with `encoding BINARY` no longer compiles if a rule contains a character that UTF-8 encodes as several bytes, such as `"é"`. Write its bytes instead: `\xC3\xA9` without quotes in a rule file, or `/\xC3\xA9/n` in Ruby. If you used `"é"` to match the single byte `E9`, write `\xE9` or `/\xE9/n`.
+
+### Characters in binary lexers
+
+- Every backend reports such a rule as `FLEXR-E018` when it compiles the lexer. Before, the `table` and `direct` backends never matched the UTF-8 character, and `firstmatch` raised `Encoding::CompatibilityError` while scanning it.
+
 ### Performance
 
 - Lexers with `reject!` scan the rules that only emit or skip about as fast as other lexers. A generated lexer that reaches a `reject!` rule every 100 tokens scans about 5 times as fast with YJIT. Run `flexr generate` again to get this. Standalone lexers and lexers defined in Ruby gain less.
