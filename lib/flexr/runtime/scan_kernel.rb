@@ -142,11 +142,12 @@ module Flexr
       end
 
       # The parts of a collection that walks the tables of a machine.
-      def table_collection(layout, conditions:, filters:, keywords: false)
+      def table_collection(layout, conditions:, filters:, keywords: false, shortest: false)
         lazy = layout == :lazy
         head = ["dfa = machine.dfa", "accepts = dfa.accepts", "start = dfa.start", *INTERPRETER_LAYOUTS.fetch(layout).last,
                 "memo_states = backup_memo_states_for(machine, #{lazy})"]
         current = "start"
+        accept = ["next unless acceptance", "winner = acceptance", "winner_end = cursor", "break"] if shortest
         if conditions
           head.push("starts = starts_after(machine)", "buffer = @lexer.buffer")
           current = "(position.positive? && starts[source.getbyte(position - 1)]) || @lexer.__flexr_dfa_start(dfa, position)"

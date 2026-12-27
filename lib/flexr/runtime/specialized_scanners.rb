@@ -34,10 +34,10 @@ module Flexr
         interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity, starts: {}.compare_by_identity,
                                                 filtered: {}.compare_by_identity })
         config = lexer_class.__flexr_config
-        unless config.options[:shortest_states] || (config.backend == :firstmatch && lexer_class.__flexr_token_filters)
+        unless config.backend == :firstmatch && lexer_class.__flexr_token_filters
           interpreter.include(Collection)
           interpreter.include(SingleMachine) if config.backend != :firstmatch && compiled.machines.one? && compiled.rules.none?(&:trailing) &&
-            !lexer_class.__flexr_token_filters
+            !lexer_class.__flexr_token_filters && !config.options[:shortest_states]
         end
         interpreter.prepend(SharedTables)
       end
@@ -97,14 +97,16 @@ module Flexr
           collectors = self.class::SHARED_TABLES[:collectors]
           collectors.fetch(machine) do
             filters = !@lexer.class.__flexr_token_filters.nil?
+            shortest = @config.options[:shortest_states]&.include?(machine.state_name)
+            conditions = !fast_path?(machine)
+            next collectors[machine] = false if shortest && (conditions || filters)
             next collectors[machine] = define_collector(:collect_matched_tokens) { ScanKernel.match_collection } if matches_by_method?(machine)
 
-            conditions = !fast_path?(machine)
             next collectors[machine] = false if (machine.whole_tokens && !filters) || (conditions && !collects_conditions?(machine))
 
             layout = SpecializedScanners.layout(machine.dfa)
-            collectors[machine] = define_collector(:"collect_#{layout}_#{'conditional_' if conditions}tokens") do
-              ScanKernel.table_collection(layout, conditions: conditions, filters: filters, keywords: keywords?)
+            collectors[machine] = define_collector(:"collect_#{layout}_#{'conditional_' if conditions}#{'shortest_' if shortest}tokens") do
+              ScanKernel.table_collection(layout, conditions: conditions, filters: filters, keywords: keywords?, shortest: shortest)
             end
           end
         end

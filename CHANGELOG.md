@@ -9,6 +9,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `tokens` in lexers written as Ruby classes uses the fast loop with `backend :firstmatch` and for rules with `followed_by:` too. With YJIT, these take about 65% and 50% of the time.
 - `tokens` in lexers written as Ruby classes uses the fast loop with `keywords` too. With YJIT, an input with many words takes about a third of the time.
+- `tokens` in lexers written as Ruby classes uses the fast loop in lexers with `match: :shortest` states too, also inside those states. With YJIT, a template takes about a tenth to a third of the time.
 
 ### Fixes
 

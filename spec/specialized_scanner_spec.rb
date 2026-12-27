@@ -835,6 +835,27 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "batches runtime tokens of shortest-match states" do
+    klass = Class.new(Flexr::Lexer) do
+      rule(/<%/) { push :CODE; emit :OPEN } # rubocop:disable Style/Semicolon
+      rule(/[^<]+/, emit: :TEXT)
+      state(:CODE, match: :shortest) do
+        rule(/%>/) { pop; emit :CLOSE } # rubocop:disable Style/Semicolon
+        rule(/[a-zé]+[ ;]/, emit: :WORD)
+        rule(/[0-9]+/, emit: :DIGIT)
+        rule(/ /, skip: true)
+      end
+    end
+    input = "text <%#{'ab; é 12 ' * 60}%> text"
+    executed = 0
+    trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute }
+    tokens = trace.enable { klass.new(input).tokens }
+
+    expect(tokens.map(&:first).tally).to eq({ TEXT: 2, OPEN: 1, WORD: 120, DIGIT: 120, CLOSE: 1 })
+    expect(tokens).to eq(klass.new(input).each_token.to_a)
+    expect(executed).to be <= 6
+  end
+
   it "finds keywords of runtime batches in BINARY input" do
     klass = Class.new(Flexr::Lexer) do
       encoding Encoding::BINARY
