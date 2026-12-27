@@ -38,7 +38,7 @@ RSpec.describe "flexr lsp" do
     Dir.mktmpdir do |directory|
       spec = File.join(directory, "lexer.flexr")
       map = File.join(directory, "tokens.json")
-      File.write(spec, "%%\n#{rules}\n%%\nclass SessionLexer < Flexr::Lexer\nend\n")
+      File.write(spec, "%x tag\n%%\n#{rules}\n%%\nclass SessionLexer < Flexr::Lexer\nend\n")
       File.write(map, JSON.generate(tokens: tokens, channels: {}))
       document = {uri: "file:///a.txt"}
       input = StringIO.new("".b)
@@ -91,6 +91,19 @@ RSpec.describe "flexr lsp" do
       [[0, 0], [3, 0], [3, 4]],
       [[3, 0], [3, 4]]
     ])
+  end
+
+  it "rescans the document only for actions with unknown effects" do
+    rules = "[a-z]+  emit :W\n[0-9]+  emit :N, text.to_i\n[<]  push :tag\n<tag>[a-z]+  emit :T, \"<\#{text}>\"\n<tag>>  pop\n\\s+  skip"
+    tokens = {"W" => "variable", "N" => "number", "T" => "type"}
+    data = ->(messages) { messages.find { |message| message["id"] == 2 }.dig("result", "data") }
+
+    _status, messages, errors = session(rules, tokens, "a 1\nb c>\nd <e> 2", edits: [[1, 0, 0, "<"], [0, 2, 3, "22"]])
+    expect(errors).to eq("")
+    expect(data.call(messages)).to eq(data.call(session(rules, tokens, "a 22\n<b c>\nd <e> 2")[1]))
+
+    _status, _messages, errors = session("#{rules}\n;  { emit :N, Time.now }", tokens, "a")
+    expect(errors).to include("Ruby actions require full scans")
   end
 
   it "keeps running when an action raises" do

@@ -33,6 +33,7 @@ module Flexr
       $stdout = err
       mode, path = paths.first
       lexer = load_lexer(path, generated: mode == :generated)
+      pure_actions ||= mode == :spec && known_actions?(path)
       spec = lexer.__flexr_spec
       raise ArgumentError, "LSP requires a UTF-8 lexer" unless spec.encoding == Encoding::UTF_8
 
@@ -64,6 +65,11 @@ module Flexr
       raise ArgumentError, "--generated requires a generated lexer" unless added.first.__flexr_generated?
 
       added.first
+    end
+
+    # Whether every action only emits, skips, or changes the state, with values that only read the matched text.
+    def known_actions?(path)
+      Source.read(path).rules.all? { |rule| !rule.bind_action || Source::ActionEffects.value_steps(rule) }
     end
 
     def token_map(mapping)

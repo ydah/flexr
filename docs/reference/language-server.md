@@ -51,7 +51,10 @@ The server supports incremental document changes, full semantic tokens and
 deltas, range requests, and lexical diagnostics. It defaults to UTF-16
 positions and supports negotiated UTF-8 and UTF-32 positions.
 
-Declarative emit and skip rules can reuse tokens across edits. When arbitrary
-Ruby actions make reuse unsafe, the server scans the document again and
+The server reuses the tokens outside an edit if the rules only emit, skip, or
+change the lexical state, as `emit :NUMBER, text.to_i` and `push :string` do.
+With `--spec`, it reads this from the actions. When other Ruby actions make
+reuse unsafe, the server scans the document again after each edit and
 reports that mode on standard error. Pass `--pure-actions` only if replaying
-the changed portion is sufficient for the actions in your lexer.
+the changed portion is sufficient for the actions in your lexer. With
+`--generated`, all rules with an action block need this option.
