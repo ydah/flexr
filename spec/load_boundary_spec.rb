@@ -263,7 +263,7 @@ RSpec.describe "load boundaries" do
     source = <<~'RUBY'
       %backend firstmatch
       %%
-      ^\p{Greek}+  emit :WORD
+      \p{Greek}+$  emit :WORD
       %%
       class LoadBoundaryLexer < Flexr::Lexer
       end

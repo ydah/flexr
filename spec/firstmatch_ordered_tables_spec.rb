@@ -35,6 +35,24 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
     expect(Array.new(10) { scanner.next_token }).to eq([*expected, nil])
   end
 
+  it "checks ^ and $ before it drops later rules" do
+    lexer = generate("OrderedAnchors", <<~RULES)
+      ^#         emit :HEAD
+      a$         emit :LAST
+      a\\nb       emit :NEVER
+      a.         emit :PAIR
+      (?m:.)     emit :OTHER
+    RULES
+    input = "#ab#\n#a\nb a"
+    expected = [[:HEAD, "#"], [:PAIR, "ab"], [:OTHER, "#"], [:OTHER, "\n"], [:HEAD, "#"], [:LAST, "a"], [:OTHER, "\n"],
+                [:OTHER, "b"], [:OTHER, " "], [:LAST, "a"]]
+
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
+    scanner = lexer.new(input)
+    expect(Array.new(11) { scanner.next_token }).to eq([*expected, nil])
+  end
+
   it "still tries later rules for expected tokens" do
     lexer = generate("OrderedExpectation", "a  emit :A\na[xy]|z  emit :LONG\n[a-z]+  emit :WORD")
 
@@ -62,7 +80,9 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
 
     expect(build.call(/if/, /[a-z]+/).states).to eq(4)
     expect(build.call(/a|ab/).accepts.flatten.length).to eq(1)
-    [/^a/, /a$/, /a\b/, /a(?!b)/].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
+    expect(build.call(/b/, /^a/).starts.uniq.length).to eq(2)
+    expect(build.call(/b/, /a$/).accepts.flatten.count(&:end_anchor)).to eq(1)
+    [/a\b/, /a(?!b)/, /(?:a$|b)c?/, /\p{Greek}$/].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
     expect(build.call(/a/, followed_by: "b")).to be_nil
     expect(build.call(/a/, after_token: :A)).to be_nil
     expect(build.call(/[ab]*a[ab]{12}c/)).to be_nil

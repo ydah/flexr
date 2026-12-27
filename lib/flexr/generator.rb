@@ -306,6 +306,8 @@ module Flexr
         Automaton::OrderedDFA.build(@ordered.rules.select { |rule| machine.dfa.rule_ids.include?(rule.index) })
       end
       return unless dfas.each_value.all?
+      # Standalone lexers have no fast loop for conditions.
+      return if standalone?(parsed) && dfas.each_value.any? { |dfa| dfa.starts || Runtime::ScanKernel.conditional_ends?(dfa) }
 
       compiled.machines.to_h do |name, machine|
         dfa = dfas.fetch(name)

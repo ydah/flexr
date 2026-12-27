@@ -48,7 +48,7 @@ module Flexr
           stable_layout = :bytes if !direct && compiled.machines.values.sum { |machine| machine.dfa.states } * 256 <= Automaton::BackendCostModel::DENSE_SCAN_CELL_LIMIT
           lines.concat(stable_scan_source(indent, stable_layout, memoized_body, token_filters, shortest_states))
         end
-        if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? }
+        if compiled.machines.values.any? { |machine| machine.dfa.starts || machine.dfa.lookahead? } || (ordered && conditional_ends?)
           expectation = "(@__flexr_parser_context&.expected)" if parser_contexts
           lines << "#{indent}def scan_one"
           lines << "#{indent}  (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan#{expectation}"
