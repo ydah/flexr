@@ -3,18 +3,25 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.6.0](https://github.com/ydah/flexr/compare/v4.5.0...v4.6.0) - 2026-12-27
+
+### Upgrade from 4.5
+
+- Lexers that 4.5 generated keep working. Run `flexr generate` again to get the faster scanning.
+- A standalone lexer grows by 5 to 13 KB.
 
 ### Performance
 
-- Standalone lexers use the same fast loops as other generated lexers. With YJIT, `tokens` takes about a quarter of the time for simple rules, a sixth for rules with `\b`, and less than a third for `reject!` lexers and for `%backend firstmatch` rules with `^` or `$`; `next_token` takes about two thirds for simple rules. Struct tokens gain less, because most of their time goes into building the tokens. The file grows by about 11 KB. Run `flexr generate --standalone` again to get this.
-- `tokens` in generated lexers no longer slows down where rules change the state. With YJIT, a lexer that reads strings and comments in their own states takes about 40% of the time, and with struct tokens about 70%. This covers actions with one `push`, `pop`, or `begin_state` that emit the text or skip it, such as `pop; emit :STRING_END`.
-- Generated lexers with `error_mode: :token`, `error_mode: :panic`, or `on_error` scan as fast as with `:raise`. Before, they left the fast loop for the whole input, even without errors. With YJIT, `tokens` takes about 13% of the time for the JSON example and 20% for a C-like language.
-- Generated lexers read strings, comments, and other literals that may have no closing delimiter in the fast loop. With YJIT, a lexer for a C-like language and the SQL example take about half the time. Inputs with many unfinished literals still scan in linear time.
-- `tokens` in generated lexers also stays in the fast loop for actions that emit a value read from the text, such as `emit :KEYWORD, text.to_sym`, `emit :STRING, text[1...-1]`, or `emit :NAME, "#{text}!"`. With YJIT, the Ruby subset example takes about 40% of the time.
-- Generated lexers with `after_token:` or `not_after_token:` scan faster. With YJIT, `tokens` takes about 40% of the time for simple rules. A `/` that can only be a division no longer reads ahead as a regexp literal, so a lexer for code with many divisions takes about a quarter of the time, and `next_token` about 55%.
+The numbers compare `tokens` with 4.5.0, with YJIT.
+
+- Standalone lexers use the same fast loops as other generated lexers. `tokens` takes about a quarter of the time for simple rules, a sixth for rules with `\b`, a quarter for `%backend firstmatch` rules with `^` or `$`, and 45% for `reject!` lexers; `next_token` takes about 60% for simple rules. Struct tokens gain less, because most of their time goes into building the tokens.
+- `tokens` in generated lexers no longer slows down where rules change the state. A lexer that reads strings and comments in their own states takes about 40% of the time, and with struct tokens about 70%. This covers actions with one `push`, `pop`, or `begin_state` that emit the text or skip it, such as `pop; emit :STRING_END`.
+- Generated lexers with `error_mode: :token`, `error_mode: :panic`, or `on_error` scan as fast as with `:raise`. Before, they left the fast loop for the whole input, even without errors. The JSON example takes about 12% of the time, and a lexer for a C-like language about 17%.
+- Generated lexers read strings, comments, and other literals that may have no closing delimiter in the fast loop. A lexer for a C-like language takes about half the time, and the SQL example about 40%. Inputs with many unfinished literals still scan in linear time.
+- `tokens` in generated lexers also stays in the fast loop for actions that emit a value read from the text, such as `emit :KEYWORD, text.to_sym`, `emit :STRING, text[1...-1]`, or `emit :NAME, "#{text}!"`. The Ruby subset example takes about a quarter of the time.
+- Generated lexers with `after_token:` or `not_after_token:` scan faster. Simple rules take about 40% of the time. A `/` that can only be a division no longer reads ahead as a regexp literal, so a lexer for code with many divisions takes about 15% of the time, and `next_token` about 40%.
 - `parallel_tokens` in standalone lexers uses these loops too. With struct tokens it was slower than `tokens`; now it is as fast or faster.
-- `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. The JSON example gets a file 5 KB smaller at about the same speed.
+- `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. To keep `direct`, name it with `%backend direct`.
 
 ## [4.5.0](https://github.com/ydah/flexr/compare/v4.4.4...v4.5.0) - 2026-12-27
 
