@@ -67,18 +67,16 @@ module Flexr
       end
 
       def diagnostics
-        return [] unless @has_errors
+        return [] if @errors.empty?
 
-        errors = @snapshot.tokens.select { |token| error_token?(token) }
-
+        errors = @errors.map { |index| @snapshot.tokens[index].location }
+        errors = errors.uniq { |location| @positions.character_range(location.byte_begin, location.byte_end) }
         detail = first_lex_error if @options.fetch(:pure_actions) ||
           @lexer.__flexr_spec.rules.all? { |rule| rule.emit? || rule.skip? }
-        reported = errors.map do |token|
-          location = token.location
+        errors.map do |location|
           error = detail&.byte_pos == location.byte_begin ? detail : nil
           diagnostic(location.byte_begin, location.byte_end, error)
         end
-        reported.uniq { |item| item.fetch(:range) }
       end
 
       private
@@ -95,8 +93,9 @@ module Flexr
           line, column = previous_position(prefix)
           changed = new_tokens[prefix...ending]
           data, starts = encode(changed, positions, line, column, start_offset)
-          @has_errors = changed.any? { |token| error_token?(token) } ||
-            (@has_errors && new_tokens.any? { |token| error_token?(token) })
+          # Reading every token would move each one after the edit to its new position.
+          @errors = @errors.take_while { |index| index < prefix } + error_indexes(changed, prefix) +
+            @errors.drop_while { |index| index < old_ending }.map { |index| index + ending - old_ending }
           @previous_data = @data
           @last_edits = [{ start: start_offset, deleteCount: end_offset - start_offset, data: data }]
           @data = @data.take(start_offset) + data + @data.drop(end_offset)
@@ -109,7 +108,7 @@ module Flexr
         else
           @data, @starts = encode(new_tokens, positions, 0, 0, 0)
           @starts << @data.size
-          @has_errors = new_tokens.any? { |token| error_token?(token) }
+          @errors = error_indexes(new_tokens, 0)
           @previous_data = nil
           @last_edits = nil
         end
@@ -198,8 +197,10 @@ module Flexr
         (token.leading_trivia.first || token).location&.byte_begin
       end
 
-      def error_token?(token)
-        token.is_a?(Runtime::Token) && token.type == :error && token.location
+      def error_indexes(tokens, first)
+        tokens.each_with_index.filter_map do |token, index|
+          first + index if token.is_a?(Runtime::Token) && token.type == :error && token.location
+        end
       end
 
       def lookup(token)

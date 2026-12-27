@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Performance
+
+- `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 2 to 9 ms.
+
 ### Fixes
 
 - `flexr` generates the same file in every locale when a rule contains a character outside ASCII. Before, `LANG=C` wrote such characters as escapes, so `flexr --check` reported a current file as out of date.

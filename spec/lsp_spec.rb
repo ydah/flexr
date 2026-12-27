@@ -34,7 +34,7 @@ RSpec.describe "flexr lsp" do
     end
   end
 
-  def session(rules, tokens, text, encoding: "utf-16")
+  def session(rules, tokens, text, encoding: "utf-16", edits: [])
     Dir.mktmpdir do |directory|
       spec = File.join(directory, "lexer.flexr")
       map = File.join(directory, "tokens.json")
@@ -44,6 +44,10 @@ RSpec.describe "flexr lsp" do
       input = StringIO.new("".b)
       send_message(input, "initialize", {capabilities: {general: {positionEncodings: [encoding]}}}, id: 1)
       send_message(input, "textDocument/didOpen", {textDocument: document.merge(version: 1, text: text)})
+      edits.each.with_index(2) do |(line, first, last, replacement), version|
+        range = {start: {line: line, character: first}, end: {line: line, character: last}}
+        send_message(input, "textDocument/didChange", {textDocument: document.merge(version: version), contentChanges: [{range: range, text: replacement}]})
+      end
       send_message(input, "textDocument/semanticTokens/full", {textDocument: document}, id: 2)
       send_message(input, "shutdown", id: 3)
       send_message(input, "exit")
@@ -72,6 +76,21 @@ RSpec.describe "flexr lsp" do
       last = columns.last.last + 1
       expect(tokens).to eq([[0, 2], *columns, [last, last + 1]])
     end
+  end
+
+  it "moves the errors after an edit and keeps the errors before it" do
+    edits = [[1, 1, 1, "\n! c"], [2, 0, 1, ""], [0, 0, 1, "a"]]
+    _status, messages, = session("[a-z]+  emit :W\n\\s+  skip", {"W" => "variable"}, "!\nb\né d !", edits: edits)
+    positions = messages.select { |message| message["method"] == "textDocument/publishDiagnostics" }.map do |message|
+      message.dig("params", "diagnostics").map { |item| item.dig("range", "start").values_at("line", "character") }
+    end
+
+    expect(positions).to eq([
+      [[0, 0], [2, 0], [2, 4]],
+      [[0, 0], [2, 0], [3, 0], [3, 4]],
+      [[0, 0], [3, 0], [3, 4]],
+      [[3, 0], [3, 4]]
+    ])
   end
 
   it "keeps running when an action raises" do
