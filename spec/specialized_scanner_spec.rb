@@ -835,6 +835,60 @@ RSpec.describe "specialized scanner" do
     end
   end
 
+  it "tries firstmatch rules once at each unmatched byte" do
+    klass = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/ +/, skip: true)
+      rule(%r{/\*([^*]|\*+[^*/])*\*+/}, emit: :COMMENT)
+    end
+    input = "ab ! cd /" * 60
+    klass.new("a").tokens
+    %i[token panic].each do |mode|
+      attempts = 0
+      trace = TracePoint.new(:call) { |event| attempts += 1 if event.method_id == :scan_plain_rules }
+      tokens = trace.enable { klass.new(input, error_mode: mode).tokens }
+
+      expect(tokens).to eq(klass.new(input, error_mode: mode).each_token.to_a)
+      expect(attempts).to be <= 7 * 60
+    end
+  end
+
+  it "calls on_error in firstmatch batches as next_token does" do
+    klass = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/ +/, skip: true)
+      state(:OTHER) { rule(/[a-z !]+/, emit: :REST) }
+    end
+    handlers = {
+      skip: ->(_lexer) { :skip },
+      token: ->(_lexer) { :token },
+      halt: ->(_lexer) { :halt },
+      raise: ->(_lexer) { :raise },
+      invalid: ->(_lexer) { :unknown },
+      state: ->(lexer) { lexer.begin_state(:OTHER) && :skip },
+      stop: ->(_lexer) { raise StopIteration }
+    }
+    handlers.each do |name, handler|
+      results = %i[tokens each_token].map do |entry|
+        errors = []
+        lexer = klass.new("ab cd ef gh ij ! kl " * 30)
+        lexer.on_error = lambda do |error|
+          errors << [error.message, error.byte_pos, error.line]
+          handler.call(lexer)
+        end
+        tokens = begin
+          lexer.public_send(entry).to_a
+        rescue Flexr::Error => e
+          e.class
+        end
+        [tokens, errors]
+      end
+      expect(results.first).to eq(results.last), name.to_s
+    end
+  end
+
   it "batches runtime tokens of shortest-match states" do
     klass = Class.new(Flexr::Lexer) do
       rule(/<%/) { push :CODE; emit :OPEN } # rubocop:disable Style/Semicolon

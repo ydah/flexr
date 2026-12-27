@@ -78,7 +78,7 @@ module Flexr
         # Collects tokens up to the next match that needs next_token.
         def batch_tokens(result, progress, position, line, column)
           progress[0] = position
-          progress[1] = progress[2] = nil
+          progress[1] = progress[2] = @unmatched = nil
           progress[3, 2] = line, column if progress.size > 3
           machine = unfiltered_machines.fetch(@lexer.state)
           return unless (name = collector(machine))
@@ -87,6 +87,9 @@ module Flexr
           types = token_types
           nil while __send__(name, machine, @scan_source, types, result, progress)
         end
+
+        # Whether the last batch_tokens ended where no firstmatch rule matches. Trying the rules again can read all input.
+        def unmatched? = @unmatched
 
         private
 
@@ -130,9 +133,11 @@ module Flexr
         end
 
         def batch_match(machine, position)
-          return scan_plain_rules(machine, @lexer.buffer, position) if @config.backend == :firstmatch
+          return scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine)) unless @config.backend == :firstmatch
 
-          scan_last_acceptance(machine, position, @scan_source, acceptance_outcomes(machine))
+          match = scan_plain_rules(machine, @lexer.buffer, position)
+          @unmatched = true if match.nil?
+          match
         end
 
         def collects_conditions?(machine)

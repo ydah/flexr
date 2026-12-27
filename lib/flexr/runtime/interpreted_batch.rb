@@ -43,10 +43,19 @@ module Flexr
             @buffer.commit_left_context(position) if @buffer.respond_to?(:commit_left_context)
           end
           credit += result.size - collected - 4
-          token = next_token
-          return result unless token
+          if interpreter.unmatched?
+            begin
+              token = handle_unmatched_byte
+            rescue StopIteration => e # As in next_token, an on_error handler can end the input this way.
+              return result unless (token = e.result)
+            end
+            result << token if token
+          else
+            token = next_token
+            return result unless token
 
-          result << token
+            result << token
+          end
           break unless @interpreter.equal?(interpreter) && @__flexr_stable_scan_source.equal?(source) && !@halted && !@pending &&
             !@more_start && !@__flexr_pending_inputs && !@__flexr_input_frames && @non_progress_signatures.empty? &&
             singleton_methods.empty?
