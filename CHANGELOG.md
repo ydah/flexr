@@ -3,26 +3,6 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
-
-### Clearer errors
-
-- `LexError` names the character when the unmatched byte starts one outside ASCII, as in `unexpected byte "\xC3" of "é" (U+00E9)`. Before, the message was `unexpected byte "\xC3"`. Generated JavaScript lexers use the same message.
-- Errors and warnings underline the right place in a line with East Asian characters or emoji. A terminal shows these two columns wide, but each counted as one.
-- `flexr bench` names the input file and the line of a lexical error.
-
-### Performance
-
-- `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 1 to 2 ms.
-- `flexr lsp --spec` reuses tokens after an edit when the actions only emit, skip, or change the state, such as `emit :NUMBER, text.to_i` and `push :string`. Before, one such action made it scan the whole document again unless you passed `--pure-actions`. With YJIT, an edit of a 180 KB document took 51 ms and takes 1 ms; opening the document takes 0.4 s instead of 0.1 s.
-
-### Fixes
-
-- Tokens have valid UTF-8 text when the input is UTF-8 text in a String marked as US-ASCII, which `File.read` returns under `LANG=C`. Before, their text was an invalid US-ASCII String, so `text == "é"` was false and `text.length` counted bytes.
-- `Lexer.incremental` reads a US-ASCII String as UTF-8, so an edit can insert other characters. Before, the input and tokens after such an edit were invalid US-ASCII Strings, for example with a file that Ruby read under `LANG=C`.
-- `flexr` generates the same file in every locale when a rule contains a character outside ASCII. Before, `LANG=C` wrote such characters as escapes, so `flexr --check` reported a current file as out of date.
-- `flexr trace --input-file` gives actions UTF-8 text, as a lexer gets from `File.read`. Before, `text.length` counted bytes and the trace showed characters outside ASCII as escaped bytes.
-
 ## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 
 ### Find mistakes in the Ruby code of a rule file
@@ -37,10 +17,15 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr` names an unknown command and suggests a similar one. Before, it treated the misspelled command as a rule file and reported the next argument as unexpected.
 - Errors about a missing file or output directory give its path without the names of Ruby functions and temporary files.
 - A lexical error at a character that no token can start with names the character and the lexer state. Before, its help suggested completing a matched prefix, although nothing had matched.
+- `LexError` names the character when the unmatched byte starts one outside ASCII, as in `unexpected byte "\xC3" of "é" (U+00E9)`. Before, the message was `unexpected byte "\xC3"`. Generated JavaScript lexers use the same message.
+- Errors and warnings underline the right place in a line with East Asian characters or emoji. A terminal shows these two columns wide, but each counted as one.
+- `flexr bench` names the input file and the line of a lexical error.
 
 ### Performance
 
 - Struct tokens in lexers with `channel:` rules create fewer objects. With YJIT, a lexer that keeps whitespace and comments as trivia takes about 60% of the time, also with `tokens(channels: :all)`.
+- `flexr lsp` answers edits faster in a large document that contains lexical errors. With YJIT, inserting one character in a document of about 180 KB with one error took 56 to 106 ms and takes 1 to 2 ms.
+- `flexr lsp --spec` reuses tokens after an edit when the actions only emit, skip, or change the state, such as `emit :NUMBER, text.to_i` and `push :string`. Before, one such action made it scan the whole document again unless you passed `--pure-actions`. With YJIT, an edit of a 180 KB document took 51 ms and takes 1 ms; opening the document takes 0.4 s instead of 0.1 s.
 
 ### Fixes
 
@@ -48,6 +33,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr lsp` keeps running when an action in the lexer raises an exception. The request that ran the action fails.
 - `Marshal.load` restores struct tokens that have a channel or leading trivia. Before, it raised a `FrozenError`.
 - A UTF-8 lexer reads the converted text of a `File` or pipe that Ruby converts to UTF-8, such as `File.open(path, "r:Shift_JIS:UTF-8")`. Before, it read the bytes in the file and raised a `LexError`. See [input in other encodings](https://github.com/ydah/flexr/blob/v4.8.0/docs/reference/runtime.md#input-in-other-encodings).
+- Tokens have valid UTF-8 text when the input is UTF-8 text in a String marked as US-ASCII, which `File.read` returns under `LANG=C`. Before, their text was an invalid US-ASCII String, so `text == "é"` was false and `text.length` counted bytes.
+- `Lexer.incremental` reads a US-ASCII String as UTF-8, so an edit can insert other characters. Before, the input and tokens after such an edit were invalid US-ASCII Strings, for example with a file that Ruby read under `LANG=C`.
+- `flexr` generates the same file in every locale when a rule contains a character outside ASCII. Before, `LANG=C` wrote such characters as escapes, so `flexr --check` reported a current file as out of date.
+- `flexr trace --input-file` gives actions UTF-8 text, as a lexer gets from `File.read`. Before, `text.length` counted bytes and the trace showed characters outside ASCII as escaped bytes.
 
 ## [4.7.0](https://github.com/ydah/flexr/compare/v4.6.0...v4.7.0) - 2026-12-27
 
