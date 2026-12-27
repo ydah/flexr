@@ -8,6 +8,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Clearer errors
 
 - `LexError` names the character when the unmatched byte starts one outside ASCII, as in `unexpected byte "\xC3" of "é" (U+00E9)`. Before, the message was `unexpected byte "\xC3"`. Generated JavaScript lexers use the same message.
+- Errors and warnings underline the right place in a line with East Asian characters or emoji. A terminal shows these two columns wide, but each counted as one.
+- `flexr bench` names the input file and the line of a lexical error.
 
 ### Performance
 

@@ -50,6 +50,9 @@ module Flexr
     rescue Errno::ENOENT => e
       err.puts "benchmark error: #{e.message}"
       2
+    rescue LexError => e
+      err.puts "benchmark error: #{options[:input_file] || 'sample input'}:#{e.line}: #{e.message}"
+      1
     rescue StandardError => e
       err.puts "benchmark error: #{e.class}: #{e.message}"
       1

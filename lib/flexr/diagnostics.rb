@@ -23,6 +23,9 @@ module Flexr
   end
 
   class DiagnosticSet
+    WIDE = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]|\p{Emoji_Presentation}/
+    private_constant :WIDE
+
     include Enumerable
 
     def initialize
@@ -82,12 +85,18 @@ module Flexr
       text = source.byteslice(line_start...line_end).delete_suffix("\r")
       prefix = source.byteslice(line_start...first).delete_suffix("\r").scrub
       last = last.clamp(first, [line_start + text.bytesize, first].max)
-      width = [source.byteslice(first...last).scrub.length, 1].max
+      width = [cells(source.byteslice(first...last).scrub).length, 1].max
       gutter = " " * line.to_s.length
-      # shortcut: carets count characters; use display-cell widths to align wide or combining glyphs.
-      indentation = prefix.gsub(/[^\t]/, " ")
+      indentation = cells(prefix).gsub(/[^\t]/, " ")
       ["  --> #{path || '(source)'}:#{line}:#{prefix.length + 1}",
        "#{gutter} |", "#{line} | #{text.scrub}", "#{gutter} | #{indentation}#{'^' * width}"]
+    end
+
+    # One character for each terminal column. A terminal draws an East Asian character or an emoji in two.
+    def cells(text)
+      return text unless text.encoding == Encoding::UTF_8
+
+      text.gsub(/[\p{Mn}\p{Me}\p{Cf}]/, "").gsub(WIDE, "  ")
     end
 
     def color_enabled?(color)

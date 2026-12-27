@@ -36,6 +36,16 @@ RSpec.describe Flexr::DiagnosticSet do
       .to eq([JSON.parse(JSON.generate(diagnostic.to_h))])
   end
 
+  it "underlines wide and combining characters by their width in a terminal" do
+    text = "\"コード・ｶﾞ\" rule(/日e\u0301😀/)\n"
+    offset = text.b.index("rule")
+    diagnostic.location = [offset, text.bytesize - 1]
+
+    expect(set.render(color: :never, source: text, path: "wide.flexr").lines).to include(
+      "  --> wide.flexr:1:10\n", "  | #{' ' * 13}#{'^' * 13}\n"
+    )
+  end
+
   it "counts UTF-8 characters rather than bytes and preserves indentation tabs" do
     text = "# é\n\té = 1; rule(/é/)\n"
     offset = text.b.index("rule")
