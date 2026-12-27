@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.7.0](https://github.com/ydah/flexr/compare/v4.6.0...v4.7.0) - 2026-12-27
 
 ### Find characters that a state cannot read
 
@@ -11,7 +11,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- `tokens` in lexers written as Ruby classes uses the fast loop with `backend :firstmatch` and for rules with `followed_by:` too. With YJIT, these take about 65% and 50% of the time.
+- `tokens` in lexers written as Ruby classes uses the fast loop with `backend :firstmatch` and for rules with `followed_by:` too. With YJIT, these take about 65% and 50% of the time. With `backend :firstmatch`, an input with many unfinished literals can take up to twice as long as before. Generated lexers without trailing context or token filters usually read such inputs in linear time.
 - `tokens` in lexers written as Ruby classes uses the fast loop with `keywords` too. With YJIT, an input with many words takes about a third of the time.
 - `tokens` in lexers written as Ruby classes uses the fast loop in lexers with `match: :shortest` states too, also inside those states. With YJIT, a template takes about a tenth to a third of the time.
 
