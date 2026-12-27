@@ -3,16 +3,6 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
-
-### Performance
-
-- `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. With YJIT, a lexer for a C-like language takes about 60% of the time. Inputs where most tokens come from blocks take the same time as before.
-
-### Fixes
-
-- `tokens` no longer raises an `IndexError` in lexers with `encoding BINARY` and struct tokens when a token starts inside a multibyte character of a UTF-8 String. Run `flexr generate` again to fix generated lexers.
-
 ## [4.6.0](https://github.com/ydah/flexr/compare/v4.5.0...v4.6.0) - 2026-12-27
 
 ### Upgrade from 4.5
@@ -32,6 +22,11 @@ The numbers compare `tokens` with 4.5.0, with YJIT.
 - Generated lexers with `after_token:` or `not_after_token:` scan faster. Simple rules take about 40% of the time. A `/` that can only be a division no longer reads ahead as a regexp literal, so a lexer for code with many divisions takes about 15% of the time, and `next_token` about 40%.
 - `parallel_tokens` in standalone lexers uses these loops too. With struct tokens it was slower than `tokens`; now it is as fast or faster.
 - `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. To keep `direct`, name it with `%backend direct`.
+- `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. A lexer for a C-like language takes about 60% of the time. Inputs where most tokens come from blocks take the same time as before.
+
+### Fixes
+
+- `tokens` no longer raises an `IndexError` in lexers with `encoding BINARY` and struct tokens when a token starts inside a multibyte character of a UTF-8 String. Run `flexr generate` again to fix generated lexers.
 
 ## [4.5.0](https://github.com/ydah/flexr/compare/v4.4.4...v4.5.0) - 2026-12-27
 
