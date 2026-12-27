@@ -3,10 +3,11 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.5.0](https://github.com/ydah/flexr/compare/v4.4.4...v4.5.0) - 2026-12-27
 
 ### Upgrade from 4.4
 
+- Lexers that 4.4 generated keep working. Run `flexr generate` again to get the faster scanning, after you check the two changes below.
 - In a rule file, `\f`, `\v`, `\a`, `\b`, `\e`, `\0`, `\x`, and `\u` inside double quotes now mean what they mean in a Ruby string. Before, Flexr dropped the backslash, so `"\f"` matched the letter `f`. If a rule relies on that, remove the backslash before you run `flexr generate`. For a literal backslash, write `\\`.
 - A lexer with `encoding BINARY` no longer compiles if a rule contains a character that UTF-8 encodes as several bytes, such as `"é"`. Write its bytes instead: `"\xC3\xA9"` in a rule file, or `/\xC3\xA9/n` in Ruby. If you used `"é"` to match the single byte `E9`, write `"\xE9"` or `/\xE9/n`.
 
@@ -16,7 +17,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Characters in binary lexers
 
-- Every backend reports such a rule as `FLEXR-E018` when it compiles the lexer. Before, the `table` and `direct` backends never matched the UTF-8 character, and `firstmatch` raised `Encoding::CompatibilityError` while scanning it.
+- Every backend reports a rule with such a character as `FLEXR-E018` when it compiles the lexer. Before, the `table` and `direct` backends never matched the UTF-8 character, and `firstmatch` raised `Encoding::CompatibilityError` while scanning it.
 
 ### Performance
 
