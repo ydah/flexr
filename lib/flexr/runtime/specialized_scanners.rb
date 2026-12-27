@@ -31,11 +31,13 @@ module Flexr
         interpreter = Class.new(Interpreter)
         interpreter.set_temporary_name("Flexr::Runtime::Interpreter(#{lexer_class.name || 'anonymous lexer'}: #{layouts.join(', ')})")
         ScanKernel.define(interpreter, :interpreter, layouts: layouts)
-        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity, starts: {}.compare_by_identity })
+        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity, starts: {}.compare_by_identity,
+                                                filtered: {}.compare_by_identity })
         config = lexer_class.__flexr_config
-        if config.backend != :firstmatch && !config.options[:shortest_states] && !lexer_class.__flexr_token_filters
+        if config.backend != :firstmatch && !config.options[:shortest_states]
           interpreter.include(Collection)
-          interpreter.include(SingleMachine) if compiled.machines.one? && compiled.rules.none?(&:trailing)
+          interpreter.include(SingleMachine) if compiled.machines.one? && compiled.rules.none?(&:trailing) &&
+            !lexer_class.__flexr_token_filters
         end
         interpreter.prepend(SharedTables)
       end
@@ -63,7 +65,7 @@ module Flexr
         # The progress of ScanKernel.collection_source, or nil if next_token
         # has to read every token.
         def batch_progress(filename)
-          return unless token_types.any? && @compiled.machines.each_value.any? { |machine| collector(machine) }
+          return unless token_types.any? && unfiltered_machines.each_value.any? { |machine| collector(machine) }
 
           progress = [0, nil, nil]
           if @config.token_kind == :struct
@@ -78,7 +80,7 @@ module Flexr
           progress[0] = position
           progress[1] = progress[2] = nil
           progress[3, 2] = line, column if progress.size > 3
-          machine = @compiled.machines.fetch(@lexer.state)
+          machine = unfiltered_machines.fetch(@lexer.state)
           return unless (name = collector(machine))
           return if @scan_source.bytesize > @lexer.max_lookahead_size && !fast_path?(machine)
 
@@ -88,18 +90,21 @@ module Flexr
 
         private
 
+        def unfiltered_machines = @lexer.class.__flexr_runtime_compiled.machines
+
         # The method that collects tokens in the states of a machine, or false.
         def collector(machine)
           collectors = self.class::SHARED_TABLES[:collectors]
           collectors.fetch(machine) do
+            filters = @lexer.class.__flexr_token_filters
             conditions = !fast_path?(machine)
-            next collectors[machine] = false if machine.whole_tokens || (conditions && !collects_conditions?(machine))
+            next collectors[machine] = false if (machine.whole_tokens && !filters) || (conditions && !collects_conditions?(machine))
 
             layout = SpecializedScanners.layout(machine.dfa)
             name = :"collect_#{layout}_#{'conditional_' if conditions}tokens"
             unless respond_to?(name)
               source = ScanKernel.collection_source(layout, name: name, struct: @config.token_kind == :struct, conditions: conditions,
-                                                            binary: @config.encoding == Encoding::BINARY)
+                                                            filters: filters, binary: @config.encoding == Encoding::BINARY)
               self.class.class_eval(source, __FILE__, __LINE__)
             end
             collectors[machine] = name
@@ -123,6 +128,17 @@ module Flexr
               dfa.start_for(context) if context
             end
           end
+        end
+
+        # The DFA of a machine for each context of after_token: and not_after_token:.
+        def filtered_dfas(machine)
+          table = @lexer.class.__flexr_token_filters
+          self.class::SHARED_TABLES[:filtered][machine] ||= table.masks.each_index.map { |context| table.machine(machine, context).dfa }
+        end
+
+        # The context after the token of a rule, by rule index.
+        def token_contexts
+          self.class::SHARED_TABLES[:contexts] ||= token_types.map { |type| @lexer.class.__flexr_token_filters.context(type) if type }
         end
 
         # Types by rule index. A skipped rule has nil, and a rule that needs next_token has false.

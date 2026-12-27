@@ -122,16 +122,25 @@ module Flexr
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
-      def collection_source(layout, name:, struct:, binary: false, conditions: false)
+      def collection_source(layout, name:, struct:, binary: false, conditions: false, filters: false)
         lazy = layout == :lazy
         type = "types[winner.rule_index]"
+        setup = []
+        setup.push("  starts = starts_after(machine)", "  buffer = @lexer.buffer") if conditions
+        # Rules of other contexts only leave the acceptances of the DFA.
+        if filters
+          setup.push("  contexts = token_contexts", "  dfas = filtered_dfas(machine)", "  context = @lexer.__flexr_token_context",
+                     "  dfa = dfas[context]", "  accepts = dfa.accepts")
+          follow = ["if (following = contexts[winner.rule_index]) && following != context", "  context = following",
+                    "  dfa = dfas[context]", "  accepts = dfa.accepts", "end"]
+          save = '  @lexer.instance_variable_set(:@__flexr_token_context, context)'
+        end
         lines = ["def #{name}(machine, source, types, result, progress)",
                  "  dfa = machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
                  *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(machine, #{lazy})",
                  "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
-                 "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop"]
+                 "  stop = position + 256", "  stop = limit if stop > limit", *setup, "  while position < stop"]
         if conditions
-          lines.insert(4, "  starts = starts_after(machine)", "  buffer = @lexer.buffer")
           lines << "    current = (position.positive? && starts[source.getbyte(position - 1)]) || @lexer.__flexr_dfa_start(dfa, position)"
           accept = ["next unless acceptance", "winner = acceptance", "winner_state = current", "winner_end = cursor"]
         else
@@ -151,12 +160,12 @@ module Flexr
         body.push("type = #{type}", "break if type == false", "ending = winner_end")
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
-                  "last_start = position", "position = ending")
+                  "last_start = position", "position = ending", *follow)
         body.push("line = line_end", "column = column_end") if struct
         lines.concat(indent(indent(body)))
         lines.push("  end", "  progress[0] = position", "  progress[1] = last_start", "  progress[2] = text")
         lines.push("  progress[3] = line", "  progress[4] = column", "  progress[5] = plain") if struct
-        lines.push("  position >= stop && position < limit", "end").join("\n")
+        lines.push(*save, "  position >= stop && position < limit", "end").join("\n")
       end
 
       BUFFER_CONDITION = "cursor < (source ? source.bytesize : buffer.bytesize) || buffer.ensure_available?(cursor + 1)"

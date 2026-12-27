@@ -789,11 +789,13 @@ RSpec.describe "specialized scanner" do
     expect(types).to eq({ WORD: 200, CHAR: 100, ESCAPE: 100, END: 1 }.inspect)
   end
 
-  it "batches runtime tokens of rules with conditions" do
+  it "batches runtime tokens of rules with conditions or filters" do
     rules = {
       word_boundary: proc { rule(/if\b/, emit: :IF) }, line_start: proc { rule(/^[a-z]+/, emit: :FIRST) },
       line_end: proc { rule(/[a-z]+$/, emit: :LAST) }, lookbehind: proc { rule(/(?<=\()[a-z]+/, emit: :ARGUMENT) },
-      lookahead: proc { rule(/[a-z]+(?=\()/, emit: :CALL) }
+      lookahead: proc { rule(/[a-z]+(?=\()/, emit: :CALL) },
+      filter: proc { rule(/if/, not_after_token: %i[WORD BANG], emit: :IF) },
+      filtered_condition: proc { rule(/if\b/, after_token: [nil, :PAREN], emit: :IF) }
     }
     rules.each do |name, definition|
       %i[array struct].each do |kind|
