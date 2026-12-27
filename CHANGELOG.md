@@ -23,6 +23,7 @@ The numbers compare `tokens` with 4.5.0, with YJIT.
 - `parallel_tokens` in standalone lexers uses these loops too. With struct tokens it was slower than `tokens`; now it is as fast or faster.
 - `%backend auto` no longer always selects `direct` for standalone lexers. It compares the tables as it does for other lexers. To keep `direct`, name it with `%backend direct`.
 - `tokens` in lexers written as Ruby classes returns to the fast loop after a rule with a block. Before, the first such rule ended it for the rest of the input. A lexer for a C-like language takes about 60% of the time. If strings are read in a state of their own, `tokens` takes about 60% of the time when one word in ten is a string. Inputs where most tokens come from blocks take the same time as before.
+- `tokens` in lexers written as Ruby classes also uses the fast loop for rules with `^`, `$`, `\b`, lookahead, or lookbehind. Lexers with one such rule take about a fifth of the time.
 
 ### Fixes
 

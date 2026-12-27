@@ -40,6 +40,7 @@ module Flexr
             @position = position
             @bol = source.getbyte(position - 1) == 0x0a
             @matched = text
+            @buffer.commit_left_context(position) if @buffer.respond_to?(:commit_left_context)
           end
           credit += result.size - collected - 4
           token = next_token

@@ -122,19 +122,33 @@ module Flexr
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
-      def collection_source(layout, name:, struct:, binary: false)
+      def collection_source(layout, name:, struct:, binary: false, conditions: false)
         lazy = layout == :lazy
         type = "types[winner.rule_index]"
         lines = ["def #{name}(machine, source, types, result, progress)",
                  "  dfa = machine.dfa", "  accepts = dfa.accepts", "  start = dfa.start",
                  *indent(INTERPRETER_LAYOUTS.fetch(layout).last), "  memo_states = backup_memo_states_for(machine, #{lazy})",
                  "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
-                 "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop",
-                 "    current = start", "    cursor = position", "    winner = nil"]
-        lines.concat(loop_source(layout: lazy ? :rows : layout, backup: true, indent: "    ", lexer: "@lexer.", tail: [],
+                 "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop"]
+        if conditions
+          lines.insert(4, "  starts = starts_after(machine)", "  buffer = @lexer.buffer")
+          lines << "    current = (position.positive? && starts[source.getbyte(position - 1)]) || @lexer.__flexr_dfa_start(dfa, position)"
+          accept = ["next unless acceptance", "winner = acceptance", "winner_state = current", "winner_end = cursor"]
+        else
+          lines << "    current = start"
+        end
+        lines.push("    cursor = position", "    winner = nil")
+        lines.concat(loop_source(layout: lazy ? :rows : layout, backup: true, indent: "    ", lexer: "@lexer.", accept: accept, tail: [],
                                  lazy: ("backup_memo_states_for(machine, true)" if lazy)))
         emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
-        body = ["break unless winner", "type = #{type}", "break if type == false", "ending = winner_end"]
+        body = ["break unless winner"]
+        if conditions
+          body.push("if winner.bol_only || winner.end_anchor", "  bol = position.zero? || source.getbyte(position - 1) == 0x0a",
+                    "  winner = accepts[winner_state].find do |entry|",
+                    "    (!entry.bol_only || bol) && entry.valid_end_at?(buffer, winner_end, @lexer, @rules[entry.rule_index], position)",
+                    "  end", "  break unless winner", "end")
+        end
+        body.push("type = #{type}", "break if type == false", "ending = winner_end")
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
                   "last_start = position", "position = ending")

@@ -789,6 +789,38 @@ RSpec.describe "specialized scanner" do
     expect(types).to eq({ WORD: 200, CHAR: 100, ESCAPE: 100, END: 1 }.inspect)
   end
 
+  it "batches runtime tokens of rules with conditions" do
+    rules = {
+      word_boundary: proc { rule(/if\b/, emit: :IF) }, line_start: proc { rule(/^[a-z]+/, emit: :FIRST) },
+      line_end: proc { rule(/[a-z]+$/, emit: :LAST) }, lookbehind: proc { rule(/(?<=\()[a-z]+/, emit: :ARGUMENT) },
+      lookahead: proc { rule(/[a-z]+(?=\()/, emit: :CALL) }
+    }
+    rules.each do |name, definition|
+      %i[array struct].each do |kind|
+        klass = Class.new(Flexr::Lexer) do
+          token_kind kind
+          class_eval(&definition)
+          rule(/[a-zé]+/, emit: :WORD)
+          rule(/[()]/, emit: :PAREN)
+          rule(/[ \n]+/, skip: true)
+          rule(/!/) { emit :BANG }
+        end
+        input = "if ifé f(if) x!\nab if\n" * 40
+        separate = klass.new(input)
+        expected = []
+        while (token = separate.next_token)
+          expected << token
+        end
+        executed = 0
+        trace = TracePoint.new(:call) { |event| executed += 1 if event.method_id == :execute }
+        tokens = trace.enable { klass.new(input).tokens }
+
+        expect(tokens).to eq(expected), name.to_s
+        expect(executed).to be <= 80, name.to_s
+      end
+    end
+  end
+
   it "leaves the runtime batch when a block replaces a method of its lexer" do
     klass = Class.new(Flexr::Lexer) do
       rule(/[a-z]+/, emit: :WORD)

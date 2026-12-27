@@ -31,7 +31,7 @@ module Flexr
         interpreter = Class.new(Interpreter)
         interpreter.set_temporary_name("Flexr::Runtime::Interpreter(#{lexer_class.name || 'anonymous lexer'}: #{layouts.join(', ')})")
         ScanKernel.define(interpreter, :interpreter, layouts: layouts)
-        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity })
+        interpreter.const_set(:SHARED_TABLES, { regions: {}, trailing: {}, push_backup: {}, collectors: {}.compare_by_identity, starts: {}.compare_by_identity })
         config = lexer_class.__flexr_config
         if config.backend != :firstmatch && !config.options[:shortest_states] && !lexer_class.__flexr_token_filters
           interpreter.include(Collection)
@@ -80,6 +80,7 @@ module Flexr
           progress[3, 2] = line, column if progress.size > 3
           machine = @compiled.machines.fetch(@lexer.state)
           return unless (name = collector(machine))
+          return if @scan_source.bytesize > @lexer.max_lookahead_size && !fast_path?(machine)
 
           types = token_types
           nil while __send__(name, machine, @scan_source, types, result, progress)
@@ -91,16 +92,36 @@ module Flexr
         def collector(machine)
           collectors = self.class::SHARED_TABLES[:collectors]
           collectors.fetch(machine) do
-            next collectors[machine] = false if machine.whole_tokens || !fast_path?(machine)
+            conditions = !fast_path?(machine)
+            next collectors[machine] = false if machine.whole_tokens || (conditions && !collects_conditions?(machine))
 
             layout = SpecializedScanners.layout(machine.dfa)
-            name = :"collect_#{layout}_tokens"
+            name = :"collect_#{layout}_#{'conditional_' if conditions}tokens"
             unless respond_to?(name)
-              source = ScanKernel.collection_source(layout, name: name, struct: @config.token_kind == :struct,
+              source = ScanKernel.collection_source(layout, name: name, struct: @config.token_kind == :struct, conditions: conditions,
                                                             binary: @config.encoding == Encoding::BINARY)
               self.class.class_eval(source, __FILE__, __LINE__)
             end
             collectors[machine] = name
+          end
+        end
+
+        def collects_conditions?(machine)
+          !@config.options[:allow_empty_match] && %i[auto none].include?(@config.options.fetch(:accel, :auto)) &&
+            machine.dfa.rule_ids.none? { |index| @rules.fetch(index).trailing }
+        end
+
+        # Start states by the byte before a token, for bytes that settle the left context.
+        def starts_after(machine)
+          self.class::SHARED_TABLES[:starts][machine] ||= begin
+            dfa = machine.dfa
+            graph = dfa.left_context
+            Array.new(256) do |byte|
+              next dfa.start unless dfa.starts
+
+              context = graph ? graph.settled[byte] : Automaton::LeftContext.after(byte)
+              dfa.start_for(context) if context
+            end
           end
         end
 
