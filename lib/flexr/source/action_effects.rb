@@ -19,7 +19,9 @@ module Flexr
       VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(#{VALUE}))?\s*\)?\z/
       # ponytail: an action that defines a lambda or a method is not checked, because it can return there.
       RETURN = /\A(?!.*(?:->|\b(?:lambda|def|define_method)\b)).*?(?:[;{\n]|\b(?:then|else|and|or)\b)\s*return\b(?!:)/m
-      private_constant :ENTERED_STATE, :RETURN, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
+      # A token type without emit.
+      BARE_SYMBOL = /\A(?:proc)?\{?\s*:([a-zA-Z_]\w*)\s*;?\s*\}?\z/
+      private_constant :ENTERED_STATE, :RETURN, :BARE_SYMBOL, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
 
@@ -51,6 +53,10 @@ module Flexr
           undefined = entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
             Diagnostics.warning("FLEXR-W028", "action enters undefined state :#{name}", location: span,
                                                                                         help: "declare the state with %x or %s, or correct its name")
+          end
+          if (name = source[BARE_SYMBOL, 1])
+            undefined << Diagnostics.warning("FLEXR-W031", "action has no effect; the matched text is skipped", location: span,
+                                                                                                               help: "write emit :#{name} to return a token, or skip")
           end
           next undefined unless source.match?(RETURN)
 

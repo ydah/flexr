@@ -43,7 +43,7 @@ Source ranges are available for:
   constructs (`FLEXR-E014`), including errors in trailing context.
 - Rule warnings: `FLEXR-W001`, `FLEXR-W003`, `FLEXR-W010`, `FLEXR-W012`,
   `FLEXR-W013`, `FLEXR-W014`, `FLEXR-W027`, `FLEXR-W028`,
-  `FLEXR-W029`, and `FLEXR-W030`.
+  `FLEXR-W029`, `FLEXR-W030`, and `FLEXR-W031`.
 - Rule overlap information: `FLEXR-I001`, pointing to the lower-ranked rule.
 - State and specification diagnostics: DFA state limits (`FLEXR-E006`), empty
   states (`FLEXR-W002`), large transition tables (`FLEXR-W011`), and slow DFA
@@ -338,6 +338,7 @@ of the intended byte. See
 | `FLEXR-W028` | A rule-file action enters a state that is not declared | Declare the state or correct its name |
 | `FLEXR-W029` | The class body of a rule file sets up the lexer | Write a declaration such as `%token_kind struct`, or a rule |
 | `FLEXR-W030` | A rule-file action uses `return` | Write `emit :TOKEN`, or `next` to leave the action |
+| `FLEXR-W031` | A rule-file action is only a Symbol, such as `:ID`, so its text is skipped | Write `emit :ID`, or `skip` |
 
 `FLEXR-W028` reads `push_state`, `push`, `begin_state`, and `self.state =` with
 a literal state name at the start of a statement in rule and `<<EOF>>` actions.

@@ -86,6 +86,32 @@ RSpec.describe "state diagnostic locations" do
     expect(check("--warn-as-error").first).to eq(1)
   end
 
+  it "locates actions that name a token without emit" do
+    invalid = ["a  :A", "b  { :B }", "<<EOF>>  :E"]
+    File.binwrite(@path, @source = "%%\nc  emit :C\nd  { emit :D, :d }\ne  { x = :E; emit x }\n#{invalid.join("\n")}\n%%\nclass BareLexer < Flexr::Lexer\nend\n")
+
+    status, diagnostics = check
+    expect(status).to eq(0)
+    expect(diagnostics.map { |item| item.values_at("code", "help", "location") })
+      .to eq(invalid.map { |rule| ["FLEXR-W031", "write emit :#{rule[-3..][/[A-E]/]} to return a token, or skip", span(rule)] })
+  end
+
+  it "reads a file with a byte order mark" do
+    File.binwrite(@path, @source = "\uFEFF%token_kind struct\r\n%%\r\na  push :gone\r\n%%\r\nclass MarkLexer < Flexr::Lexer\r\nend\r\n")
+
+    expect(check.last.map { |item| item.values_at("code", "location") }).to eq([["FLEXR-W028", span("a  push :gone")]])
+    Flexr::Generator.new(@path, output: @output_path).generate
+    expect(File.read(@output_path)).not_to include("\uFEFF")
+  end
+
+  it "locates the first byte that is not UTF-8" do
+    File.binwrite(@path, "%%\r\na  skip\r\n# é caf\xE9 \xE8\r\n%%\r\nclass LatinLexer < Flexr::Lexer\r\nend\r\n".b)
+    status, diagnostics = check
+    first = File.binread(@path).index("\xE9 ".b)
+    expect([status, diagnostics.map { |item| item.values_at("code", "message", "location") }])
+      .to eq([1, [["FLEXR-E010", "the file is not valid UTF-8", [first, first + 1]]]])
+  end
+
   it "names states that nothing in the file enters" do
     declaration = "%x comment string heredoc tail"
     File.binwrite(@path, @source = "#{declaration}\n%%\nq  push :string\nh  { heredoc }\n<comment,string,heredoc,tail>.  skip\n" \

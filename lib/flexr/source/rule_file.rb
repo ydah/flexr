@@ -27,6 +27,9 @@ module Flexr
       ESCAPES = { "n" => "\n", "r" => "\r", "t" => "\t", "f" => "\f", "v" => "\v", "a" => "\a", "b" => "\b", "e" => "\e" }.freeze
       ESCAPE = /\\(?:x(\h{1,2})|u(\h{4})|u\{\s*(\h+(?:\s+\h+)*)\s*\}|(0[0-7]{0,2})|(.))/mn
 
+      BYTE_ORDER_MARK = "\uFEFF"
+      private_constant :BYTE_ORDER_MARK
+
       HEADER = "# frozen_string_literal: true\nrequire \"flexr\"\n"
       SUPERCLASS = /^([ \t]*)class[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*<[ \t]*((?:::)?Flexr::Lexer)\b/
 
@@ -37,10 +40,17 @@ module Flexr
 
       def initialize(source, path:)
         @source = source
-        @lines = source.gsub(/\r\n?/, "\n").lines
         @path = path
+        unless source.valid_encoding?
+          first = source.each_char.take_while(&:valid_encoding?).sum(&:bytesize)
+          message = "the file is not valid #{source.encoding}"
+          raise CompileError.new("#{path}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: [first, first + 1],
+                                                                                      help: "save the file as UTF-8; write a byte as \\xHH"))
+        end
+        text = source.delete_prefix(BYTE_ORDER_MARK)
+        @lines = text.gsub(/\r\n?/, "\n").lines
         @line = 0
-        @offsets = [0]
+        @offsets = [source.bytesize - text.bytesize]
         @spans = []
         @state_lines = {}
         @ruby = +""
