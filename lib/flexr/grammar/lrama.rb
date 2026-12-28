@@ -6,9 +6,9 @@ require_relative "../errors"
 module Flexr
   module Grammar
     module Lrama
+      # The escapes that Lrama reads in a character literal.
       CHARACTER_ESCAPES = {
-        "\\a" => 7, "\\b" => 8, "\\f" => 12, "\\n" => 10, "\\r" => 13, "\\t" => 9, "\\v" => 11,
-        '\\"' => 34, "\\'" => 39, "\\?" => 63, "\\\\" => 92
+        "\\b" => 8, "\\t" => 9, "\\n" => 10, "\\v" => 11, "\\13" => 11, "\\f" => 12, "\\r" => 13, "\\\\" => 92
       }.freeze
       private_constant :CHARACTER_ESCAPES
 
@@ -94,12 +94,13 @@ module Flexr
         context.yypact.map.with_index do |base, state|
           terms.filter_map do |number, kind|
             position = base + number
-            action = if base != context.yypact_ninf && position.between?(0, context.yylast) && checks[position] == number
-              actions.fetch(position)
+            # The error value of the table can equal the number of a default reduction.
+            accepted = if base != context.yypact_ninf && position.between?(0, context.yylast) && checks[position] == number
+              actions.fetch(position) != context.yytable_ninf
             else
-              -context.yydefact.fetch(state)
+              context.yydefact.fetch(state) != 0
             end
-            kind if action != 0 && action != context.yytable_ninf
+            kind if accepted
           end.uniq.freeze
         end.freeze
       end
@@ -108,15 +109,7 @@ module Flexr
         return term.name.to_sym unless term.name.start_with?("'")
 
         literal = term.name[1...-1]
-        code = case literal
-        when /\A\\([0-7]{1,3})\z/
-          Integer(Regexp.last_match(1), 8)
-        when /\A\\[xuU]([0-9a-fA-F]+)\z/
-          Integer(Regexp.last_match(1), 16)
-        else
-          CHARACTER_ESCAPES.fetch(literal) { literal.getbyte(0) }
-        end
-        code.chr(Encoding::BINARY).to_sym
+        CHARACTER_ESCAPES.fetch(literal) { literal.getbyte(0) }.chr(Encoding::BINARY).to_sym
       end
 
       private_class_method :read_states, :viable_prefixes, :load_lrama, :build_states, :validate_conflicts,
