@@ -13,7 +13,7 @@ RSpec.describe "byte ranges of characters" do
   it "covers each character of a range exactly once and no surrogate" do
     edges = [0, 0x7f, 0x80, 0x7ff, 0x800, 0xfff, 0x1000, 0xcfff, 0xd000, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xffff, 0x10000, 0x3ffff, 0x40000,
              0xfffff, 0x100000, 0x10ffff]
-    points = edges.flat_map { |edge| [edge - 1, edge, edge + 1] }.select { |point| point.between?(0, 0x10ffff) }.uniq.sort
+    points = edges.flat_map { |edge| [edge - 1, edge, edge + 1] }.grep(0..0x10ffff).uniq.sort
     points.combination(2).to_a.concat(points.map { |point| [point, point] }).each do |low, high|
       next if low == high && low.between?(0xd800, 0xdfff)
 
