@@ -98,8 +98,8 @@ RSpec.describe "input tracing" do
         rule(/a+b$/, emit: :END)
         rule(/^b+/, emit: :START)
         rule(/b/, followed_by: /a+|\n/, emit: :BEFORE)
+        rule(/[\wé]/i, emit: :W)
         rule(/é+/i, emit: :E, **(backend == :table ? { priority: 2 } : {}))
-        rule(/\w/, emit: :W)
         rule(/\n/, emit: :NL, channel: :lines)
         rule("<") do
           push :inner
@@ -113,11 +113,21 @@ RSpec.describe "input tracing" do
       inputs = (1..3).flat_map { |size| ["a", "b", "c", "É", "\n", "<", ">", "\xFF"].repeated_permutation(size).map(&:join) }
       failures = inputs.reject do |input|
         trace = Flexr::Trace.new(klass.new(input, error_mode: :token))
-        trace.run == klass.new(input, error_mode: :token).tokens && trace.steps.select { |step| step[:rule] }.all? do |step|
+        same = trace.run == klass.new(input, error_mode: :token).tokens
+        spans = trace.steps.map { |step| step.values_at(:byte_begin, :byte_end) }
+        same && spans.flatten == [0, *spans.drop(1).flat_map { |first, _| [first, first] }, input.bytesize] && trace.steps.all? do |step|
           candidates = step[:candidates]
+          next step.values_at(:reason, :action, :candidates) == ["unmatched", "emit", []] unless step[:rule]
+
           best = candidates.max_by { |item| [item[:total_length], item.fetch(:priority, 0), -item[:rule]] }
+          ties = candidates.select { |item| item[:total_length] == best[:total_length] }
+          reason = if backend == :firstmatch then "first_match"
+          elsif candidates.one? then "only_match"
+          elsif ties.one? then "longest"
+          else best[:priority] ? "priority" : "rule_order"
+          end
           best = candidates.first if backend == :firstmatch
-          best&.values_at(:rule, :length) == [step[:rule], step[:byte_end] - step[:byte_begin]]
+          [*best.values_at(:rule, :length), reason] == [step[:rule], step[:byte_end] - step[:byte_begin], step[:reason]]
         end
       end
       expect([backend, failures]).to eq([backend, []])
