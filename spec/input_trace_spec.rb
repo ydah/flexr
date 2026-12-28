@@ -47,6 +47,50 @@ RSpec.describe "input tracing" do
     expect(streamed.steps).to eq(trace.steps)
   end
 
+  it "renders states, line anchors, channels, errors, and the end of input" do
+    firstmatch = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule(/^a/, emit: :BOL)
+      rule(/a$/, emit: :EOL)
+      rule(/\w+/, emit: :WORD, channel: :note)
+      rule(/[ \n]/, skip: true)
+      rule("(") { push :strict }
+      rule("[") { push :mixed }
+      state(:strict) { rule(/z/) { pop; emit :Z } } # rubocop:disable Style/Semicolon
+      state(:mixed, inclusive: true) { rule(/!/) { pop } }
+      on_eof { emit :EOF }
+    end
+    longest = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/if/, emit: :KEY, priority: 3)
+      rule(/#.*/, emit: :COMMENT, channel: :comment)
+      rule(/\n/, skip: true)
+    end
+    render = ->(lexer, input) { Flexr::Trace.new(lexer.new(input, error_mode: :token)).tap(&:run).render }
+
+    expect(render.call(firstmatch, "a a\na(z[a!?")).to eq(<<~TRACE.chomp)
+      @0 "a" state=initial candidates: rule 0(1/1) rule 2(1/1) -> rule 0 emit (first_match) state=initial [:BOL, "a"]
+      @1 " " state=initial candidates: rule 3(1/1) -> rule 3 skip (first_match) state=initial
+      @2 "a" state=initial candidates: rule 1(1/1) rule 2(1/1) -> rule 1 emit (first_match) state=initial [:EOL, "a"]
+      @3 "\\n" state=initial candidates: rule 3(1/1) -> rule 3 skip (first_match) state=initial
+      @4 "a" state=initial candidates: rule 0(1/1) rule 2(1/1) -> rule 0 emit (first_match) state=initial [:BOL, "a"]
+      @5 "(" state=initial candidates: rule 4(1/1) -> rule 4 skip (first_match) state=strict
+      @6 "z" state=strict candidates: rule 6(1/1) -> rule 6 emit (first_match) state=initial [:Z, "z"]
+      @7 "[" state=initial candidates: rule 5(1/1) -> rule 5 skip (first_match) state=mixed
+      @8 "a" state=mixed candidates: rule 2(1/1) -> rule 2 channel=:note emit (first_match) state=mixed [:WORD, "a"]
+      @9 "!" state=mixed candidates: rule 7(1/1) -> rule 7 skip (first_match) state=initial
+      @10 "?" state=initial candidates:  -> unmatched emit (unmatched) state=initial [:error, "?"]
+      @11 "" state=initial candidates:  -> eof emit (eof) state=initial [:EOF, ""]
+    TRACE
+    expect(render.call(longest, "if #x\nz")).to eq(<<~TRACE.chomp)
+      @0 "if" state=initial candidates: rule 0(2/2) rule 1(2/2) -> rule 1 emit (priority) state=initial [:KEY, "if"]
+      @2 " " state=initial candidates:  -> unmatched emit (unmatched) state=initial [:error, " "]
+      @3 "#x" state=initial candidates: rule 2(2/2) -> rule 2 channel=:comment emit (only_match) state=initial [:COMMENT, "#x"]
+      @5 "\\n" state=initial candidates: rule 3(1/1) -> rule 3 skip (only_match) state=initial
+      @6 "z" state=initial candidates: rule 0(1/1) -> rule 0 emit (only_match) state=initial [:WORD, "z"]
+    TRACE
+  end
+
   it "traces complete firstmatch candidates within the runtime step limit" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch
