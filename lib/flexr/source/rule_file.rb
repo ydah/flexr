@@ -226,6 +226,7 @@ module Flexr
 
       def define(line, first)
         name, body = line.split(/[ \t]+/, 2)
+        fail_at("%{ is not supported", help: "write Ruby code after the second %% line, before the class") if name == "%{"
         fail_at("missing definition after #{name}") unless body
         if %w[%x %s].include?(name)
           body.split.each do |state|
@@ -236,7 +237,9 @@ module Flexr
         else
           return directive(name, body, first) if name.start_with?("%")
 
-          fail_at("invalid or duplicate definition #{name}") unless /\A#{NAME}\z/.match?(name) && !@patterns.key?(name)
+          fail_at("invalid definition name #{name}", help: "start the name with an uppercase letter; write rules after the %% line") unless
+            /\A#{NAME}\z/.match?(name)
+          fail_at("duplicate definition #{name}") if @patterns.key?(name)
           scanner = StringScanner.new(body)
           parts = pattern_parts(scanner)
           fail_at("unexpected text in definition #{name}") unless scanner.eos?
@@ -388,7 +391,8 @@ module Flexr
           pattern = pattern_value(scanner)
           trailing = pattern_value(scanner) if scanner.scan("/")
         end
-        fail_at("expected a Ruby action after the pattern") unless scanner.skip(/[ \t]+/) && !scanner.eos?
+        fail_at("expected a Ruby action after the pattern", help: ("end the rules with a %% line before the Ruby code" if line == "end")) unless
+          scanner.skip(/[ \t]+/) && !scanner.eos?
         options = {}
         if pattern && scanner.skip(/\[(?=#{STATE}:)/)
           options = attributes(scanner)
@@ -483,7 +487,10 @@ module Flexr
             parts << [:regex, scanner.scan(/\\[pPu]\{[^}]*\}|\\.|[^"\\\[{|\/ \t]+/) || scanner.getch]
           end
         end
-        fail_at("expected a pattern") if parts.empty?
+        if parts.empty?
+          help = scanner.check("//") ? "start a comment with #" : "write the pattern without slashes, and a slash as \\/" if scanner.check("/")
+          fail_at("expected a pattern", help: help)
+        end
         parts
       end
 
@@ -684,11 +691,11 @@ module Flexr
         @spans << Span.new(start, @ruby.bytesize, origin, origin_end) unless text.empty?
       end
 
-      def fail_at(message, line = @line)
+      def fail_at(message, line = @line, help: nil)
         first = @offsets.fetch(line - 1, @offsets.last)
         last = @offsets.fetch(line, first + 1) - 1
         span = [file_offset(first), file_offset([first, last].max)]
-        raise CompileError.new("#{@path}:#{line}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: span))
+        raise CompileError.new("#{@path}:#{line}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: span, help: help))
       end
     end
   end

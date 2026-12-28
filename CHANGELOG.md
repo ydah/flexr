@@ -8,6 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Find mistakes in rule files
 
 - `flexr check` and `flexr generate` warn with `FLEXR-W031` about an action that is only a Symbol, such as `[a-z]+ :ID`. The action needs `emit`; without it the lexer skips the text.
+- Errors for the syntax of other lexer generators say what to write instead: `%{ ... %}`, a pattern between slashes such as `/[a-z]+/`, a `//` comment, a definition name in lowercase, and a missing second `%%` line.
 - A rule file that is not valid UTF-8 reports the place of the first wrong byte. Before, flexr printed the usage of the command.
 - `flexr check` says which pattern to write when a rule calls `upto(...)`, which works only in the Ruby DSL. Before, it reported only a Ruby syntax error.
 

@@ -112,6 +112,28 @@ RSpec.describe "state diagnostic locations" do
       .to eq([1, [["FLEXR-E010", "the file is not valid UTF-8", [first, first + 1]]]])
   end
 
+  it "says how to correct the syntax of other lexer generators" do
+    footer = "class HelpLexer < Flexr::Lexer\nend\n"
+    {
+      "%{\nrequire 'set'\n%}\n%%\na skip\n%%\n#{footer}" => ["%{", "%{ is not supported", "write Ruby code after the second %% line, before the class"],
+      "word [a-z]+\n%%\na skip\n%%\n#{footer}" =>
+        ["word [a-z]+", "invalid definition name word", "start the name with an uppercase letter; write rules after the %% line"],
+      "A a\nA b\n%%\na skip\n%%\n#{footer}" => ["A b", "duplicate definition A", nil],
+      "%%\n/[a-z]+/ skip\n%%\n#{footer}" => ["/[a-z]+/ skip", "expected a pattern", "write the pattern without slashes, and a slash as \\/"],
+      "%%\n// note\na skip\n%%\n#{footer}" => ["// note", "expected a pattern", "start a comment with #"],
+      "%%\na skip\n#{footer}" => ["end", "expected a Ruby action after the pattern", "end the rules with a %% line before the Ruby code"],
+      "%%\na\n%%\n#{footer}" => ["a", "expected a Ruby action after the pattern", nil]
+    }.each do |source, (line, message, help)|
+      File.binwrite(@path, source)
+      status, diagnostics = check
+      first = source.index(/^#{Regexp.escape(line)}$/)
+      expect([status, diagnostics.map { |item| item.values_at("code", "message", "help", "location") }])
+        .to eq([1, [["FLEXR-E010", message, help, [first, first + line.bytesize]]]])
+    end
+    File.binwrite(@path, "WORD [a-z]+\n%%\n# note\n{WORD} skip\n\\/ skip\n%%\n#{footer}")
+    expect(check).to eq([0, []])
+  end
+
   it "names states that nothing in the file enters" do
     declaration = "%x comment string heredoc tail"
     File.binwrite(@path, @source = "#{declaration}\n%%\nq  push :string\nh  { heredoc }\n<comment,string,heredoc,tail>.  skip\n" \
