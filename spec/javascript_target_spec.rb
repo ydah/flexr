@@ -178,6 +178,27 @@ RSpec.describe "JavaScript target" do
     expect(result.map { |token| token[2] }).to eq(result.map(&:last))
   end
 
+  it "does not scan the rest of the input again after each unmatched byte" do
+    path = write_spec(<<~'SPEC')
+      a  emit :A
+      "/*"([^*]|\*+[^*/])*\*+"/"  emit :COMMENT
+    SPEC
+    # Scanning again takes over 10 seconds here, and scanning once takes about 0.2 seconds.
+    result = node_eval(generate_js(path), <<~JS)
+      return ["raise", "token", "panic"].map((errorMode) => {
+        const scanner = lexer.createLexer("/*a".repeat(40000), { errorMode });
+        const started = performance.now();
+        let tokens = 0;
+        for (let more = true; more;) {
+          try { more = scanner.nextToken() !== null; tokens += Number(more); } catch { /* go on after the error */ }
+        }
+        return [errorMode, tokens, performance.now() - started < 5000];
+      });
+    JS
+
+    expect(result).to eq([["raise", 40_000, true], ["token", 120_000, true], ["panic", 40_000, true]])
+  end
+
   it "gives the lines and columns of Ruby locations" do
     path = write_spec(<<~'SPEC', guard: false)
       [a-z日]+  emit :WORD

@@ -20,7 +20,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- Generated JavaScript lexers scan faster. In Node.js, the JSON, TOML, GraphQL, and SQL examples run 3 to 5 times as fast. With `errorMode` set to `"token"` or `"panic"`, lexers that scan ahead for a longer match, such as JSON and TOML, gain less. Generate the module again to get the change.
+- Generated JavaScript lexers scan faster. In Node.js, the JSON, TOML, GraphQL, and SQL examples run 3 to 5 times as fast. Generate the module again to get the change.
 
 ### Fixes
 
