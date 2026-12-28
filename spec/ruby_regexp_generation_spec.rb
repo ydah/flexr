@@ -283,8 +283,11 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
     RUBY
     [true, false].each do |ruby_regexp|
       artifact = generate(source, ruby_regexp: ruby_regexp)
-      script = "#{artifact}\np [NOTE, Scope::SmallLexer.new('ab').tokens]"
-      result = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems", "-e", script)
+      result = Dir.mktmpdir do |directory|
+        path = File.join(directory, "lexer.rb")
+        File.binwrite(path, "#{artifact}\np [NOTE, Scope::SmallLexer.new('ab').tokens]")
+        Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems", path)
+      end
       expect(result).to match(["#{['require "flexr"', [[:A, 'ab']]].inspect}\n", "", be_success])
       expect(artifact).to include(%(\nrequire "set"\n))
     end
