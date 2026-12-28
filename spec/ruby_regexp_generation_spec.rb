@@ -47,7 +47,7 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
   def generate(source, **options)
     Dir.mktmpdir do |directory|
       spec = File.join(directory, "ordered.flexr")
-      File.write(spec, source)
+      File.binwrite(spec, source)
       described_class.new(spec, options: {standalone: true, ruby_regexp: true, **options}).generate
     end
   end
