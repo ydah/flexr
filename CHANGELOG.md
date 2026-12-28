@@ -15,7 +15,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- Generated JavaScript lexers scan faster. In Node.js, the GraphQL and SQL examples run about 3 times as fast, the TOML example 2 times, and the JSON example 1.6 times, or 1.5 times for input with characters outside ASCII. Generate the module again to get the change.
+- Generated JavaScript lexers scan faster. In Node.js, the JSON, TOML, GraphQL, and SQL examples run 3 to 5 times as fast. With `errorMode` set to `"token"` or `"panic"`, lexers that scan ahead for a longer match, such as JSON and TOML, gain less. Generate the module again to get the change.
 
 ## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 

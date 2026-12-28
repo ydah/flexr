@@ -107,10 +107,11 @@ module Flexr
         names = @compiled.machines.keys
         machines = names.map do |name|
           machine = @compiled.machines.fetch(name)
-          backup = machine.backup_recovery_states || machine.backup_memo_states
+          backup = machine.backup_memo_states
+          recovery = machine.backup_recovery_states
           machine_data(machine.dfa).merge(
             shortest: Array(options[:shortest_states]).include?(name),
-            backup: (backup if backup&.any?),
+            backup: (backup if backup&.any?), recovery: (recovery if recovery&.any?),
             trailers: machine.dfa.rule_ids.any? { |index| @portability.trailers.key?(index) }
           )
         end
