@@ -126,8 +126,22 @@ RSpec.describe "flexr lsp" do
 
     expect(status).to eq(0)
     expect(errors).to include("flexr lsp: divided by 0")
-    expect(messages.map { |message| message["id"] }).to eq([1, 2, 3])
+    expect(messages.filter_map { |message| message["id"] }).to eq([1, 2, 3])
     expect(messages.last).to include("result" => nil)
+  end
+
+  it "applies later edits to the text for which an action raised" do
+    rules = "[0-9]+  emit :N, Integer(text)\n[a-z]+  emit :W\n\\s+  skip"
+    tokens = {"N" => "number", "W" => "variable"}
+    answer = ->(messages) { messages.find { |message| message["id"] == 2 } }
+    expected = answer.call(session(rules, tokens, "10 ab 7")[1]).fetch("result").fetch("data")
+
+    [["1 ab 7", [[0, 0, 1, "09"], [0, 0, 0, "0"], [0, 0, 3, "10"]]], ["09 ab 7", [[0, 0, 2, "10"]]]].each do |text, edits|
+      expect(answer.call(session(rules, tokens, text, edits: edits)[1]).dig("result", "data")).to eq(expected)
+    end
+    _status, messages, errors = session(rules, tokens, "1 ab 7", edits: [[0, 0, 1, "09"]])
+    expect(answer.call(messages).dig("error", "message")).to eq('the lexer raised ArgumentError: invalid value for Integer(): "09"')
+    expect(errors).to include("flexr lsp: invalid value for Integer()")
   end
 
   it "rejects Ruby files passed to --spec without loading them" do

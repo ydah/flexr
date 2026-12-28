@@ -58,3 +58,7 @@ reuse unsafe, the server scans the document again after each edit and
 reports that mode on standard error. Pass `--pure-actions` only if replaying
 the changed portion is sufficient for the actions in your lexer. With
 `--generated`, all rules with an action block need this option.
+
+If an action raises an exception, for example `Integer(text)` for `09`, the
+server writes the message to standard error. Semantic token requests for that
+document then return an error until an edit corrects the text.

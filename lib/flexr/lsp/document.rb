@@ -5,7 +5,7 @@ require_relative "../text_positions"
 module Flexr
   module LSP
     class Document
-      attr_reader :version
+      attr_reader :version, :failure
 
       def initialize(lexer, document, encoding, mapping, pure_actions:)
         @lexer = lexer
@@ -14,9 +14,8 @@ module Flexr
         @version = document.fetch("version")
         raise ArgumentError, "document version must be an integer" unless @version.is_a?(Integer)
         @options = { error_mode: :token, pure_actions: pure_actions, filename: document.fetch("uri") }
-        snapshot = Runtime::PositionedIncremental.new(lexer, document.fetch("text"), **@options)
         @serial = 0
-        update(snapshot)
+        replace(document.fetch("text"))
       end
 
       def change(changes, version)
@@ -28,16 +27,14 @@ module Flexr
 
       def apply(change)
         text = change.fetch("text")
-        if (range = change["range"])
-          first, last = byte_range(range)
-          snapshot = @snapshot.relex(Runtime::Edit.new(start_byte: first, end_byte: last, replacement: text))
-          return if snapshot.equal?(@snapshot)
+        return replace(text) unless (range = change["range"])
 
-          positions = @positions.reindex(snapshot.input, first, last, text)
-        else
-          snapshot = Runtime::PositionedIncremental.new(@lexer, text, **@options)
-        end
-        update(snapshot, positions: positions)
+        first, last = byte_range(range)
+        input = @input.byteslice(0, first) + text + @input.byteslice(last..)
+        positions = @positions.reindex(input, first, last, text)
+        return replace(input, positions) unless @snapshot
+
+        load(input, positions) { @snapshot.relex(Runtime::Edit.new(start_byte: first, end_byte: last, replacement: text)) }
       end
 
       def full
@@ -81,8 +78,26 @@ module Flexr
 
       private
 
-      def update(snapshot, positions: nil)
-        positions ||= TextPositions.new(snapshot.input, @encoding)
+      def replace(input, positions = TextPositions.new(input, @encoding))
+        load(input, positions) { Runtime::PositionedIncremental.new(@lexer, input, **@options) }
+      end
+
+      # An action can raise on text that is still being typed. Keep that text, because the next edit applies to it.
+      def load(input, positions)
+        snapshot = yield
+      rescue StandardError => e
+        @failure = e
+        @snapshot = nil
+        @errors = []
+        @input = input
+        @positions = positions
+      else
+        @failure = nil
+        @input = input
+        update(snapshot, positions) unless snapshot.equal?(@snapshot)
+      end
+
+      def update(snapshot, positions)
         new_tokens = snapshot.tokens
         if @snapshot && snapshot.reused_tokens
           prefix, suffix = snapshot.reused_tokens

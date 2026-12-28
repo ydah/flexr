@@ -196,11 +196,15 @@ module Flexr
       end
 
       def document(params)
-        @documents.fetch(params.fetch("textDocument").fetch("uri"))
+        document = @documents.fetch(params.fetch("textDocument").fetch("uri"))
+        raise "the lexer raised #{document.failure.class}: #{document.failure.message}" if document.failure
+
+        document
       end
 
       def publish_diagnostics(uri)
         document = @documents.fetch(uri)
+        @err.puts "flexr lsp: #{document.failure.message}" if document.failure
         diagnostics = document.diagnostics
         return if @diagnostics[uri] == diagnostics
 
