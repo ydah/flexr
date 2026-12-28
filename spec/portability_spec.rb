@@ -174,6 +174,17 @@ RSpec.describe "portable specification subset" do
     expect(diagnostics.map { |item| item.fetch("location").first }).to eq(diagnostics.map { |item| item.fetch("location").first }.sort)
   end
 
+  it "accepts rules for words that are also names of runtime methods" do
+    path = write_spec(<<~SPEC)
+      "delegate"    emit :DELEGATE
+      "scan_until"  emit :SCAN
+      "push_input"  skip
+      [a-z_]+       emit :WORD
+    SPEC
+
+    expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
+  end
+
   it "rejects firstmatch backends at the backend declaration" do
     path = write_spec("a  emit :A", preamble: "%backend firstmatch\n")
     status, diagnostics, = check(path)

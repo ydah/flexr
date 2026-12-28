@@ -588,14 +588,15 @@ module Flexr
         rejecting = @rules.select(&:rejects).flat_map(&:states).uniq
         rejecting |= @states.select { |_, info| info[:inclusive] }.keys if rejecting.include?(:initial)
         rejecting = @states.keys if @config[:options][:reject] || suffix.include?("reject!") || @eof.values.any? { |code, _| code.include?("reject!") }
+        code = [prefix, suffix, *@rules.filter_map(&:action_source), *@eof.values.map(&:first)].join("\n")
         SpecSource.new(source: @ruby, path: @path, rule_file: self, declarations: declarations,
           class_name: declarations.map(&:last).join("::"), rules: @rules, config: @config, states: @states,
           first_dsl_offset: @edits.empty? ? offset + 1 : insertion, dsl_edits: @edits,
           superclass_span: superclass_span, flexr_require_spans: [loader], data_bytesize: @ruby.bytesize - data_start,
           declarative_require_span: (loader if suffix.lines.all? { |line| ["", "end"].include?(line.strip) }),
           eof_action_sources: @eof, capability_locations: @capabilities,
-          uses_input_stack: @ruby.match?(/\bpush_input\b/), uses_delegation: @ruby.match?(/\bdelegate\b/),
-          uses_dynamic_delimiters: @ruby.match?(/\bscan_until(?:_line)?\b/), uses_reject: !rejecting.empty?,
+          uses_input_stack: code.match?(/\bpush_input\b/), uses_delegation: code.match?(/\bdelegate\b/),
+          uses_dynamic_delimiters: code.match?(/\bscan_until(?:_line)?\b/), uses_reject: !rejecting.empty?,
           reject_states: (rejecting unless rejecting.empty?))
       rescue CompileError => e
         raise original_error(e)

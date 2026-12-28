@@ -13,6 +13,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Fixes
 
 - `flexr lsp` applies edits correctly after an action raises, as `Integer(text)` does for `09`. Before, the server kept the text from before that edit, so the highlighting of the document stayed wrong. A document that raised when it was opened had no highlighting until the editor opened it again.
+- Rules for the words `delegate`, `push_input`, and `scan_until` no longer count as calls of these methods. Before, a rule such as `"delegate"  emit :DELEGATE` stopped `--target js` with FLEXR-E038 and added unused code to standalone lexers.
 
 ## [4.9.0](https://github.com/ydah/flexr/compare/v4.8.0...v4.9.0) - 2026-12-28
 
