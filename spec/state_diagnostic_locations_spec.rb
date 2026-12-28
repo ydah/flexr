@@ -120,6 +120,15 @@ RSpec.describe "state diagnostic locations" do
     end
   end
 
+  it "names the block pattern of rule files when a rule calls upto" do
+    footer = "class SyntaxLexer < Flexr::Lexer\nend"
+    helps = ['"/*" upto("*/") skip', "a  { emit :A, }"].map do |rule|
+      File.binwrite(@path, @source = "%%\n#{rule}\n%%\n#{footer}")
+      check.last.first["help"]
+    end
+    expect(helps).to eq(['upto(...) works only in the Ruby DSL; in a rule file write a block as \/\*(?~\*\/)\*\/', nil])
+  end
+
   it "accepts valid Ruby without running it" do
     File.binwrite(@path, "%%\na  { X = text; emit :A, X }\n%%\nraise 'ran'\nclass SyntaxLexer < Flexr::Lexer\nend")
 

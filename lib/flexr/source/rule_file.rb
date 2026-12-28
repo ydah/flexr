@@ -136,7 +136,8 @@ module Flexr
         index = [line.to_i, lines.length].min - 1
         first = lines.first(index).sum(&:bytesize)
         first += lines[index][/\A\s*/].bytesize unless lines[index].strip.empty?
-        [Diagnostics.error("FLEXR-E039", "invalid Ruby: #{message}", location: [first, first + lines[index].strip.bytesize])]
+        help = "upto(...) works only in the Ruby DSL; in a rule file write a block as \\/\\*(?~\\*\\/)\\*\\/" if lines[index].match?(/\bupto\(/)
+        [Diagnostics.error("FLEXR-E039", "invalid Ruby: #{message}", location: [first, first + lines[index].strip.bytesize], help: help)]
       ensure
         $VERBOSE = verbose
       end
@@ -584,6 +585,11 @@ module Flexr
         @body = [@ruby.bytesize, header[1]]
         append(suffix, @offsets.last + prefix.bytesize)
         loader = [HEADER.index("require"), HEADER.bytesize - 1]
+        # Only the lines before other code: a later line can be text in a heredoc.
+        requires = prefix.b[/\A(?:[ \t]*(?:#.*|require\b.*)?\n)*/]
+        loaders = [loader] + requires.enum_for(:scan, /^[ \t]*require[ \t(]+(["'])flexr\1\)?(?=[ \t]*(?:#.*)?$)/).map do
+          ::Regexp.last_match.offset(0).map { |position| HEADER.bytesize + position }
+        end
         data_start = Source.data_offset(@ruby)
         rejecting = @rules.select(&:rejects).flat_map(&:states).uniq
         rejecting |= @states.select { |_, info| info[:inclusive] }.keys if rejecting.include?(:initial)
@@ -592,7 +598,7 @@ module Flexr
         SpecSource.new(source: @ruby, path: @path, rule_file: self, declarations: declarations,
           class_name: declarations.map(&:last).join("::"), rules: @rules, config: @config, states: @states,
           first_dsl_offset: @edits.empty? ? offset + 1 : insertion, dsl_edits: @edits,
-          superclass_span: superclass_span, flexr_require_spans: [loader], data_bytesize: @ruby.bytesize - data_start,
+          superclass_span: superclass_span, flexr_require_spans: loaders, data_bytesize: @ruby.bytesize - data_start,
           declarative_require_span: (loader if suffix.lines.all? { |line| ["", "end"].include?(line.strip) }),
           eof_action_sources: @eof, capability_locations: @capabilities,
           uses_input_stack: code.match?(/\bpush_input\b/), uses_delegation: code.match?(/\bdelegate\b/),

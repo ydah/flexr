@@ -272,6 +272,24 @@ RSpec.describe Flexr::Generator, "--ruby-regexp" do
     expect(generate(lexer_source("a self.next; obj.yield; x = :return"))).to include("self.next; obj.yield; x = :return")
   end
 
+  it "runs without the gem when the Ruby section requires flexr" do
+    source = lexer_source("[a-z]+ emit :A").sub("module Scope", <<~RUBY.chomp)
+      # é
+      require "flexr"
+      require('flexr') # again
+      require "set"
+      NOTE = 'require "flexr"'
+      module Scope
+    RUBY
+    [true, false].each do |ruby_regexp|
+      artifact = generate(source, ruby_regexp: ruby_regexp)
+      script = "#{artifact}\np [NOTE, Scope::SmallLexer.new('ab').tokens]"
+      result = Open3.capture3({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "--disable-gems", "-e", script)
+      expect(result).to match(["#{['require "flexr"', [[:A, 'ab']]].inspect}\n", "", be_success])
+      expect(artifact).to include(%(\nrequire "set"\n))
+    end
+  end
+
   it "writes the rules of each state as indented Ruby" do
     artifact = generate(lexer_source(<<~'FLEXR', "%s OPEN\n%x ONLY"))
       a             emit :A

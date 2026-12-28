@@ -18,6 +18,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - A lexer generated with `--lrama-grammar` accepts every token before a default reduction. Lrama marks errors in its table with a number, and a default reduction with the same number made its parser state reject every token.
 - `--lrama-grammar` reads the character literals that Lrama 0.8.1 added, such as `'\''`, `'\a'`, `'\101'`, and `'\x41'`. Before, it took each of them for a backslash.
 - `flexr export` names a lookbehind with variable length when it rejects one. For a rule that continues on the next line, it suggests a block that a rule file accepts, such as `\/\*(?~\*\/)\*\/`. Before, both errors suggested `pattern("open") + upto("close")`, which is an error in a rule file.
+- A single-file lexer runs without the gem when the Ruby section of its rule file starts with `require "flexr"`. `--standalone` and `--ruby-regexp` now leave the line out.
+- `flexr check` says which pattern to write when a rule calls `upto(...)`, which works only in the Ruby DSL. Before, it reported only a Ruby syntax error.
 - `flexr import` reads a flex state block whose brace is on the line after the state and has a comment after it, such as `<STATE>`, then `{ /* note */`. Before, it imported the brace as a rule.
 
 ## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
