@@ -14,7 +14,7 @@ module Flexr
       ARGUMENT = /-?\d+|"[^"\\#]*"|'[^'\\]*'/
       ARGUMENTS = /#{ARGUMENT}(?:\s*(?:,|\.{2,3})\s*#{ARGUMENT}|\s*\.{2,3})?|\.{2,3}\s*#{ARGUMENT}/
       TEXT = /text(?:\.(?:to_(?:[ifrcs]|sym)|(?:up|down|swap)case|capitalize|[lr]?strip|chomp|chop|hex|oct|length|(?:byte)?size|reverse|g?sub|(?:byte)?slice|delete(?:_prefix|_suffix)?|tr)\b(?:\(\s*(?:#{ARGUMENTS})?\s*\))?|\[#{ARGUMENTS}\])*/
-      VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*(?:[eE][+-]?\d+)?|-?0[xob]\h+|true|false|nil/
+      VALUE = /#{TEXT}|(?:Integer|Float)\(\s*#{TEXT}\s*(?:,\s*\d+\s*)?\)|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*(?:[eE][+-]?\d+)?|-?0[xob]\h+|true|false|nil/
       EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
       VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(#{VALUE}))?\s*\)?\z/
       # ponytail: an action that defines a lambda or a method is not checked, because it can return there.
