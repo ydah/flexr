@@ -330,7 +330,10 @@ module Flexr
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
-        return EXIT_FAILURE unless result.complete? || command_args[:draft]
+        unless result.complete? || command_args[:draft]
+          err.puts "error: the import is incomplete, so nothing was written; correct #{spec}, or add --draft to write the other rules"
+          return EXIT_FAILURE
+        end
 
         if output
           ArtifactWriter.write!(output, result.source, source_path: spec)

@@ -7,6 +7,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- `flexr import` ends with an error that names `--draft` when it cannot translate the whole file, such as a Rexical file with `inner` code. Before, it printed only warnings and wrote nothing.
 - `flexr certify` reports a wrong option like the other commands. Before, the error showed the name of a Ruby class.
 
 ## [4.11.0](https://github.com/ydah/flexr/compare/v4.10.0...v4.11.0) - 2026-12-29

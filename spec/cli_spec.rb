@@ -92,6 +92,20 @@ RSpec.describe Flexr::CLI do
     expect(Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script)[1]).to start_with("error: unknown option: --portabel; did you mean --portable?\n")
   end
 
+  it "says that an incomplete import wrote nothing and how to go on" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "inner.rex")
+      output = File.join(directory, "inner.flexr")
+      File.write(path, "class Inner\nrule\n  \\d+  { [:NUM, text] }\ninner\n  def x = 1\nend\n")
+      message = "error: the import is incomplete, so nothing was written; correct #{path}, or add --draft to write the other rules\n"
+      expect(run_cli("import", path, "-o", output)).to match([1, "", end_with(message)])
+      expect(File).not_to exist(output)
+      status, _output, errors = run_cli("import", path, "--draft", "-o", output)
+      expect([status, errors]).to match([1, satisfy { |text| !text.include?("error:") }])
+      expect(File.read(output)).to include("\\d+  emit(:NUM, text)")
+    end
+  end
+
   it "names a wrong option of certify without Ruby internals" do
     expect(run_cli("certify", spec_path, "--artifcat", "a.rb")).to match([2, "", start_with("error: invalid option: --artifcat\n")])
     expect(run_cli("certify", spec_path, "--artifact")).to match([2, "", start_with("error: missing argument: --artifact\n")])
