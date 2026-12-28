@@ -22,7 +22,8 @@ module Flexr
       compiled.rules.each do |rule|
         declaration = source.rules.fetch(rule.index)
         names = []
-        action_features(declaration.action_source, declaration.span, evidence) if declaration.bind_action
+        action_features(declaration.action_source, declaration.span, evidence) if
+          declaration.bind_action && !Source::ActionEffects.value_steps(declaration)
         names << :priority unless rule.priority.zero?
         names << :channels if rule.channel
         names << :trailing_context if rule.trailing

@@ -186,7 +186,7 @@ RSpec.describe "portable specification subset" do
   end
 
   it "accepts emitted values that contain the names of runtime methods" do
-    path = write_spec(%(a  emit :A, "delegate"\nb  emit :B, :push_input\nc  { emit :C, 'scan_until' }))
+    path = write_spec(%(a  emit :A, "delegate"\nb  emit :B, :push_input\nc  { emit :C, 'scan_until' }\nd  emit :D, "reject!"))
 
     expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
     # The method call after the value still counts.

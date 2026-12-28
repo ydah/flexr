@@ -21,13 +21,16 @@ module Flexr
       RETURN = /\A(?!.*(?:->|\b(?:lambda|def|define_method)\b)).*?(?:[;{\n]|\b(?:then|else|and|or)\b)\s*return\b(?!:)/m
       # A token type without emit.
       BARE_SYMBOL = /\A(?:proc)?\{?\s*:([a-zA-Z_]\w*)\s*;?\s*\}?\z/
-      private_constant :ENTERED_STATE, :RETURN, :BARE_SYMBOL, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
+      # Comments with no quote before them, so that a # in a string stays.
+      COMMENT = /^([^"'#\n]*)#.*/
+      private_constant :COMMENT, :ENTERED_STATE, :RETURN, :BARE_SYMBOL, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
 
       # Only recognize operations whose effects are known. Copy all other actions verbatim.
-      def steps(source, emission: EMISSION)
-        steps = source.split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
+      def steps(source, values: false)
+        emission = values ? VALUE_EMISSION : EMISSION
+        steps = source.gsub(COMMENT, '\1').split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
           case statement.strip
           when emission
             [:emit, *::Regexp.last_match.captures.compact.then { |type, value| [type.to_sym, *(value unless value == "text")] }]
@@ -42,14 +45,15 @@ module Flexr
 
       # Like the action_steps of a rule, with the source of an emitted value that only reads the matched text.
       def value_steps(rule)
-        rule.action_steps || steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, emission: VALUE_EMISSION)
+        rule.action_steps || steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, values: true)
       end
 
       # Warns instead of failing: Ruby text cannot show whether the statement runs.
       def action_diagnostics(parsed)
         actions = parsed.rules.select(&:bind_action).map { |rule| [rule.action_source, rule.span] }
         (actions + parsed.eof_action_sources.values).flat_map do |source, span|
-          entered = source.scan(ENTERED_STATE).flatten.uniq
+          known = steps(source[/\A(?:proc)?\{(.*)\}\z/m, 1].to_s, values: true)
+          entered = known ? known.filter_map { |name, state| state unless name == :emit }.uniq : source.scan(ENTERED_STATE).flatten.uniq
           undefined = entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
             Diagnostics.warning("FLEXR-W028", "action enters undefined state :#{name}", location: span,
                                                                                         help: "declare the state with %x or %s, or correct its name")
@@ -58,7 +62,7 @@ module Flexr
             undefined << Diagnostics.warning("FLEXR-W031", "action has no effect; the matched text is skipped", location: span,
                                                                                                                help: "write emit :#{name} to return a token, or skip")
           end
-          next undefined unless source.match?(RETURN)
+          next undefined if known || !source.match?(RETURN)
 
           undefined << Diagnostics.warning("FLEXR-W030", "return in an action raises LocalJumpError", location: span,
                                                                                                       help: "write emit :TOKEN to return a token, or next to leave the action")

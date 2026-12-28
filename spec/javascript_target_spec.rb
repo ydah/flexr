@@ -490,6 +490,33 @@ RSpec.describe "JavaScript target" do
     end
   end
 
+  it "reads comments in actions and keeps the # of a string" do
+    require "flexr/javascript/conformance"
+    path = write_spec(<<~SPEC, guard: false, preamble: "%s seen\n")
+      a  {
+        # push :missing; it's "only" a note about delegate and reject!
+
+        emit :A, text.upcase # return early
+        push :seen           # { pop }
+        # the end
+      }
+      b  {
+        emit :B, "x
+        # y
+        z" # z
+      }
+      c  {
+        emit(:C, 'x # y') # z
+      }
+    SPEC
+    report = Flexr::JavaScript::Conformance.new(path).compare([{ state: :initial, input: "abc" }], error_modes: [:raise])
+
+    expect(report.values_at(:matched, :mismatches)).to eq([1, []])
+    expect(cli("check", path)).to eq([Flexr::CLI::EXIT_OK, "", ""])
+    continued = write_spec("a  {\n  emit :A, text # note\n    .upcase\n}", guard: false)
+    expect(cli("generate", continued, "--target", "js").first).to eq(Flexr::CLI::EXIT_FAILURE)
+  end
+
   it "throws where Ruby raises for a conversion of a missing slice" do
     path = write_spec("[a-z]+  emit :V, text[5..].to_sym")
     result = node_eval(generate_js(path), <<~JS)

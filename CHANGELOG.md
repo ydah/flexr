@@ -5,6 +5,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Write comments in actions
+
+- The JavaScript target and exports accept an action with comments. Before, one comment stopped them.
+- Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments when flexr knows the effect of the other lines.
+
 ### Fixes
 
 - An emitted value that contains the name of a runtime method, as in `emit :KEYWORD, "delegate"`, no longer stops the JavaScript target and exports or adds unused code to standalone lexers.

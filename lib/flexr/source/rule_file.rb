@@ -675,7 +675,7 @@ module Flexr
           action: action, action_source: (block if bind), bind_action: bind, states: [state], span: span,
           priority: Configuration.rule_priority!(options.fetch(:priority, 0)), channel: (channel unless %i[default skip].include?(channel)),
           emits: Configuration.rule_emits!(options[:emits], location: span), after_token: after, not_after_token: before,
-          action_steps: (ActionEffects.steps(code) if bind), bol_only: false, rejects: code.include?("reject!"))
+          action_steps: (ActionEffects.steps(code) if bind), bol_only: false, rejects: bind && code.include?("reject!") && !ActionEffects.steps(code, values: true))
       rescue CompileError => e
         e.diagnostic.location ||= span if e.diagnostic
         raise

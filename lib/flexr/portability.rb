@@ -24,7 +24,8 @@ module Flexr
     REMOVALS = { strip: "#{LEADING_SPACE}|#{TRAILING_SPACE}", lstrip: LEADING_SPACE, rstrip: TRAILING_SPACE, chomp: '\r\n$|[\r\n]$' }.freeze
     INTEGER = /[+-]?(?:0|[1-9](?:_?\d)*)/
     NUMBER = /#{INTEGER}(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?/
-    private_constant :UNSUPPORTED_OPTIONS, :MAX_SAFE_INTEGER, :INTEGER, :NUMBER
+    COMMENTS = /\s*(?:#.*\n\s*)*/
+    private_constant :UNSUPPORTED_OPTIONS, :MAX_SAFE_INTEGER, :INTEGER, :NUMBER, :COMMENTS
 
     attr_reader :diagnostics, :rules, :eof, :trailers
 
@@ -156,7 +157,7 @@ module Flexr
     # alone says nothing about the effects of the remaining Ruby code.
     def action_steps(source, span)
       scanner = StringScanner.new(source)
-      return unless scanner.skip(/proc\{\s*/)
+      return unless scanner.skip(/proc\{#{COMMENTS}/o)
 
       steps = []
       loop do
@@ -164,8 +165,8 @@ module Flexr
         return unless step
 
         steps << step
-        return steps if scanner.skip(/\s*;?\s*\}\z/)
-        return unless scanner.skip(/\s*[;\n]\s*/)
+        return steps if scanner.skip(/\s*;?#{COMMENTS}\}\z/o)
+        return unless scanner.skip(/\s*(?:[;\n]|#.*\n)#{COMMENTS}/o)
       end
     end
 
@@ -204,7 +205,7 @@ module Flexr
       return [:emit, type, [:text]] unless scanner.skip(/\s*,\s*/)
 
       value = value_plan(scanner)
-      if value && scanner.check(/\s*[);}]/)
+      if value && scanner.check(/\s*[);}#]|[ \t]*\n/)
         [:emit, type, value]
       else
         blocker("token value expression cannot be reproduced outside Ruby", span,
