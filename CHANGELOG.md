@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
 
 ### Find the actions that slow the language server
 
