@@ -38,6 +38,17 @@ RSpec.describe "DFA backup analysis" do
     )
   end
 
+  it "describes a cycle through several states" do
+    expect(backup_for(/a/, /a(?:bc)*d/)).to have_attributes(maximum_bytes: nil, example: "ab".b, cycle: "cb".b)
+    expect(backup_for(/a/, /ax(?:bbbc|bbd|e)*y/)).to have_attributes(maximum_bytes: nil, example: "ax".b, cycle: "e".b)
+    expect(backup_for(/a/, /ax(?:b[bc]*d)*y/, /axbc/)).to have_attributes(maximum_bytes: nil, example: "axbb".b, cycle: "b".b)
+  end
+
+  it "omits the example on request" do
+    expect(Flexr::Automaton::BackupAnalysis.new(dfa_for(/a/, /a*b/)).analyze(witness: false))
+      .to have_attributes(maximum_bytes: nil, example: nil, cycle: nil)
+  end
+
   it "ignores a loop that can only be reached before any acceptance" do
     expect(backup_for(/a*b/)).to have_attributes(maximum_bytes: 0, example: nil, cycle: nil)
   end

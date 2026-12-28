@@ -147,6 +147,14 @@ RSpec.describe "compiler and generated runtime optimizations" do
     expect(Flexr::Automaton::BackendCostModel.choose(compiled)).to eq(:table)
   end
 
+  it "estimates the bytes and lookups of dense and packed tables" do
+    table = Struct.new(:states, :class_count, :transitions)
+    metrics = Flexr::Automaton::BackendCostModel.metrics_for(table.new(2, 3, [[1, nil, nil], [1, 1, nil]]))
+    expect(metrics.to_h).to eq(dense_bytes: 24, packed_bytes: 32, lookup_samples: 6)
+    expect([metrics.direct_score, metrics.table_score]).to eq([30, 50])
+    expect(Flexr::Automaton::BackendCostModel.metrics_for(table.new(1, 20, [[nil] * 20])).lookup_samples).to eq(16)
+  end
+
   it "chooses the generated fast path independently for each lexical state" do
     Dir.mktmpdir do |directory|
       source = File.join(directory, "states.flexr")
