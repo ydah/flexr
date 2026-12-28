@@ -110,7 +110,7 @@ RSpec.describe "input tracing" do
           rule(/^c/, emit: :C)
         end
       end
-      inputs = (1..3).flat_map { |size| ["a", "b", "c", "É", "\n", "<", ">"].repeated_permutation(size).map(&:join) }
+      inputs = (1..3).flat_map { |size| ["a", "b", "c", "É", "\n", "<", ">", "\xFF"].repeated_permutation(size).map(&:join) }
       failures = inputs.reject do |input|
         trace = Flexr::Trace.new(klass.new(input, error_mode: :token))
         trace.run == klass.new(input, error_mode: :token).tokens && trace.steps.select { |step| step[:rule] }.all? do |step|
