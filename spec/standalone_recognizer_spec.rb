@@ -156,4 +156,34 @@ RSpec.describe "standalone recognizer generation" do
     expect(error).not_to be_empty
     expect(File).not_to exist(output)
   end
+
+  it "names what a recognizer does not support" do
+    action = "requires emit :TOKEN on rule 5 and does not support action blocks or skip"
+    [
+      [{ rule: "[ ]+  skip" }, action],
+      [{ rule: "! emit :BANG; foo" }, action],
+      [{ rule: "^l  emit :LINE" }, "does not support start_anchors"],
+      [{ rule: "a/b  emit :HEAD" }, "does not support trailing_context"],
+      [{ rule: "!  [channel: :x] emit :BANG" }, "does not support channels"],
+      [{ encoding: "UTF-8" }, "requires %encoding BINARY"],
+      [{ directives: "%x body" }, "supports only the initial lexer state"],
+      [{ directives: "%backend firstmatch" }, "requires a longest-match backend"],
+      [{ directives: "%option allow_empty_match", rule: "!* emit :BANG" }, "does not support empty matches"],
+      [{ footer: "def x = 1" }, "cannot include a custom lexer body"]
+    ].each do |options, reason|
+      status, error = generate(source("#{options[:encoding] || options[:directives] ? 'a emit :A' : rules}\n#{options[:rule]}", **options.except(:rule)))
+      expect([status, error]).to match([Flexr::CLI::EXIT_FAILURE, include("--recognizer #{reason}")])
+    end
+  end
+
+  it "writes one module with indented tables" do
+    expect(generate(source("[ab]  emit :A\nabc  emit :B"))).to eq([0, ""])
+    text = File.read(output)
+    code = text.lines.grep_v(/^\s*#/).join
+    expect(code).to start_with("\n\nmodule Grammar\n  class Lexer\n    module Recognizer\n      BYTE_CLASSES = [\n")
+    expect(code).to end_with("      end\n    end\n  end\nend\n")
+    expect(text).not_to match(/[ \t]$/)
+    expect(code[/BYTE_CLASSES = .*?freeze/m].lines[1..-2].map { |line| line.count(",") }).to eq([16] * 16)
+    expect(code[/^ +ACCEPTS = .*?freeze/m]).to eq("      ACCEPTS = [\n        nil, :A, :A, nil, :B,\n      ].freeze")
+  end
 end
