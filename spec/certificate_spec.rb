@@ -27,15 +27,42 @@ RSpec.describe "flexr certify" do
         expect(Flexr::CLI.run(args, err: err)).to eq(0)
         expect(File.binread("cert.json")).to eq(first)
         verify = %w[certify --verify cert.json]
-        expect(Flexr::CLI.run(verify, out: StringIO.new, err: err)).to eq(0)
+        out = StringIO.new
+        expect(Flexr::CLI.run(verify, out: out, err: err)).to eq(0)
+        expect(out.string).to eq("Certificate verified.\n")
         report["coverage"]["total"] += 1
         File.write("cert.json", JSON.generate(report))
         expect(Flexr::CLI.run(verify, err: err)).to eq(1)
         File.binwrite("cert.json", first)
+        File.write("mini.flexr", "\n", mode: "a")
+        expect(Flexr::CLI.run(verify, err: (err = StringIO.new))).to eq(1)
+        expect(err.string).to include("specification digest differs")
+        File.write("mini.flexr", File.read("mini.flexr").delete_suffix("\n"))
         File.write("mini.rb", "# tampered\n", mode: "a")
-        expect(Flexr::CLI.run(verify, err: err)).to eq(1)
+        expect(Flexr::CLI.run(verify, err: (err = StringIO.new))).to eq(1)
+        expect(err.string).to include("artifact digest differs")
         expect(Flexr::CLI.run(args, err: err)).to eq(1)
         expect(File.binread("cert.json")).to eq(first)
+      end
+    end
+  end
+
+  it "explains arguments that it cannot certify" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        File.write("mini.flexr", "%%\na  emit :WORD\n%%\nclass Mini < Flexr::Lexer\nend\n")
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
+        {
+          %w[mini.flexr] => "certify requires a single spec and --artifact FILE",
+          %w[--artifact mini.rb] => "certify requires a single spec and --artifact FILE",
+          %w[mini.flexr --artifact mini.rb -- other.flexr] => "unexpected generator argument: other.flexr",
+          %w[mini.flexr --artifact mini.rb -- --profile corpus/*.txt] => 'profile pattern matched no regular files: "corpus/*.txt"',
+          %w[--verify cert.json -o other.json] => "--verify takes only a certificate"
+        }.each do |arguments, message|
+          err = StringIO.new
+          expect(Flexr::CLI.run(["certify", *arguments], out: StringIO.new, err: err)).to eq(2), message
+          expect(err.string).to include(message)
+        end
       end
     end
   end
@@ -196,6 +223,12 @@ RSpec.describe "flexr certify" do
           expect(Flexr::CLI.run(%w[certify --verify forged.json], err: err)).not_to eq(0)
           expect(err.string).to include(message)
         end
+        { "generator_arguments" => [1], "generator_inputs" => ["local.y"] }.each do |name, value|
+          File.write("forged.json", JSON.generate(report.merge(name => value)))
+          err = StringIO.new
+          expect(Flexr::CLI.run(%w[certify --verify forged.json], err: err)).to eq(1)
+          expect(err.string).to include(name.tr("_", " "), "must be")
+        end
         File.write("forged.json", JSON.generate(report.merge("generator_arguments" => [])))
         expect(Flexr::CLI.run(%w[certify --verify forged.json], err: err)).to eq(1)
         File.write("forged.json", JSON.generate(report.merge("generator_inputs" => [{ "path" => "local.y", "sha256" => "0" * 64 }])))
@@ -335,6 +368,14 @@ RSpec.describe "flexr certify" do
         expect(baseline.fetch("states")).to include(hash_including("state" => "initial", "input" => "a"))
         expect(system(*git, "commit", "-qam", "changed lexer")).to be(true)
         expect(Flexr::CLI.run(%w[certify --verify cert.json], out: StringIO.new, err: err)).to eq(0), err.string
+
+        File.write("mini.flexr", source.sub("a  emit :WORD", "a  emit :WORD\nab  emit :PAIR").sub("%%", "%backend firstmatch\n%%"))
+        expect(system(*git, "commit", "-qam", "firstmatch lexer")).to be(true)
+        File.write("mini.flexr", File.read("mini.flexr").sub(/(a .*\n)(ab .*\n)/, '\2\1'))
+        Flexr::Generator.new("mini.flexr", output: "mini.rb").generate
+        expect(Flexr::CLI.run(args, err: err)).to eq(0), err.string
+        expect(JSON.parse(File.binread("cert.json")).dig("baseline", "states"))
+          .to include(hash_including("state" => "initial", "input" => "ab"))
       end
     end
   end
