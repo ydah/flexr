@@ -45,25 +45,16 @@ module Flexr
             return
           end
 
-          if @__flexr_token_channel
-            if @token_kind == :struct
-              token = ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, channel: @__flexr_token_channel) unless
-                token.channel == @__flexr_token_channel
-              # An emitted token that a later skip dropped has frozen the array.
-              @__flexr_leading_trivia = [*@__flexr_leading_trivia] if @__flexr_leading_trivia.nil? || @__flexr_leading_trivia.frozen?
-              @__flexr_leading_trivia << token
-            end
-            return token if @__flexr_all_channels
-          else
-            return token unless @__flexr_leading_trivia
+          return @__flexr_leading_trivia ? __flexr_take_trivia(token) : token unless @__flexr_token_channel
 
-            trivia = @__flexr_leading_trivia
-            @__flexr_leading_trivia = nil
-            return token if token.leading_trivia.equal?(trivia)
-
-            return ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location,
-                                              leading_trivia: trivia + token.leading_trivia)
+          if @token_kind == :struct
+            token = ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location, channel: @__flexr_token_channel) unless
+              token.channel == @__flexr_token_channel
+            # An emitted token that a later skip dropped has frozen the array.
+            @__flexr_leading_trivia = [*@__flexr_leading_trivia] if @__flexr_leading_trivia.nil? || @__flexr_leading_trivia.frozen?
+            @__flexr_leading_trivia << token
           end
+          return token if @__flexr_all_channels
         end
       end
 
@@ -87,6 +78,15 @@ module Flexr
       end
 
       private
+
+      def __flexr_take_trivia(token)
+        trivia = @__flexr_leading_trivia
+        @__flexr_leading_trivia = nil
+        return token if token.leading_trivia.equal?(trivia)
+
+        ChannelToken.__flexr_build(type: token.type, value: token.value, location: token.location,
+                                   leading_trivia: trivia + token.leading_trivia)
+      end
 
       def execute(rule)
         super

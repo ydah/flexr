@@ -9,6 +9,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - Actions for `--target js` can use `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and `text.delete_suffix` with String literals, `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, and `text.size`. They can also be combined, as in `text.delete("_").to_f`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
 
+### Performance
+
+- `tokens` collects `%token_kind struct` tokens of lexers with `channel:` rules in one fast loop. Before, each token of another channel left the loop. A lexer that keeps its whitespace in a channel runs about 1.8 times as fast, or 1.3 times with YJIT. Generate a lexer again to get the change.
+
 ## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
 
 ### Find the actions that slow the language server

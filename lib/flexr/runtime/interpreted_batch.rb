@@ -40,6 +40,7 @@ module Flexr
             @position = position
             @bol = source.getbyte(position - 1) == 0x0a
             @matched = text
+            @__flexr_leading_trivia = progress[8] if progress.size > 8
             @buffer.commit_left_context(position) if @buffer.respond_to?(:commit_left_context)
           end
           credit += result.size - collected - 4
@@ -47,8 +48,12 @@ module Flexr
             begin
               token = handle_unmatched_byte
             rescue StopIteration => e # As in next_token, an on_error handler can end the input this way.
-              return result unless (token = e.result)
+              unless (token = e.result)
+                @__flexr_leading_trivia = nil
+                return result
+              end
             end
+            token = __flexr_take_trivia(token) if token && @__flexr_leading_trivia
             result << token if token
           else
             token = next_token

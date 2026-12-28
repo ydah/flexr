@@ -119,25 +119,43 @@ module Flexr
          "    line_begin: line, column_begin: column, line_end: line_end, column_end: column_end", "  )", ")"]
       end
 
+      # A token of the default channel takes the trivia before it. The tokens of other channels are that trivia.
+      def channel_token(type, value, channel)
+        token = struct_token(type, value)
+        build = lambda do |target, name, trivia|
+          ["#{target} << Flexr::Runtime::ChannelToken.__flexr_build(", "  channel: #{name}, leading_trivia: #{trivia},", *token.drop(1)]
+        end
+        return build.call("(trivia ||= [])", channel, "Flexr::Runtime::EMPTY_TRIVIA") if channel
+
+        ["if trivia", *indent(build.call("result", ":default", "trivia")), "  trivia = nil", "else", *indent(token), "end"]
+      end
+
       # Collect tokens of rules that only emit or skip, for at most 256 bytes a
       # call so the JIT compiles the loop during a large input. Returns false at
       # the first match of another rule, without a match, and at the end.
       # `find` sets rule_index and ending for a position, or breaks.
-      def collection_source(name:, struct:, find:, head: [], follow: [], save: [], binary: false, keywords: false)
+      def collection_source(name:, struct:, find:, head: [], follow: [], save: [], binary: false, keywords: false, channels: false)
         head += ["keywords = keyword_tables"] if keywords
+        head += ["channels = token_channels"] if channels
         lines = ["def #{name}(machine, source, types, result, progress)", *indent(head),
-                 "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct} = progress",
+                 "  limit = source.bytesize", "  position, last_start, text#{', line, column, plain, filename, breaks' if struct}#{', trivia' if channels} = progress",
                  "  stop = position + 256", "  stop = limit if stop > limit", "  while position < stop"]
-        emission = struct ? struct_token("type", "text") : ["result << [type, text]"]
+        emission = if channels
+          channel_token("type", "text", nil)
+        else
+          struct ? struct_token("type", "text") : ["result << [type, text]"]
+        end
         body = [*find, "type = types[rule_index]", "break if type == false"]
         body.concat(token_end(locate: "@lexer.__send__(:location_after, ", binary: binary)) if struct
         emission = ["entry = keywords[rule_index]&.[](Flexr::Keywords.spelling(text))", "type = entry.first if entry", *emission] if keywords
+        emission = ["if (channel = channels[rule_index])", *indent(channel_token("type", "text", "channel")), "  type = nil", "else", *indent(emission), "end"] if channels
         body.push("if type", "  text = source.byteslice(position, ending - position)", *indent(emission), "else", "  text = nil", "end",
                   "last_start = position", "position = ending", *follow)
         body.push("line = line_end", "column = column_end") if struct
         lines.concat(indent(indent(body)))
         lines.push("  end", "  progress[0] = position", "  progress[1] = last_start", "  progress[2] = text")
         lines.push("  progress[3] = line", "  progress[4] = column", "  progress[5] = plain") if struct
+        lines.push("  progress[8] = trivia") if channels
         lines.push(*indent(save), "  position >= stop && position < limit", "end").join("\n")
       end
 

@@ -71,6 +71,7 @@ module Flexr
           if @config.token_kind == :struct
             breaks = @config.encoding == Encoding::UTF_8 && !@scan_source.ascii_only? ? NOT_PLAIN : "\n"
             progress.push(1, 1, 0, filename.is_a?(String) ? -filename : filename, breaks)
+            progress << nil if token_channels.any?
           end
           progress
         end
@@ -80,6 +81,7 @@ module Flexr
           progress[0] = position
           progress[1] = progress[2] = @unmatched = nil
           progress[3, 2] = line, column if progress.size > 3
+          progress[8] = @lexer.instance_variable_get(:@__flexr_leading_trivia)&.dup if progress.size > 8
           machine = unfiltered_machines.fetch(@lexer.state)
           return unless (name = collector(machine))
           return if @scan_source.bytesize > @lexer.max_lookahead_size && (@config.backend == :firstmatch || !fast_path?(machine))
@@ -117,7 +119,8 @@ module Flexr
         def define_collector(name)
           unless respond_to?(name)
             source = ScanKernel.collection_source(name: name, struct: @config.token_kind == :struct,
-                                                  binary: @config.encoding == Encoding::BINARY, keywords: keywords?, **yield)
+                                                  binary: @config.encoding == Encoding::BINARY, keywords: keywords?,
+                                                  channels: @config.token_kind == :struct && token_channels.any?, **yield)
             self.class.class_eval(source, __FILE__, __LINE__)
           end
           name
@@ -167,7 +170,9 @@ module Flexr
 
         # The context after the token of a rule, by rule index.
         def token_contexts
-          self.class::SHARED_TABLES[:contexts] ||= token_types.map { |type| @lexer.class.__flexr_token_filters.context(type) if type }
+          self.class::SHARED_TABLES[:contexts] ||= token_types.zip(token_channels).map do |type, channel|
+            @lexer.class.__flexr_token_filters.context(type) if type && !channel
+          end
         end
 
         def keywords? = @config.options.key?(:keyword_tables)
@@ -177,13 +182,17 @@ module Flexr
           self.class::SHARED_TABLES[:keywords] ||= token_types.map { |type| @config.options[:keyword_tables][type] if type }.freeze
         end
 
+        # The channels of rules by rule index, or nil for the default channel.
+        def token_channels
+          self.class::SHARED_TABLES[:channels] ||= @rules.map(&:channel).freeze
+        end
+
         # Types by rule index. A skipped rule has nil, and a rule that needs next_token has false.
         def token_types
           self.class::SHARED_TABLES[:types] ||= @rules.map do |rule|
             next false unless rule.emit? || rule.skip?
-            next (false if @config.token_kind == :struct) if rule.channel
 
-            rule.action[1] if rule.emit?
+            rule.action[1] if rule.emit? && (rule.channel.nil? || @config.token_kind == :struct)
           end.freeze
         end
       end

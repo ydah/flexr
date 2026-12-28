@@ -318,4 +318,56 @@ RSpec.describe "token channels" do
     expect(restored[2].leading_trivia.map { |token| [token.channel, token.value] }).to eq([[:comment, "# n"], [:space, "\n"]])
     expect(restored).to all(be_frozen)
   end
+
+  it "collects structured tokens with trivia in batches as next_token returns them" do
+    runtime = lambda do |name|
+      Class.new(Flexr::Lexer) do
+        backend(name)
+        token_kind :struct
+        keywords({ "if" => :IF }, among: :WORD) unless name == :firstmatch
+        rule(/[a-z]+/, emit: :WORD)
+        rule(/[A-Z]+/, channel: :note, emit: :WORD)
+        rule(/[0-9]+/, emit: :NUMBER)
+        rule(/[ é]+/, channel: :space)
+        rule(/\n/, skip: true)
+      end
+    end
+    generated = Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~'FLEXR')
+        %token_kind struct
+        %keywords WORD "if" => :IF
+        %%
+        [a-z]+  emit :WORD
+        [A-Z]+  [channel: :note] emit :WORD
+        [0-9]+  emit :NUMBER, text.to_i
+        [ é]+  [channel: :space] emit :space
+        \n  skip
+        %%
+        class ChannelBatchLexer < Flexr::Lexer
+        end
+      FLEXR
+      Flexr::Source.load_ruby(Flexr::Generator.new(path).generate)::ChannelBatchLexer
+    end
+    data = lambda do |token|
+      [token.class, token.type, token.value, token.location, token.channel, token.leading_trivia.map(&data)]
+    end
+    input = "#{"if é NOTE\n ab  12" * 40}é ? X !!#{" ab\nif" * 40} é"
+
+    [runtime.call(:auto), runtime.call(:firstmatch), generated].each do |lexer|
+      separate = lexer.new(input, error_mode: :token)
+      expected = []
+      while (token = separate.next_token)
+        expected << token
+      end
+      batched = lexer.new(input, error_mode: :token)
+      calls = 0
+      trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :execute && event.self.equal?(batched) }
+      tokens = trace.enable(target_thread: Thread.current) { batched.tokens }
+
+      expect(tokens.map(&data)).to eq(expected.map(&data))
+      expect(tokens.find { |token| token.type == :error }.leading_trivia.map(&:value)).to eq(["é "])
+      expect(calls).to be < 10
+    end
+  end
 end

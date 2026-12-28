@@ -650,16 +650,22 @@ module Flexr
       end
 
       def token_batch_source(indent, actions, layout, memoized, struct, token_filters)
-        emission = lambda do |value, type|
+        channels = actions.any? { |entry| entry[4] }
+        emission = lambda do |value, type, channel|
           next ["  result << [#{type}, #{value}]"] unless struct
 
-          Runtime::ScanKernel.struct_token(type, value).map { |line| "  #{line}" }
+          kernel = Runtime::ScanKernel
+          (channels ? kernel.channel_token(type, value, channel&.inspect) : kernel.struct_token(type, value)).map { |line| "  #{line}" }
         end
         if token_filters
           select = hopeless_states ? "winners, hopeless" : "winners"
           remember = ->(context) { ["  context = #{context}", "  #{select} = rows[context]"] }
           emit = emission
-          emission = ->(value, type) { emit.call(value, type) + remember.call(type == "type" ? "filters.context(type)" : "contexts[winner]") }
+          emission = lambda do |value, type, channel|
+            next emit.call(value, type, channel) if channel
+
+            emit.call(value, type, nil) + remember.call(type == "type" ? "filters.context(type)" : "contexts[winner]")
+          end
           select_rows = <<~RUBY.gsub(/^(?!\A)/, "  ")
             # Only the winners depend on the previous token.
             contexts = progress.last
@@ -672,11 +678,12 @@ module Flexr
           contexts = "contexts = #{actions.map { |entry| entry[1] }.inspect}.map { |type| self.class.__flexr_token_filters.context(type) }"
         end
         # Parallel takes rules with a type in FLEXR_BATCH_TYPES for rules without a Proc or other effects. Rules that change
-        # the state or emit an expression keep their Proc, so they have their type in a branch of their own.
-        own_branch = ->(action) { action.first == :expression || action[3] }
+        # the state or emit an expression keep their Proc, so they have their type in a branch of their own. So do rules
+        # with a channel.
+        own_branch = ->(action) { action.first == :expression || action[3] || action[4] }
         branches = actions.each_index.group_by { |index| own_branch.call(actions[index]) ? index : actions[index].first }
         cases = branches.each_value.flat_map do |ids|
-          kind, _, expression, change = actions[ids.first]
+          kind, _, expression, change, channel = actions[ids.first]
           match = ["when #{ids.join(', ')}", *(state_change(*change).map { |line| "  #{line}" } if change)]
           type = own_branch.call(actions[ids.first]) ? actions[ids.first][1].inspect : "FLEXR_BATCH_TYPES[winner]"
           case kind
@@ -685,14 +692,14 @@ module Flexr
           when :fallback
             [*match, "  break"]
           when :literal
-            [*match, *emission.call("FLEXR_BATCH_VALUES[winner]", type)]
+            [*match, *emission.call("FLEXR_BATCH_VALUES[winner]", type, channel)]
           when :keyword
             [*match, "  text = source.byteslice(position, ending - position)",
              "  lexeme = text.encoding == ::Encoding::UTF_8 ? text : text.dup.force_encoding(::Encoding::UTF_8)",
-             "  type = #{type}", "  entry = keywords[type][lexeme]", "  type = entry.first if entry", *emission.call("text", "type")]
+             "  type = #{type}", "  entry = keywords[type][lexeme]", "  type = entry.first if entry", *emission.call("text", "type", channel)]
           when :interior
             [*match, "  length = ending - position - 2", "  length = 0 if length < 0",
-             *emission.call("source.byteslice(position + 1, length)", type)]
+             *emission.call("source.byteslice(position + 1, length)", type, channel)]
           when :float
             body = <<~RUBY
               length = ending - position
@@ -710,17 +717,17 @@ module Flexr
               end
               value ||= source.byteslice(position, length).to_f
             RUBY
-            [*match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value", type)]
+            [*match, *body.lines(chomp: true).map { |line| "  #{line}" }, *emission.call("value", type, channel)]
           else
             value = { text: "text", integer: "text.to_i", upcase: "text.upcase", expression: expression }.fetch(kind)
-            [*match, "  text = source.byteslice(position, ending - position)", *emission.call(value, type)]
+            [*match, "  text = source.byteslice(position, ending - position)", *emission.call(value, type, channel)]
           end
         end
         upcase = actions.any? { |kind,| kind == :upcase }
         changes = actions.filter_map { |entry| entry[3]&.first }.uniq
         keywords = "keywords = self.class.__flexr_config.options.fetch(:keyword_tables)" if actions.any? { |kind,| kind == :keyword }
         token_kinds = struct ? "@token_kind == :struct" : "(@token_kind == :array || @token_kind == :yield)"
-        progress = "[@position, nil, nil#{', @line, @column, @position' if struct}#{', contexts' if token_filters}]"
+        progress = "[@position, nil, nil#{', @line, @column, @position' if struct}#{', @__flexr_leading_trivia&.dup' if channels}#{', contexts' if token_filters}]"
         if struct
           breaks = "\nFLEXR_BATCH_BREAKS = /[^\\x00-\\x09\\x0b-\\x7f]/\nprivate_constant :FLEXR_BATCH_BREAKS" unless @binary
           restore = <<~RUBY.gsub(/^(?!\A)/, "  ")
@@ -734,7 +741,9 @@ module Flexr
           RUBY
           locate = Runtime::ScanKernel.token_end(binary: @binary).join("\n    ")
           advance = "line = line_end\n    column = column_end"
-          save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain"
+          save = "progress[3] = line\n  progress[4] = column\n  progress[5] = plain#{"\n  progress[6] = trivia" if channels}"
+          # Parallel joins slices, which could divide a token from its trivia, and passes no place for trivia.
+          restore_trivia = "return false if progress.size < 7\n\n  trivia = progress[6]" if channels
         end
         dispatch = cases.map { |line| "    #{line}" }.join("\n")
         commit = "@buffer.commit_left_context(position)" if Runtime::Lookbehind.needed?(compiled)
@@ -808,6 +817,7 @@ module Flexr
                 @bol = source.getbyte(position - 1) == 0x0a
                 @matched = text
                 #{commit}
+                #{'@__flexr_leading_trivia = progress[6]' if channels}
               end
               credit += result.size - collected - 4
               token = next_token
@@ -831,6 +841,7 @@ module Flexr
 
             #{keywords}
             #{select_rows}
+            #{restore_trivia}
             #{restore}
             #{left}
             # Returns false where next_token has to take over. Each call is short, so the JIT soon compiles this method.
