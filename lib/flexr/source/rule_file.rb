@@ -611,7 +611,9 @@ module Flexr
         rejecting = @rules.select(&:rejects).flat_map(&:states).uniq
         rejecting |= @states.select { |_, info| info[:inclusive] }.keys if rejecting.include?(:initial)
         rejecting = @states.keys if @config[:options][:reject] || suffix.include?("reject!") || @eof.values.any? { |code, _| code.include?("reject!") }
-        code = [prefix, suffix, *@rules.filter_map(&:action_source), *@eof.values.map(&:first)].join("\n")
+        # An action whose effect is known calls none of these methods, even when its value contains their names.
+        actions = @rules.select(&:action_source).reject { |rule| ActionEffects.value_steps(rule) }.map(&:action_source)
+        code = [prefix, suffix, *actions, *@eof.values.map(&:first)].join("\n")
         SpecSource.new(source: @ruby, path: @path, rule_file: self, declarations: declarations,
           class_name: declarations.map(&:last).join("::"), rules: @rules, config: @config, states: @states,
           first_dsl_offset: @edits.empty? ? offset + 1 : insertion, dsl_edits: @edits,

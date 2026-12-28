@@ -185,6 +185,16 @@ RSpec.describe "portable specification subset" do
     expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
   end
 
+  it "accepts emitted values that contain the names of runtime methods" do
+    path = write_spec(%(a  emit :A, "delegate"\nb  emit :B, :push_input\nc  { emit :C, 'scan_until' }))
+
+    expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
+    # The method call after the value still counts.
+    status, diagnostics, = check(write_spec(%(a  { emit :A, "x"; delegate(Other, capture: :b) })))
+    expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
+    expect(diagnostics).to include(a_hash_including("message" => a_string_including("delegation")))
+  end
+
   it "rejects rules and methods whose behavior a portable target would silently lose" do
     {
       "a  [after_token: :B] emit :A" => "previous-token filters",
