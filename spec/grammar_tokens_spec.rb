@@ -41,6 +41,12 @@ RSpec.describe "grammar token integration" do
     expect(run_cli("check", @spec, "--grammar", @grammar, "--warn", "none", "--format", "json")[1]).to eq("[]\n")
   end
 
+  it "reads token names between a %token declaration and the next one" do
+    source = "NAME %token A <type> B 'c' \"D\" 12 // E\n %{ F %} G %left H %token I A %prec-x J %token K %% %token L"
+    expect(Flexr::Grammar.tokens(source)).to eq(%w[A B G I K])
+    expect(Flexr::Grammar.tokens("%token\nA_1 _b%left C")).to eq(%w[A_1 _b])
+  end
+
   it "exports names as Lrama declarations and rejects names that cannot be exported" do
     expect(run_cli("tokens", @spec, "--format", "lrama")).to eq([0, "%token INT PLUS EXTRA\n", ""])
     File.write(@spec, "%keywords INT \"not-a-name\"\n%%\n[a-z-]+  emit :INT\n%%\nclass GrammarLexer < Flexr::Lexer\nend\n")

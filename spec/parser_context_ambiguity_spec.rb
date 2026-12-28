@@ -50,6 +50,15 @@ RSpec.describe "parser-state lexical ambiguity diagnostics" do
     diagnostics.find { |item| item.fetch("message").start_with?("parser state 1 ") }
   end
 
+  it "says why it cannot compare rules that other settings select" do
+    { "%backend firstmatch" => "backend :firstmatch selects by rule order",
+      "%indentation newline: :NL, indent: :IN, dedent: :OUT" => "indentation can change rule eligibility" }.each do |setting, reason|
+      status, output, = check("#{setting}\n%%\na  emit :LEFT\na  emit :RIGHT")
+      warnings = JSON.parse(output).select { |item| item["code"] == "FLEXR-W025" }
+      expect([status, warnings.map { |item| item.values_at("message", "note") }]).to eq([0, [["parser-state ambiguity check is incomplete", reason]]])
+    end
+  end
+
   it "reports a coallowed pair and the syntax path to its LR state" do
     diagnostics = ambiguity_diagnostics(<<~LEXER)
       %%
