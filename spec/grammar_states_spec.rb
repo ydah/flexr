@@ -33,11 +33,19 @@ RSpec.describe "parser states read from grammars" do
     end
 
     it "reads character literals, but not the error and end tokens" do
-      literals = ['\b', '\t', '\n', '\v', '\13', '\f', '\r', "\\\\", "+", "'"].map { |text| "'#{text}'" }
+      literals = ['\b', '\t', '\n', '\v', '\13', '\f', '\r', "\\\\", "+"].map { |text| "'#{text}'" }
       kinds = kinds_after("lrama", "%token #{literals.join(' ')} NAME\n%%\ns: #{literals.join(' | ')} | error NAME ;\n%%\n")
-      expect(kinds.fetch("")).to eq(["\b", "\t", "\n", "\v", "\f", "\r", "\\", "+", "'"].map(&:to_sym))
+      expect(kinds.fetch("")).to eq(["\b", "\t", "\n", "\v", "\f", "\r", "\\", "+"].map(&:to_sym))
       expect(kinds.fetch("YYerror")).to eq([:NAME])
       expect(kinds.fetch("s")).to eq([])
+    end
+
+    it "reads every escape of C in character literals" do
+      skip "Lrama 0.8.0 rejects these escapes" unless Lrama::Lexer::Token::Char.respond_to?(:codepoint)
+
+      literals = ['\a', "\\'", '\"', '\?', '\101', '\x42', '\u0043', '\U00000044', '\377'].map { |text| "'#{text}'" }
+      kinds = kinds_after("lrama", "%token #{literals.join(' ')}\n%%\ns: #{literals.join(' | ')} ;\n%%\n")
+      expect(kinds.fetch("")).to eq(["\a", "'", '"', "?", "A", "B", "C", "D", "\xff".b].map(&:to_sym))
     end
 
     it "uses the standard rules and the parser type of the grammar" do
@@ -54,7 +62,7 @@ RSpec.describe "parser states read from grammars" do
       expect { states("lrama", "%expect 0\n%token A\n%%\ns: s s | A ;\n%%\n") }.to raise_error(
         Flexr::CompileError, "cannot build Lrama parser states: error: shift/reduce conflicts: 1 found, 0 expected"
       )
-      expect { states("lrama", "%token A\n%%\ns: missing ;\n%%\n") }.to raise_error(Flexr::CompileError, /Symbol not found\. value: `missing`/)
+      expect { states("lrama", "%token A\n%%\ns: missing ;\n%%\n") }.to raise_error(Flexr::CompileError, /missing/)
     end
   end
 

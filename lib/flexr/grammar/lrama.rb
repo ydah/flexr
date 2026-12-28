@@ -6,7 +6,7 @@ require_relative "../errors"
 module Flexr
   module Grammar
     module Lrama
-      # The escapes that Lrama reads in a character literal.
+      # The escapes that Lrama 0.8.0 reads in a character literal. Later versions read them with Char.codepoint.
       CHARACTER_ESCAPES = {
         "\\b" => 8, "\\t" => 9, "\\n" => 10, "\\v" => 11, "\\13" => 11, "\\f" => 12, "\\r" => 13, "\\\\" => 92
       }.freeze
@@ -108,8 +108,14 @@ module Flexr
       def token_kind(term)
         return term.name.to_sym unless term.name.start_with?("'")
 
-        literal = term.name[1...-1]
-        CHARACTER_ESCAPES.fetch(literal) { literal.getbyte(0) }.chr(Encoding::BINARY).to_sym
+        character = ::Lrama::Lexer::Token::Char
+        code = if character.respond_to?(:codepoint)
+          character.codepoint(term.name)
+        else
+          literal = term.name[1...-1]
+          CHARACTER_ESCAPES.fetch(literal) { literal.getbyte(0) }
+        end
+        code.chr(Encoding::BINARY).to_sym
       end
 
       private_class_method :read_states, :viable_prefixes, :load_lrama, :build_states, :validate_conflicts,
