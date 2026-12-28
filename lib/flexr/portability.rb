@@ -17,6 +17,7 @@ module Flexr
       delegation: "lexer delegation", dynamic_delimiters: "runtime delimiters", reject: "candidate rejection"
     }.freeze
     MAX_SAFE_INTEGER = (2**53) - 1
+    TEXT_RESULTS = %i[slice upcase downcase].freeze
     INTEGER = /[+-]?(?:0|[1-9](?:_?\d)*)/
     NUMBER = /#{INTEGER}(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?/
     private_constant :UNSUPPORTED_OPTIONS, :MAX_SAFE_INTEGER, :INTEGER, :NUMBER
@@ -240,13 +241,7 @@ module Flexr
     end
 
     def value_plan(scanner)
-      return [:float] if scanner.skip(/text\.to_f(?:\(\s*\))?/)
-      return [:to_i, (scanner[1] || 10).to_i] if scanner.skip(/text\.to_i(?:\(\s*(2|8|10|16)?\s*\))?/)
-      return [:upcase] if scanner.skip(/text\.upcase(?:\(\s*\))?/)
-      return [:to_sym] if scanner.skip(/text\.to_sym(?:\(\s*\))?/)
-      return slice(scanner, :byteslice, /\)/) if scanner.skip(/text\.byteslice\(\s*/)
-      return slice(scanner, :slice, /\]/) if scanner.skip(/text\[\s*/)
-      return [:text] if scanner.skip(/text\b/)
+      return text_plan(scanner) if scanner.skip(/text\b/)
 
       if (keyword = scanner.scan(/nil|true|false/))
         [:literal, { "nil" => nil, "true" => true, "false" => false }.fetch(keyword)]
@@ -261,6 +256,27 @@ module Flexr
 
         [:literal, number] if number.finite?
       end
+    end
+
+    # Operations after text. A slice or a case conversion gives text that another operation can follow.
+    def text_plan(scanner)
+      steps = []
+      while scanner.check(/[.\[]/) && (steps.empty? || TEXT_RESULTS.include?(steps.last.first))
+        step = text_step(scanner)
+        return if step.nil? || (step.first == :byteslice && steps.any?)
+
+        steps << step
+      end
+      steps.length > 1 ? [:chain, steps] : steps.first || [:text]
+    end
+
+    def text_step(scanner)
+      return slice(scanner, :slice, /\]/) if scanner.skip(/\[\s*/)
+      return slice(scanner, :byteslice, /\)/) if scanner.skip(/\.byteslice\(\s*/)
+      return [:to_i, (scanner[1] || 10).to_i] if scanner.skip(/\.to_i(?:\(\s*(2|8|10|16)?\s*\))?/)
+
+      { to_f: [:float], hex: [:to_i, 16], to_sym: [:to_sym], upcase: [:upcase], downcase: [:downcase] }[scanner[1].to_sym] if
+        scanner.skip(/\.(to_f|hex|to_sym|upcase|downcase)\b(?:\(\s*\))?/)
     end
 
     def slice(scanner, kind, close)

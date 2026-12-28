@@ -11,7 +11,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Generate JavaScript from more rule files
 
-- Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.to_sym`, and slices such as `text[1...-1]`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
+- Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.hex`, `text.to_sym`, `text.downcase`, and slices such as `text[1...-1]`. They can also be combined, as in `text[2..].to_i(16)` and `text.upcase.to_sym`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
 
 ### Clearer errors
 

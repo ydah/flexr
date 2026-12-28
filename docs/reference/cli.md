@@ -329,9 +329,13 @@ Portable values include text, literal values, and these operations. Other value
 expressions fail the check at the expression's location.
 
 - `text.to_i`, also with the base `2`, `8`, `10`, or `16`, as in `text.to_i(16)`
-- `text.to_f`, `text.to_sym`, and `text.upcase`
+- `text.hex`, `text.to_f`, `text.to_sym`, `text.upcase`, and `text.downcase`
 - `text[...]` and `text.byteslice(...)` with literal indices or ranges, as in
   `text[1...-1]`
+
+Another operation can follow `text[...]`, `upcase`, and `downcase`, as in
+`text[2..].to_i(16)` or `text.upcase.to_sym`. `byteslice` works only directly on
+`text`.
 
 Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,

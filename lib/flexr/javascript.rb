@@ -8,16 +8,17 @@ module Flexr
   module JavaScript
     RUNTIME_PATH = File.expand_path("javascript/runtime.js", __dir__)
     DECLARATIONS_PATH = File.expand_path("javascript/runtime.d.ts", __dir__)
-    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer to_i to_sym slice].each_with_index.to_h.freeze
+    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer to_i to_sym slice downcase chain].each_with_index.to_h.freeze
     OPERATIONS = { push: 0, pop: 1, begin_state: 2 }.freeze
 
-    def self.uppercase
-      @uppercase ||= (0..0x10ffff).each_with_object({}) do |scalar, table|
+    # The characters that String#upcase or String#downcase changes. The Unicode version of a browser can differ.
+    def self.case_table(conversion)
+      (@case_tables ||= {})[conversion] ||= (0..0x10ffff).each_with_object({}) do |scalar, table|
         next if scalar.between?(0xd800, 0xdfff)
 
         original = scalar.chr(Encoding::UTF_8)
-        upper = original.upcase
-        table[scalar] = upper unless upper == original
+        converted = original.public_send(conversion)
+        table[scalar] = converted unless converted == original
       end.freeze
     end
 
@@ -83,6 +84,7 @@ module Flexr
         when :float then "number"
         when :byteslice then "string | Uint8Array | null"
         when :slice then "string | null"
+        when :chain then value_type(literal.last)
         when :symbol, :to_sym then "symbol"
         when :integer then "bigint"
         when :to_i then "number | bigint"
@@ -127,9 +129,14 @@ module Flexr
           machines: machines, rules: rules, trailers: trailers,
           eof: @portability.eof.transform_values { |plan| rule_data(plan) },
           keywords: options.fetch(:keyword_tables, {}).transform_values { |words| words.transform_values(&:first) },
-          upper: plans.any? { |plan| plan.value&.first == :upcase } ? JavaScript.uppercase : nil
+          upper: case_table(:upcase), lower: case_table(:downcase)
         }
         "const SPEC = JSON.parse(#{JSON.generate(JSON.generate(data))});\n"
+      end
+
+      def case_table(conversion)
+        used = @portability.rules.any? { |plan| plan.value && [plan.value, *(plan.value.last if plan.value.first == :chain)].any? { |kind,| kind == conversion } }
+        JavaScript.case_table(conversion) if used
       end
 
       def machine_data(dfa)
@@ -148,6 +155,7 @@ module Flexr
       def rule_data(plan, channel: nil, rank: 0)
         action = plan.action == :emit ? 1 : 0
         kind, literal = plan.value
+        literal = literal.map { |step, operand| [VALUE_KINDS.fetch(step), operand] } if kind == :chain
         operations = plan.operations.map do |operation, name|
           [OPERATIONS.fetch(operation), name&.to_s].compact
         end

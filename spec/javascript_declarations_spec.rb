@@ -17,7 +17,7 @@ RSpec.describe "TypeScript declarations" do
     [a-z日]+  emit :WORD
     [0-9]+  emit :INT, 1
     0x[0-9a-f]+  emit :HEX, text.to_i(16)
-    ":"[a-z]+  emit :NAME, text.to_sym
+    ":"[a-z]+  emit :NAME, text[1..].to_sym
     "`"[^`]*"`"  emit :RAW, text[1...-1]
     [0-9]+\.[0-9]+  emit :FLOAT, text.to_f
     "#t"  emit :BOOL, true

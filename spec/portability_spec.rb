@@ -141,11 +141,13 @@ RSpec.describe "portable specification subset" do
       j  emit :J, text.to_i(36)
       k  emit :K, text.to_i + 1
       l  emit :L, text[/x/]
-      m  emit :M, text[1][0]
+      m  emit :M, text.to_sym[0]
+      n  emit :N, text.upcase.byteslice(0, 1)
+      o  emit :O, text.upcase.reverse
     SPEC
     status, diagnostics, = check(path)
     expect(status).to eq(Flexr::CLI::EXIT_FAILURE)
-    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq((2..14).to_a)
+    expect(diagnostics.select { |item| item["code"] == "FLEXR-E038" }.map { |item| line_of(item) }).to eq((2..16).to_a)
   end
 
   it "lists non-portable constructs at their source locations with reasons" do

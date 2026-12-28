@@ -450,11 +450,22 @@ RSpec.describe "JavaScript target" do
     inputs = ["12", " -0_7", "+0x1F", "0b101", "0o17", "0d9", "1__2", "-0", "9007199254740991", "-9007199254740992", "f" * 40,
               "\"日本😀\"", "é", "😀", "x"]
     require "flexr/javascript/conformance"
-    ["to_i", "to_i()", "to_i(2)", "to_i( 8 )", "to_i(16)", "to_sym", "[0]", "[-2, 2]", "[1...-1]", "[2..]", "[..-2]"].each do |operation|
+    ["to_i", "to_i()", "to_i(2)", "to_i( 8 )", "to_i(16)", "to_sym", "[0]", "[-2, 2]", "[1...-1]", "[2..]", "[..-2]",
+     "downcase", "hex", "upcase.to_sym", "[0..].to_i", "[0, 3].hex", "downcase[0..].upcase.to_i(16)"].each do |operation|
       path = write_spec("[^;]+  emit :V, text#{'.' unless operation.start_with?('[')}#{operation}\n;  skip", guard: false)
       report = Flexr::JavaScript::Conformance.new(path).compare([{ state: :initial, input: inputs.join(";") }])
       expect([operation, report.fetch(:mismatches)]).to eq([operation, []])
     end
+  end
+
+  it "throws where Ruby raises for a conversion of a missing slice" do
+    path = write_spec("[a-z]+  emit :V, text[5..].to_sym")
+    result = node_eval(generate_js(path), <<~JS)
+      try { return lexer.createLexer("abc").tokens(); } catch (error) { return [error.name, error.message]; }
+    JS
+
+    expect(result).to eq(["TypeError", "cannot convert a slice outside the matched text"])
+    expect { load_lexer(path).new("abc").tokens }.to raise_error(NoMethodError)
   end
 
   it "accepts named patterns and absence rules and matches Ruby on skeleton cases" do
