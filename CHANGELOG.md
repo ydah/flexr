@@ -3,11 +3,11 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.11.0](https://github.com/ydah/flexr/compare/v4.10.0...v4.11.0) - 2026-12-29
 
 ### Find mistakes in rule files
 
-- `flexr check` and `flexr generate` warn with `FLEXR-W031` about an action that is only a Symbol, such as `[a-z]+ :ID`. The action needs `emit`; without it the lexer skips the text.
+- `flexr check` and `flexr generate` warn with `FLEXR-W031` about an action that is only a Symbol, such as `[a-z]+ :ID`. The action needs `emit`; without it the lexer skips the text. With `--warn-as-error`, the command now fails for such an action.
 - Errors for the syntax of other lexer generators say what to write instead: `%{ ... %}`, a pattern between slashes such as `/[a-z]+/`, a `//` comment, a definition name in lowercase, and a missing second `%%` line.
 - A rule file that is not valid UTF-8 reports the place of the first wrong byte. Before, flexr printed the usage of the command.
 - `flexr check` says which pattern to write when a rule calls `upto(...)`, which works only in the Ruby DSL. Before, it reported only a Ruby syntax error.
@@ -20,7 +20,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Generate JavaScript from more rule files
 
-- Actions for `--target js` can use `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and `text.delete_suffix` with String literals, `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, and `text.size`. They can also be combined, as in `text.delete("_").to_f`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
+- Actions for `--target js` can use `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and `text.delete_suffix` with String literals, `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, and `text.size`. They can also be combined, as in `text.delete("_").to_f`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. See the [portable subset](https://github.com/ydah/flexr/blob/v4.11.0/docs/reference/cli.md#check-portability).
 
 ### Performance
 
