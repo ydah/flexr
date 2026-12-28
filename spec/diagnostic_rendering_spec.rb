@@ -88,6 +88,22 @@ RSpec.describe Flexr::DiagnosticSet do
     end
   end
 
+  it "colors the first line as requested, unless NO_COLOR is set" do
+    diagnostic.location = nil
+    plain, *rest = set.render(color: :never).lines
+    colored = ["\e[31m#{plain.chomp}\e[0m\n", *rest].join
+    no_color = ENV.delete("NO_COLOR")
+    expect([:always, true, false].map { |color| set.render(color: color) }).to eq([colored, colored, set.render(color: :never)])
+    [true, false].each do |terminal|
+      allow($stderr).to receive(:tty?).and_return(terminal)
+      expect(set.render).to eq(terminal ? colored : set.render(color: :never))
+    end
+    ENV["NO_COLOR"] = "1"
+    expect(set.render(color: :always)).to eq(set.render(color: :never))
+  ensure
+    ENV["NO_COLOR"] = no_color
+  end
+
   it "can render a syntax error in source containing invalid UTF-8" do
     text = "# \xff\nrule(/\xff/)".b.force_encoding(Encoding::UTF_8)
     diagnostic.location = [text.b.index("rule"), text.bytesize]

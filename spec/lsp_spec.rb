@@ -386,6 +386,38 @@ RSpec.describe Flexr::LSP::Transport do
   end
 end
 
+RSpec.describe Flexr::LSP::Transport do
+  def read(bytes)
+    described_class.new(StringIO.new(bytes.b), StringIO.new).read
+  end
+
+  it "ignores other headers and reads one message at a time" do
+    transport = described_class.new(StringIO.new("content-length:  2\r\nContent-Type: x\r\n\r\n{}Content-Length: 3\r\n\r\n[1]".b), StringIO.new)
+    expect(Array.new(3) { transport.read }).to eq([{}, [1], :eof])
+    expect(read("Content-Length: 010\r\n\r\n[1,2,3,42]")).to eq([1, 2, 3, 42])
+    expect(read("X: #{'x' * 20_000}\r\nContent-Length: 2\r\n\r\n{}")).to eq({})
+    expect(read("Content-Length: 2\r\n")).to eq(:eof)
+  end
+
+  it "rejects broken frames" do
+    limit = 16 * 1024 * 1024
+    {
+      "Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}" => "duplicate Content-Length",
+      "\r\n{}" => "invalid Content-Length", "Content-Length: 0\r\n\r\n" => "invalid Content-Length",
+      "Content-Length: #{limit + 1}\r\n\r\n" => "invalid Content-Length", "Content-Length: #{limit}\r\n\r\n{}" => "truncated message body",
+      "Content-Length: 1\r\n\r\n" => "truncated message body"
+    }.each { |bytes, message| expect { read(bytes) }.to raise_error(described_class::FrameError, message) }
+    expect(read("Content-Length: 1\r\n\r\n1")).to eq(1)
+  end
+
+  it "flushes each message" do
+    output = StringIO.new
+    expect(output).to receive(:flush).twice
+    transport = described_class.new(StringIO.new, output)
+    2.times { transport.write({}) }
+  end
+end
+
 RSpec.describe Flexr::TextPositions do
   it "reindexes a CR and LF that meet after deleting a line's text" do
     positions = described_class.new("a\rx\nb", "utf-16")
