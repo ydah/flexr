@@ -33,11 +33,15 @@ module Flexr
       $stdout = err
       mode, path = paths.first
       lexer = load_lexer(path, generated: mode == :generated)
-      pure_actions ||= mode == :spec && known_actions?(path)
+      unknown = unknown_actions(path) if mode == :spec && !pure_actions
+      pure_actions ||= unknown == []
       spec = lexer.__flexr_spec
       raise ArgumentError, "LSP requires a UTF-8 lexer" unless spec.encoding == Encoding::UTF_8
 
-      err.puts "flexr lsp: Ruby actions require full scans. Use --pure-actions for actions that are safe to reuse." if !pure_actions && spec.rules.any? { |rule| !rule.emit? && !rule.skip? }
+      if !pure_actions && spec.rules.any? { |rule| !rule.emit? && !rule.skip? }
+        actions = unknown ? "the actions at #{unknown.join(', ')}" : "Ruby actions"
+        err.puts "flexr lsp: #{actions} require full scans. Use --pure-actions for actions that are safe to reuse."
+      end
       Server.new(lexer, mapping, Transport.new(input, out), err, pure_actions: pure_actions).run
     rescue JSON::ParserError, OptionParser::ParseError => e
       raise ArgumentError, e.message
@@ -67,9 +71,12 @@ module Flexr
       added.first
     end
 
-    # Whether every action only emits, skips, or changes the state, with values that only read the matched text.
-    def known_actions?(path)
-      Source.read(path).rules.all? { |rule| !rule.bind_action || Source::ActionEffects.value_steps(rule) }
+    # The places of actions that do more than emit, skip, or change the state, or whose values read more than the matched text.
+    def unknown_actions(path)
+      parsed = Source.read(path)
+      text = File.binread(path)
+      rules = parsed.rules.select { |rule| rule.bind_action && !Source::ActionEffects.value_steps(rule) }
+      rules.map { |rule| text.byteslice(0, parsed.rule_file.original_span(rule.span).first).count("\n") + 1 }.uniq.map { |line| "#{path}:#{line}" }
     end
 
     def token_map(mapping)

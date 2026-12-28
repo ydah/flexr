@@ -54,10 +54,11 @@ positions and supports negotiated UTF-8 and UTF-32 positions.
 The server reuses the tokens outside an edit if the rules only emit, skip, or
 change the lexical state, as `emit :NUMBER, text.to_i` and `push :string` do.
 With `--spec`, it reads this from the actions. When other Ruby actions make
-reuse unsafe, the server scans the document again after each edit and
-reports that mode on standard error. Pass `--pure-actions` only if replaying
-the changed portion is sufficient for the actions in your lexer. With
-`--generated`, all rules with an action block need this option.
+reuse unsafe, the server scans the document again after each edit. It reports
+that mode, with the lines of these actions, on standard error. Pass
+`--pure-actions` only if replaying the changed portion is sufficient for the
+actions in your lexer. With `--generated`, all rules with an action block need
+this option.
 
 If an action raises an exception, for example `Integer(text)` for `09`, the
 server writes the message to standard error. Semantic token requests for that

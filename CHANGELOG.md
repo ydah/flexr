@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Find the actions that slow the language server
+
+- `flexr lsp --spec` names the lines of the actions for which it scans the whole document after each edit. Before, the message did not say which actions these were.
+
 ### Performance
 
 - Generated lexers collect `tokens` in one fast loop when an action emits a slice without an end, such as `text[1..]`, or `text.size`, `text.reverse`, `text.gsub("_", "")`, `Integer(text)`, `Float(text)`, or a number such as `1e3` or `0xff`. Before, one such rule slowed the whole lexer. A small lexer with `text[1..]` runs about 3 times as fast. Generate the lexer again to get the change.

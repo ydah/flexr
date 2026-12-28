@@ -118,7 +118,7 @@ RSpec.describe "flexr lsp" do
     expect(data.call(messages)).to eq(data.call(session(rules, tokens, "a 22\n<b c>\nd <e> 2")[1]))
 
     _status, _messages, errors = session("#{rules}\n;  { emit :N, Time.now }", tokens, "a")
-    expect(errors).to include("Ruby actions require full scans")
+    expect(errors).to match(/\Aflexr lsp: the actions at \S+lexer\.flexr:10 require full scans/)
   end
 
   it "keeps running when an action raises" do
