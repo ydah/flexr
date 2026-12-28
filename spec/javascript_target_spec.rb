@@ -369,7 +369,7 @@ RSpec.describe "JavaScript target" do
   end
 
   it "detects a JavaScript module that diverges from Ruby" do
-    require "flexr/javascript"
+    require "flexr/javascript/conformance"
     conformance = Flexr::JavaScript::Conformance.new(example_path("toml"))
     cases = [{ state: "initial", input: "a = 1" }, { state: "initial", input: "\xFFa".b }]
 

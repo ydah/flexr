@@ -142,6 +142,11 @@ RSpec.describe "flexr lsp" do
     _status, messages, errors = session(rules, tokens, "1 ab 7", edits: [[0, 0, 1, "09"]])
     expect(answer.call(messages).dig("error", "message")).to eq('the lexer raised ArgumentError: invalid value for Integer(): "09"')
     expect(errors).to include("flexr lsp: invalid value for Integer()")
+
+    _status, messages, errors = session(rules, tokens, "! 1 ab", edits: [[0, 2, 3, "09"]])
+    published = messages.select { |message| message["method"] == "textDocument/publishDiagnostics" }
+    expect(published.map { |message| message.dig("params", "diagnostics").size }).to eq([1, 0])
+    expect(errors).not_to include("undefined method")
   end
 
   it "rejects Ruby files passed to --spec without loading them" do
