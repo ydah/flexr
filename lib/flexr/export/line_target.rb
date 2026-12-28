@@ -26,12 +26,7 @@ module Flexr
       def onigmo = @onigmo ||= RegexpSource.new(:onigmo)
 
       def entry(rule, pattern, effect)
-        if pattern.is_a?(Pattern)
-          region = Lines.pattern_region(pattern)
-          unsupported!("#{label} export can represent a pattern value only as pattern(\"open\") + upto(\"close\")", rule.span) unless region
-          return region_entry(rule, effect, region)
-        end
-
+        unsupported!("#{label} export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         line_start, ast = line_start(regexp_ast(regexp, rule))
         check_regexp!(ast, rule)
@@ -56,7 +51,7 @@ module Flexr
         end
 
         unsupported!("#{label} matches one line at a time, but this rule can match #{witness.inspect} across a line feed", rule.span,
-                     note: "write a block as pattern(\"open\") + upto(\"close\") or a delimited string such as /\"(?:\\\\.|[^\"\\\\])*\"/")
+                     note: 'write a block as \/\*(?~\*\/)\*\/ or a delimited string as \"(?:\\\\.|[^"\\\\])*\"')
       end
 
       # An engine cannot look past a line feed, and TextMate adds one to the last line.

@@ -32,7 +32,7 @@ module Flexr
       def valid_token_name?(token) = TOKEN_NAME.match?(token)
 
       def entry(rule, pattern, effect)
-        unsupported!("Rouge export cannot represent pattern algebra", rule.span) if pattern.is_a?(Pattern)
+        unsupported!("Rouge export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         line_start, ast = line_start(regexp_ast(regexp, rule))
         unsupported!("Rouge export cannot represent this context-dependent regexp", rule.span) if Regexp::AST.absence?(ast)

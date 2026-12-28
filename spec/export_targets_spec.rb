@@ -94,6 +94,16 @@ RSpec.describe "editor grammar export" do
       expect(JSON.parse(errors).length).to eq(2)
     end
 
+    it "names a lookbehind with variable length as the reason and suggests a block that it accepts" do
+      %w[rouge textmate monarch].each do |target|
+        expect(diagnostic(target, "(?<=[=(]\\s*)x  emit :IDENT").fetch("message")).to include("lookbehind with variable length")
+      end
+      note = diagnostic("textmate", "a[^b]*b  emit :IDENT").fetch("note")
+      block, string = note.scan(/(\\\S+)/).flatten
+      expect([block, string]).to eq(["\\/\\*(?~\\*\\/)\\*\\/", '\\"(?:\\\\.|[^"\\\\])*\\"'])
+      expect(exported("textmate", "#{block}  emit :COMMENT\n#{string}  emit :STRING").to_s.scan('"begin"').length).to eq(2)
+    end
+
     it "validates token maps against the target's naming rules" do
       mapping = write_file("tokens.json", JSON.generate(tokens: { OPERATOR: "Not A Scope" }))
       %w[textmate monarch].each do |target|
@@ -314,7 +324,25 @@ RSpec.describe "editor grammar export" do
 
       expect(tokenizer.keys).to eq(%w[root flexr_multiline_0])
       expect(tokenizer.dig("root", 0)).to eq(['"', { "token" => "string", "next" => "@flexr_multiline_0" }])
-      expect(tokenizer.fetch("flexr_multiline_0").first).to eq(['"', { "token" => "string", "next" => "@pop" }])
+      expect(tokenizer.fetch("flexr_multiline_0"))
+        .to eq([['"', { "token" => "string", "next" => "@pop" }], ["\\\\[^\\x0A]", "string"], ["[^\"\\\\]+", "string"]])
+    end
+
+    it "gives each block its own state beside a lexer state of the same name" do
+      body = <<~'SPEC'
+        %x multiline_0
+        %%
+        \/\*(?~\*\/)\*\/  emit :COMMENT
+        \{-(?~-\})-\}  emit :COMMENT
+        [ \n]  skip
+        <multiline_0>[a-z]+  emit :IDENT
+      SPEC
+      tokenizer = exported("monarch", body).fetch("tokenizer")
+
+      expect(tokenizer.keys).to eq(%w[root flexr_multiline_0 flexr_multiline_0_ flexr_multiline_1])
+      expect(tokenizer.fetch("root").first(2).map { |_, action| action.fetch("next") }).to eq(%w[@flexr_multiline_0_ @flexr_multiline_1])
+      expect(tokenizer.fetch("flexr_multiline_0")).to eq([["[a-z]+", "identifier"]])
+      expect(tokenizer.fetch("flexr_multiline_1").map(&:first)).to eq(["-\\}", "[^\\-]+", "[\\x00-\\u{D7FF}\\u{E000}-\\u{10FFFF}]"])
     end
 
     it "rejects state changes on whitespace runs that an editor would split at line boundaries" do
@@ -335,12 +363,9 @@ RSpec.describe "editor grammar export" do
 
       expect(found.fetch("message")).to match(/pop.*root/)
       expect(located_source(found)).to include("pop")
-    end
 
-    it "rejects a state name that Monarch would resolve through a parent state" do
-      found = diagnostic("monarch", "%x in.string\n%%\nx  push :in_string")
-
-      expect(found.fetch("message")).to include("in.string")
+      found = diagnostic("monarch", "%x a b\n%%\nx  begin_state :a\n<a>y  begin_state :b\n<b>z  pop")
+      expect(found.fetch("message")).to include("cannot pop the root state", "in state :b")
     end
 
     it "rejects an action with more than one state operation" do

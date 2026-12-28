@@ -13,6 +13,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `tokens` collects `%token_kind struct` tokens of lexers with `channel:` rules in one fast loop. Before, each token of another channel left the loop. A lexer that keeps its whitespace in a channel runs about 1.8 times as fast, or 1.3 times with YJIT. Generate a lexer again to get the change.
 
+### Fixes
+
+- `flexr export` names a lookbehind with variable length when it rejects one. For a rule that continues on the next line, it suggests a block that a rule file accepts, such as `\/\*(?~\*\/)\*\/`. Before, both errors suggested `pattern("open") + upto("close")`, which is an error in a rule file.
+
 ## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
 
 ### Find the actions that slow the language server

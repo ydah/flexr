@@ -64,15 +64,8 @@ module Flexr
         unsupported!("Monarch actions can perform only one state operation", rule.span)
       end
 
-      # Monarch resolves a missing dotted state through its parent, and throws when @pop would empty the stack,
-      # while Flexr returns to the initial state.
+      # Monarch throws when @pop would empty the stack, while Flexr returns to the initial state.
       def check_entries!(entries)
-        @parsed.states.each do |state, config|
-          next if /\A[A-Za-z0-9_]+\z/.match?(state.to_s)
-
-          unsupported!("Monarch export requires state names of ASCII letters, digits, and underscores, not #{state.inspect}",
-                       config.fetch(:location))
-        end
         bottom = [:initial]
         bottom.each do |state|
           entries.each do |entry|
