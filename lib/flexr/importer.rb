@@ -169,8 +169,8 @@ module Flexr
 
         if @flex && line.strip.match?(/\A<[^<>]+>\z/)
           brace = (index...lines.length).find { |number| !lines[number].strip.empty? }
-          if brace && lines[brace].strip == "{"
-            line = "#{line.strip}{"
+          if brace && lines[brace].match?(/\A\s*\{(?:\s|\z)/)
+            line = "#{line.strip}#{lines[brace].lstrip}"
             index = brace + 1
           end
         end

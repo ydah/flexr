@@ -16,6 +16,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Fixes
 
 - `flexr export` names a lookbehind with variable length when it rejects one. For a rule that continues on the next line, it suggests a block that a rule file accepts, such as `\/\*(?~\*\/)\*\/`. Before, both errors suggested `pattern("open") + upto("close")`, which is an error in a rule file.
+- `flexr import` reads a flex state block whose brace is on the line after the state and has a comment after it, such as `<STATE>`, then `{ /* note */`. Before, it imported the brace as a rule.
 
 ## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
 
