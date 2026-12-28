@@ -78,6 +78,7 @@ The lexer also provides these methods and properties.
 | `eachToken({ channels: "all" })` | Iterate all channels, including trivia |
 | `text(token)` | Matched text decoded as UTF-8 |
 | `utf16Range(token)`, `utf16Offset(byte)` | UTF-16 offsets for editors and `String#slice` |
+| `lineColumn(byte)` | One-based `{ line, column }`, equal to the location in Ruby. The column counts characters |
 | `beginState(name)`, `state` | Lexical state |
 | `byteOffset` | Next byte to scan |
 
@@ -120,6 +121,19 @@ after that byte, as Ruby does. Pass `errorMode` to choose another behavior.
 ```js
 createLexer(input, { errorMode: "token" }); // emit { type: "error" } for each unmatched byte
 createLexer(input, { errorMode: "panic" }); // skip unmatched bytes
+```
+
+Use `lineColumn` to tell the user where the error is:
+
+```js
+const lexer = createLexer(input);
+try {
+  lexer.tokens();
+} catch (error) {
+  if (!(error instanceof FlexrLexError)) throw error;
+  const { line, column } = lexer.lineColumn(error.byteOffset);
+  console.error(`${line}:${column}: ${error.message}`);
+}
 ```
 
 Set `maxTokenSize`, `maxLookaheadSize`, `maxStateStack`, or `maxSteps`

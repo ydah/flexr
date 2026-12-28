@@ -178,6 +178,25 @@ RSpec.describe "JavaScript target" do
     expect(result.map { |token| token[2] }).to eq(result.map(&:last))
   end
 
+  it "gives the lines and columns of Ruby locations" do
+    path = write_spec(<<~'SPEC', guard: false)
+      [a-z日]+  emit :WORD
+      [ \n]+  skip
+    SPEC
+    input = "ab 日日\n\nあcd 😀x"
+    result = node_eval(generate_js(path), <<~JS)
+      const scanner = lexer.createLexer(#{JSON.generate(input)}, { errorMode: "token" });
+      const rows = scanner.tokens().map((t) => [t.start, t.end].flatMap((at) => Object.values(scanner.lineColumn(at))));
+      try { scanner.lineColumn(99); } catch (error) { rows.push(error.name); }
+      return rows;
+    JS
+    locations = load_lexer(path).new(input, error_mode: :token).tokens.map(&:location)
+
+    expect(result.pop).to eq("RangeError")
+    expect(result).to eq(locations.map { |at| [at.line_begin, at.column_begin, at.line_end, at.column_end] })
+    expect(result).to include([3, 2, 3, 4], [3, 6, 3, 7])
+  end
+
   it "names the character of an unexpected byte as the Ruby lexer does" do
     output = generate_js(example_path("json"))
     inputs = ["é", "日", "😀", "\u00a0", "\ufffd", "\xFF", "\xE6\x97", "\xEF\xBF"]

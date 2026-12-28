@@ -15,11 +15,16 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Clearer errors
 
+- `lineColumn(byteOffset)` on a generated JavaScript lexer gives the line and column of a token or an error, as in `lexer.lineColumn(error.byteOffset)`.
 - Syntax errors in a rule file (`FLEXR-E010`) give the file name and the line once, below the message. Before, the message repeated them. The exception that the Ruby API raises still starts with both.
 
 ### Performance
 
 - Generated JavaScript lexers scan faster. In Node.js, the JSON, TOML, GraphQL, and SQL examples run 3 to 5 times as fast. With `errorMode` set to `"token"` or `"panic"`, lexers that scan ahead for a longer match, such as JSON and TOML, gain less. Generate the module again to get the change.
+
+### Fixes
+
+- Columns are correct after an unmatched character outside ASCII with `error_mode: :token` or `:panic`. Before, each byte of the character counted as one column, so a token after `€` was two columns too far to the right.
 
 ## [4.8.0](https://github.com/ydah/flexr/compare/v4.7.0...v4.8.0) - 2026-12-28
 

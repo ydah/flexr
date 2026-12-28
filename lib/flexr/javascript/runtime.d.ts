@@ -35,6 +35,8 @@ export interface Lexer extends Iterable<Token> {
   text(token: Pick<Token, "start" | "end">): string;
   utf16Offset(byteOffset: number): number;
   utf16Range(token: Pick<Token, "start" | "end">): [number, number];
+  /** One-based line and column of a byte offset. The column counts characters. */
+  lineColumn(byteOffset: number): { line: number; column: number };
 }
 
 export declare class FlexrLexError extends Error {
