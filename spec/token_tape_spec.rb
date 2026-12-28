@@ -146,6 +146,45 @@ RSpec.describe Flexr::Lexer, ".tape" do
     end
   end
 
+  it "calls the methods that a lexer overrides" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule("a", emit: :A)
+      define_method(:emit) { |type, value = text| super(type, value.upcase) }
+    end
+    expect(lexer.new("aa").tokens).to eq([[:A, "A"], [:A, "A"]])
+    expect(lexer.tape("aa").to_tokens).to eq([[:A, "A"], [:A, "A"]])
+  end
+
+  it "locates tokens of pushed inputs and indentation like struct tokens" do
+    define = lambda do |kind, &body|
+      Class.new(Flexr::Lexer) do
+        token_kind kind
+        class_exec(&body)
+      end
+    end
+    pushed = proc do
+      option :input_stack
+      rule("!") do
+        push_input("\n\né", filename: "pushed.txt")
+        skip
+      end
+      rule(/[aé]/, emit: :LETTER)
+      rule("\n", skip: true)
+    end
+    indented = proc do
+      indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT
+      rule("\n", emit: :NEWLINE)
+      rule(/ +/, skip: true)
+      rule(/[aé]/, emit: :LETTER)
+    end
+    [[pushed, "a\na!a"], [indented, "é\n  a\n  a\né\n a"]].each do |body, input|
+      tokens = define.call(:struct, &body).new(input, filename: "in.txt").tokens
+      tape = define.call(:array, &body).tape(input, filename: "in.txt")
+      expect(Array.new(tape.size) { |index| [tape.type(index), tape.location(index).to_h] })
+        .to eq(tokens.map { |token| [token.type, token.location.to_h] })
+    end
+  end
+
   it "keeps tokens of strings that change their own methods" do
     lexer = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
     expect(lexer.tape(Class.new(String).new("aa")).to_tokens).to eq([[:A, "a"], [:A, "a"]])
