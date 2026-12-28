@@ -8,11 +8,6 @@ module Flexr
 
       module_function
 
-      def remove_spans(source, spans, insertion:, payload:)
-        rewrite(source, spans.map { |start_offset, end_offset| [start_offset, end_offset, ""] },
-                insertion: insertion, payload: payload)
-      end
-
       def rewrite(source, edits, insertion:, payload:)
         result = source.b.dup
         normalized_edits = edits.map do |start_offset, end_offset, replacement|
