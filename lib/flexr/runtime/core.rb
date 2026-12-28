@@ -700,7 +700,8 @@ module Flexr
       return value.bytesize if value.ascii_only?
 
       utf8 = value.encoding == Encoding::UTF_8 ? value : value.dup.force_encoding(Encoding::UTF_8)
-      utf8.valid_encoding? ? utf8.length : value.bytesize
+      # An unmatched character is consumed byte by byte, and only its first byte starts a column.
+      utf8.valid_encoding? ? utf8.length : value.b.count("^\x80-\xBF".b)
     end
 
     def location_value(starting, ending)

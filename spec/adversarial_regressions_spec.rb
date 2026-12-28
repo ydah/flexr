@@ -55,6 +55,20 @@ RSpec.describe "adversarial regressions" do
     expect([location.line_end, location.column_end]).to eq([2, 2])
   end
 
+  it "counts an unmatched multibyte character as one column" do
+    lexer = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/\s+/) { skip }
+    end
+
+    %i[token panic].each do |mode|
+      words = lexer.new("あab\n日 é cd", error_mode: mode).tokens.reject { |token| token.type == :error }
+      expect(words.map { |token| [token.location.line_begin, token.location.column_begin, token.location.column_end] })
+        .to eq([[1, 2, 4], [2, 5, 7]])
+    end
+  end
+
   it "accepts callable cancellation objects without requiring arity" do
     cancellation = Class.new do
       def call
