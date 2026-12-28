@@ -17,8 +17,20 @@ RSpec.describe "token differences of random rules" do
     $VERBOSE = verbose
   end
 
-  def random_rules(random)
-    FlexrVerification::RandomRules.rules(random).map { |rule| rule.merge("reject" => false) }
+  def random_rules(random, mode = :longest)
+    FlexrVerification::RandomRules.rules(random).map do |rule|
+      source = rule.fetch("source")
+      source = with_assertions(source, random) if mode == :first
+      rule.merge("reject" => false, "source" => source)
+    end
+  end
+
+  # Ordered programs also support lazy repetitions and assertions at any position.
+  def with_assertions(source, random)
+    source = "#{source}#{%w[a b [bc]].sample(random: random)}#{%w[*? +? ??].sample(random: random)}b" if random.rand(4).zero?
+    before = ["", "", "\\A", "^", "(?<=a)", "(?<!b)", "(?<=^|c)"].sample(random: random)
+    after = ["", "", "\\Z", "$", "(?=b)", "(?!b)", "(?=a|$)", "(?=ab?c)"].sample(random: random)
+    "#{before}(?:#{source})#{after}"
   end
 
   # A small change of the rules, so that many pairs are equal or almost equal.
@@ -45,7 +57,7 @@ RSpec.describe "token differences of random rules" do
         options = mode == :first ? {} : { priority: rule.fetch("priority") }
         rule(Regexp.new(rule.fetch("source")), emit: kinds[index], followed_by: context && Regexp.new(context), **options)
       end
-      __flexr_config.options[:max_dfa_states] = 60
+      __flexr_config.options[:max_dfa_states] = mode == :first ? 200 : 60
       __flexr_config.options[:shortest_states] = [:initial] if mode == :shortest
     end
     Flexr::Source::SemanticDiff::Input.from_lexer(lexer).side(:initial)
@@ -77,12 +89,12 @@ RSpec.describe "token differences of random rules" do
     end
   end
 
-  { longest: 60, shortest: 60, first: 60 }.each do |mode, count|
+  { longest: 60, shortest: 60, first: 120 }.each do |mode, count|
     it "finds the shortest input that #{mode} matches read differently, or none" do
       statuses = Hash.new(0)
       count.times do |seed|
         random = Random.new(seed)
-        left = random_rules(random)
+        left = random_rules(random, mode)
         right = changed(left, random)
         kinds = Array.new(left.length) { |index| :"T#{index % 2}" }
         sides = [left, right].map { |rules| side(rules, kinds, mode) }
@@ -109,13 +121,20 @@ RSpec.describe "token differences of random rules" do
 
     it "finds the rules that #{mode} matches select" do
       count.times do |seed|
-        rules = random_rules(Random.new(seed + 1_000))
+        rules = random_rules(Random.new(seed + 1_000), mode)
         kinds = rules.each_index.to_a
         next unless (side = side(rules, kinds.map { |index| :"T#{index}" }, mode))
 
-        selected = inputs.flat_map { |input| read(rules, kinds, input, mode).compact.map(&:first) }.uniq.sort
+        selected = inputs.flat_map { |input| read(rules, kinds, input, mode).compact.map(&:first) }.uniq
         reachable = Flexr::Automaton::TokenDiff.reachable_rules(side, encoding: Encoding::UTF_8, limit: 5_000)
-        expect([seed, rules, reachable]).to eq([seed, rules, selected])
+        (reachable - selected).each do |index| # A longer input selects this rule.
+          other = side(rules, kinds.map { |kind| kind == index ? :OTHER : :"T#{kind}" }, mode)
+          result = Flexr::Automaton::TokenDiff.compare(side, other, encoding: Encoding::UTF_8, limit: 5_000)
+          next selected << index if result.status == :inconclusive # Without a proof, every rule counts as reachable.
+
+          selected.concat(read(rules, kinds, result.input.to_s, mode).compact.map(&:first))
+        end
+        expect([seed, rules, reachable]).to eq([seed, rules, selected.uniq.sort])
       end
     end
   end
