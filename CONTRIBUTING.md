@@ -7,6 +7,9 @@ bundle install
 bundle exec rake test
 ```
 
+`bundle exec rake spec:parallel` runs the same specs in one process per CPU core.
+The runtime workflow uses it, and it fails unless every example ran once.
+
 The runtime and generator require Ruby 3.4 or newer.
 The default test bundle excludes the `prism` and `parser` gems. RuboCop and IRB
 use a separate bundle because they bring their own parser dependencies.

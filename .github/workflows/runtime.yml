@@ -54,6 +54,6 @@ jobs:
         run: bundle exec rake coverage
       - name: Run the suite on other combinations
         if: matrix.os != 'ubuntu-latest' || matrix.ruby != '4.0' || matrix.jit != 'off'
-        run: bundle exec rake test
+        run: bundle exec rake spec:parallel
       - run: bundle exec rake modes:equivalence
       - run: bundle exec rake accel:equivalence

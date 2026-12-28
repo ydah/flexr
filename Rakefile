@@ -12,10 +12,17 @@ require "flexr"
 require_relative "tools/regexp_tokenizer_reference"
 require_relative "tools/verification_failure"
 require_relative "tools/golden"
+require_relative "tools/parallel_spec"
 require_relative "tools/random_rules"
 
 RSpec::Core::RakeTask.new(:spec)
 task test: :spec
+
+desc "Run the specs in one process per CPU core"
+task "spec:parallel" do
+  passed, = ParallelSpec.run
+  abort "parallel specs failed" unless passed
+end
 
 module FlexrVerification
   ROOT = File.expand_path(__dir__)
