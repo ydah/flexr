@@ -190,7 +190,8 @@ RSpec.describe "CLI diagnostic source context" do
 
     expect(status).to eq(1)
     expect(output).to be_empty
-    expect(errors).to include("error[FLEXR-E010]", "  --> #{@path}:", " |", "^")
+    expect(errors).to include("  --> #{@path}:", " |", "^").and match(/\Aerror\[FLEXR-E010\]: (?!.*#{Regexp.escape(@path)})/)
+    expect { Flexr::Source.read(@path) }.to raise_error(Flexr::CompileError, /\A#{Regexp.escape(@path)}:2: /)
   end
 
   it "uses original source offsets for commands that do not evaluate the spec" do

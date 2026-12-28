@@ -671,8 +671,7 @@ module Flexr
         first = @offsets.fetch(line - 1, @offsets.last)
         last = @offsets.fetch(line, first + 1) - 1
         span = [file_offset(first), file_offset([first, last].max)]
-        diagnostic = Diagnostics.error("FLEXR-E010", "#{@path}:#{line}: #{message}", location: span)
-        raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
+        raise CompileError.new("#{@path}:#{line}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: span))
       end
     end
   end

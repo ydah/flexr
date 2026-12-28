@@ -13,6 +13,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.to_sym`, and slices such as `text[1...-1]`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
 
+### Clearer errors
+
+- Syntax errors in a rule file (`FLEXR-E010`) give the file name and the line once, below the message. Before, the message repeated them. The exception that the Ruby API raises still starts with both.
+
 ### Performance
 
 - Generated JavaScript lexers scan faster. In Node.js, the JSON, TOML, GraphQL, and SQL examples run 3 to 5 times as fast. With `errorMode` set to `"token"` or `"panic"`, lexers that scan ahead for a longer match, such as JSON and TOML, gain less. Generate the module again to get the change.
