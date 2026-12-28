@@ -118,7 +118,7 @@ module Flexr
       out.puts "spec: #{result.fetch('spec')}"
       out.puts "input_bytes: #{result.fetch('input_bytes')}, tokens: #{result.fetch('tokens')}, api: #{result.fetch('api')}"
       result.fetch("modes").each do |mode, metrics|
-        out.puts "#{mode}: #{metrics.fetch('mb_per_s')} MB/s, #{metrics.fetch('tokens_per_s')} tokens/s, " \
+        out.puts "#{mode}: #{metrics.fetch('mb_per_s').round(3)} MB/s, #{metrics.fetch('tokens_per_s')} tokens/s, " \
           "#{metrics.fetch('allocations_per_token')} allocations/token"
       end
       if (ratios = result["relative_to_handwritten"])
@@ -248,7 +248,8 @@ module Flexr
         token_count = tokens.length
         {
           "tokens" => token_count,
-          "mb_per_s" => (bytes_per_second / 1_000_000).round(3),
+          # Three digits would round a small input on a busy machine to 0.
+          "mb_per_s" => (bytes_per_second / 1_000_000).round(6),
           "tokens_per_s" => (token_count * iterations / [elapsed, Float::EPSILON].max).round,
           "allocations_per_token" => (allocated.to_f / [token_count * iterations, 1].max).round(3)
         }
