@@ -12,8 +12,12 @@ RSpec.describe "firstmatch rule warnings" do
       Flexr::CLI.run(["check", path, "--format", "json"], out: out, err: StringIO.new)
       generator = Flexr::Generator.new(path)
       generator.generate
-      checked = JSON.parse(out.string).map { |item| item.values_at("code", "message", "note") }
-      expect(generator.diagnostics.map { |item| [item.code, item.message, item.note] }).to match_array(checked)
+      # FLEXR-W016 depends on the time that the build takes.
+      reports = [JSON.parse(out.string), generator.diagnostics.map { |item| JSON.parse(JSON.generate(item.to_h)) }].map do |items|
+        items.map { |item| item.values_at("code", "message", "note") }.reject { |code, *| code == "FLEXR-W016" }
+      end
+      checked, generated = reports
+      expect(generated).to match_array(checked)
       checked.select { |code, *| %w[FLEXR-W001 FLEXR-W010].include?(code) }
     end
   end
