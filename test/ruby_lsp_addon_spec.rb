@@ -122,6 +122,36 @@ RSpec.describe "Ruby LSP flexr add-on" do
     end
   end
 
+  it "answers every request while a lexer is being typed" do
+    source = <<~RUBY
+      class EditorLexer < Flexr::Lexer
+        emits :WORD, "é"
+        keywords({ "if" => :IF }, among: :WORD)
+        state :quoted, inclusive: true do
+          rule(/"/, "'", channel: :x, priority: 1) { pop; emit :WORD, text }
+        end
+        rule(/q/, emit: :Q) { push :quoted; self.state = "quoted" }
+      end
+    RUBY
+    texts = (0..source.length).flat_map { |length| [source[0, length], source[0, length] + source[(length + 1)..].to_s] }
+    failures = texts.each_with_index.filter_map do |text, index|
+      before = text[0, index / 2]
+      line = before.count("\n")
+      column = before[/[^\n]*\z/].length
+      open_server(text) do |server, uri|
+        failed = %w[hover definition completion documentSymbol].find do |method|
+          # A hover is on the last character, the other requests are after it.
+          character = method == "hover" ? [column - 1, 0].max : column
+          params = { textDocument: { uri: uri }, position: { line: line, character: character } }
+          server.process_message(id: 20, method: "textDocument/#{method}", params: params)
+          pop_result(server).is_a?(RubyLsp::Error)
+        end
+        [failed, text] if failed
+      end
+    end
+    expect(failures).to eq([])
+  end
+
   it "completes a bare colon after an unfinished action emit" do
     source = "class EditorLexer < Flexr::Lexer\n  emits :WORD\n  rule(/x/) do\n    emit :\n  end\nend\n"
     open_server(source) do |server, uri|
