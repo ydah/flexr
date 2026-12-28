@@ -65,8 +65,19 @@ module Flexr
     end
 
     def unknown_command(name)
-      similar = DidYouMean::SpellChecker.new(dictionary: [*COMMANDS, "export"]).correct(name).first if defined?(DidYouMean::SpellChecker)
-      "unknown command: #{name}#{"; did you mean #{similar}?" if similar}"
+      "unknown command: #{name}#{suggestion(name, [*COMMANDS, 'export'])}"
+    end
+
+    def unknown_option(name)
+      require "stringio"
+      text = StringIO.new
+      usage(text)
+      "unknown option: #{name}#{suggestion(name, text.string.scan(/--[a-z][a-z-]+/).uniq)}"
+    end
+
+    def suggestion(name, known)
+      similar = DidYouMean::SpellChecker.new(dictionary: known).correct(name).first if defined?(DidYouMean::SpellChecker)
+      "; did you mean #{similar}?" if similar
     end
 
     def new_project(args, out)
@@ -147,6 +158,10 @@ module Flexr
           next
         end
 
+        if (name, value = argument.match(/\A(--[a-z-]+)=(.*)\z/m)&.captures)
+          argument = name
+          args.unshift(value)
+        end
         allowed, label = COMMAND_OPTIONS[argument]
         raise ArgumentError, "#{argument} is only valid for #{label}" if allowed && !allowed.include?(command)
 
@@ -258,8 +273,9 @@ module Flexr
         when "--baseline", "--iterations"
           benchmark_args.push(argument, required_argument!(args, argument))
         else
-          raise ArgumentError, "unknown option: #{argument}"
+          raise ArgumentError, unknown_option(argument)
         end
+        raise ArgumentError, "#{argument} does not take a value" if name && args.first.equal?(value)
       end
 
       options.validate!

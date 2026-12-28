@@ -85,6 +85,21 @@ RSpec.describe Flexr::CLI do
     expect(errors).to start_with("error: unknown option: --not-a-real-flag\n")
   end
 
+  it "names a misspelled option" do
+    expect(run_cli("check", spec_path, "--formt", "json")).to match([2, "", start_with("error: unknown option: --formt; did you mean --format?\n")])
+    expect(run_cli("check", spec_path, "--formt=json")).to match([2, "", start_with("error: unknown option: --formt; did you mean --format?\n")])
+    script = 'require "flexr"; Flexr::CLI.run(["check", "--portabel"])'
+    expect(Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script)[1]).to start_with("error: unknown option: --portabel; did you mean --portable?\n")
+  end
+
+  it "reads the value of a long option after an equals sign" do
+    expect(run_cli("check", "--format=json", spec_path)).to eq(run_cli("check", "--format", "json", spec_path))
+    expect(run_cli("trace", spec_path, "--input=a=b")).to eq(run_cli("trace", spec_path, "--input", "a=b"))
+    expect(run_cli("trace", spec_path, "--input=")).to eq(run_cli("trace", spec_path, "--input", ""))
+    expect(run_cli("check", "--portable=yes", spec_path)).to match([2, "", start_with("error: --portable does not take a value\n")])
+    expect(run_cli("check", "--", "--format=json")).to match([2, "", start_with("error: expected a rule file (.flexr, .l, .lex), got --format=json\n")])
+  end
+
   it "names a misspelled command" do
     expect(run_cli("chek", spec_path)).to match([2, "", start_with("error: unknown command: chek; did you mean check?\n")])
     expect(run_cli("expotr", spec_path, "--to", "rouge")).to match([2, "", start_with("error: unknown command: expotr; did you mean export?\n")])
@@ -97,6 +112,8 @@ RSpec.describe Flexr::CLI do
 
       expect(run_cli("check", "#{missing}.flexr")).to eq([1, "", "error: No such file or directory: #{missing}.flexr\n"])
       expect(run_cli("generate", spec_path, "-o", File.join(missing, "lexer.rb"))).to eq([1, "", "error: No such file or directory: #{missing}\n"])
+      expect(run_cli("generate", spec_path, "-o", directory)).to match([2, "", start_with("error: the output path is a directory: #{directory}\n")])
+      expect(Dir.children(directory)).to eq([])
     end
   end
 

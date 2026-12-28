@@ -12,6 +12,12 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - A rule file that is not valid UTF-8 reports the place of the first wrong byte. Before, flexr printed the usage of the command.
 - `flexr check` says which pattern to write when a rule calls `upto(...)`, which works only in the Ruby DSL. Before, it reported only a Ruby syntax error.
 
+### Get help with command options
+
+- Long options accept their value after an equals sign, as in `--format=json`.
+- An unknown option names the closest one, such as `--format` for `--formt`.
+- `-o` with a directory reports the path. Before, the error showed the name of a temporary file.
+
 ### Generate JavaScript from more rule files
 
 - Actions for `--target js` can use `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and `text.delete_suffix` with String literals, `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, and `text.size`. They can also be combined, as in `text.delete("_").to_f`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).

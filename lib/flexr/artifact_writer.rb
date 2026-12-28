@@ -41,6 +41,7 @@ module Flexr
       basename = File.basename(expanded)
       mode = File.exist?(expanded) ? File.stat(expanded).mode & 0o7777 : 0o666 & ~File.umask
       temporary_path = nil
+      raise ArgumentError, "the output path is a directory: #{path}" if File.directory?(expanded)
       raise Errno::ENOENT, directory unless Dir.exist?(directory)
 
       Tempfile.create([".#{basename}.", ".tmp"], directory, binmode: true) do |temporary|

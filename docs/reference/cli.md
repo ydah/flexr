@@ -160,6 +160,9 @@ are usable. The bound also excludes bytes read before the first acceptance.
 
 ## Options
 
+Write the value of a long option after a space or an equals sign: `--format json`
+or `--format=json`.
+
 | Option | Values / argument | Applies to |
 |---|---|---|
 | `-o, --output PATH` | File path | Generation, import, and export |
