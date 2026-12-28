@@ -92,6 +92,11 @@ RSpec.describe Flexr::CLI do
     expect(Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script)[1]).to start_with("error: unknown option: --portabel; did you mean --portable?\n")
   end
 
+  it "names a wrong option of certify without Ruby internals" do
+    expect(run_cli("certify", spec_path, "--artifcat", "a.rb")).to match([2, "", start_with("error: invalid option: --artifcat\n")])
+    expect(run_cli("certify", spec_path, "--artifact")).to match([2, "", start_with("error: missing argument: --artifact\n")])
+  end
+
   it "reads the value of a long option after an equals sign" do
     expect(run_cli("check", "--format=json", spec_path)).to eq(run_cli("check", "--format", "json", spec_path))
     expect(run_cli("trace", spec_path, "--input=a=b")).to eq(run_cli("trace", spec_path, "--input", "a=b"))

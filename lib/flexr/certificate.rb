@@ -70,6 +70,8 @@ module Flexr
       body = "#{JSON.pretty_generate(build(args.first, artifact, baseline, arguments, selectors))}\n"
       output ? ArtifactWriter.write!(output, body) : out.write(body)
       0
+    rescue OptionParser::ParseError => e
+      raise ArgumentError, e.message
     rescue JSON::ParserError, KeyError, TypeError => e
       raise CompileError, "invalid certificate: #{e.message}"
     end

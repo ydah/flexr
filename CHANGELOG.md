@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Fixes
+
+- `flexr certify` reports a wrong option like the other commands. Before, the error showed the name of a Ruby class.
+
 ## [4.11.0](https://github.com/ydah/flexr/compare/v4.10.0...v4.11.0) - 2026-12-29
 
 ### Find mistakes in rule files
