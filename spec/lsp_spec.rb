@@ -109,7 +109,7 @@ RSpec.describe "flexr lsp" do
   end
 
   it "rescans the document only for actions with unknown effects" do
-    rules = "[a-z]+  emit :W\n[0-9]+  emit :N, text.to_i\n[<]  push :tag\n<tag>[a-z]+  emit :T, \"<\#{text}>\"\n<tag>>  pop\n\\s+  skip"
+    rules = "[a-z]+  emit :W\n[0-9]+  emit :N, text.to_i\n[$][a-z]+  emit :V, text[1..]\n[<]  push :tag\n<tag>[a-z]+  emit :T, \"<\#{text}>\"\n<tag>>  pop\n\\s+  skip"
     tokens = {"W" => "variable", "N" => "number", "T" => "type"}
     data = ->(messages) { messages.find { |message| message["id"] == 2 }.dig("result", "data") }
 

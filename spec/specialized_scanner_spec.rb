@@ -491,20 +491,21 @@ RSpec.describe "specialized scanner" do
       \"  begin_state :string; skip
       <string>[^"]+  emit :QUOTED, text.strip.upcase
       <string>\"  begin_state :initial; emit :END, 1
-      [0-9]+  emit :NUMBER, text.reverse
+      "$"[a-z]+  emit :VARIABLE, text[1..].reverse
+      [0-9]+  emit :NUMBER, text.unpack1("a*")
       [ \n]+  skip
       %%
       class SpecializedScannerFixture < Flexr::Lexer
       end
     RULES
     with_lexer(specification) do |lexer|
-      scanner = lexer.new("#{"if else 'b ' \"  c\"\n" * 20}ab 'é' 12")
+      scanner = lexer.new("#{"if else 'b ' \"  c\"\n" * 20}$ab ab 'é' 12")
       calls = 0
       trace = TracePoint.new(:call) { |event| calls += 1 if event.method_id == :next_token }
       expected = [%i[KEYWORD if], %i[KEYWORD else], [:STRING, "b "], [:QUOTED, "C"], [:END, 1]] * 20
 
-      expect(trace.enable { scanner.tokens }).to eq(expected + [[:IDENT, "ab:a"], [:STRING, "é"], [:NUMBER, "21"]])
-      # Flexr does not know the effects of reverse.
+      expect(trace.enable { scanner.tokens }).to eq(expected + [[:VARIABLE, "ba"], [:IDENT, "ab:a"], [:STRING, "é"], [:NUMBER, "12"]])
+      # Flexr does not know the effects of unpack1.
       expect(calls).to eq(2)
       expect(scanner.text).to eq("12")
     end

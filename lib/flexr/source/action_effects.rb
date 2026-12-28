@@ -12,9 +12,9 @@ module Flexr
       ENTERED_STATE = /(?:\A|[;{\n])\s*(?:(?:self\.)?(?:push_state|push|begin_state)(?:[ \t]+|\([ \t]*)|self\.state[ \t]*=[ \t]*):([a-zA-Z_]\w*)/
       # A value that only reads the matched text, so it cannot change the lexer.
       ARGUMENT = /-?\d+|"[^"\\#]*"|'[^'\\]*'/
-      ARGUMENTS = /#{ARGUMENT}(?:\s*(?:,|\.{2,3})\s*#{ARGUMENT})?/
-      TEXT = /text(?:\.(?:to_(?:[ifrcs]|sym)|(?:up|down|swap)case|capitalize|[lr]?strip|chomp|chop|hex|oct|length|(?:byte)?slice|delete(?:_prefix|_suffix)?|tr)\b(?:\(\s*(?:#{ARGUMENTS})?\s*\))?|\[#{ARGUMENTS}\])*/
-      VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*|true|false|nil/
+      ARGUMENTS = /#{ARGUMENT}(?:\s*(?:,|\.{2,3})\s*#{ARGUMENT}|\s*\.{2,3})?|\.{2,3}\s*#{ARGUMENT}/
+      TEXT = /text(?:\.(?:to_(?:[ifrcs]|sym)|(?:up|down|swap)case|capitalize|[lr]?strip|chomp|chop|hex|oct|length|(?:byte)?size|reverse|g?sub|(?:byte)?slice|delete(?:_prefix|_suffix)?|tr)\b(?:\(\s*(?:#{ARGUMENTS})?\s*\))?|\[#{ARGUMENTS}\])*/
+      VALUE = /#{TEXT}|"(?:[^"\\#]|\\.|\#\{#{TEXT}\})*"|'[^'\\]*'|:\w+|-?\d[\d_.]*(?:[eE][+-]?\d+)?|-?0[xob]\h+|true|false|nil/
       EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:,\s*text)?\s*\)?\z/
       VALUE_EMISSION = /\Aemit(?:\s+|\(\s*):([a-zA-Z_]\w*)(?:\s*,\s*(#{VALUE}))?\s*\)?\z/
       # ponytail: an action that defines a lambda or a method is not checked, because it can return there.

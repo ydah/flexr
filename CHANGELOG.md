@@ -3,6 +3,13 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- Generated lexers collect `tokens` in one fast loop when an action emits a slice without an end, such as `text[1..]`, or `text.size`, `text.reverse`, `text.gsub("_", "")`, or a number such as `1e3` or `0xff`. Before, one such rule slowed the whole lexer. A small lexer with `text[1..]` runs about 3 times as fast. Generate the lexer again to get the change.
+- `flexr lsp --spec` reuses tokens after an edit with these actions. Before, it scanned the document again. Inserting one character into a 100 KB document takes 2 ms instead of 110 ms with YJIT.
+
 ## [4.9.0](https://github.com/ydah/flexr/compare/v4.8.0...v4.9.0) - 2026-12-28
 
 ### Use a generated JavaScript lexer in TypeScript
