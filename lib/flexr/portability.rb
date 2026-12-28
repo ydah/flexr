@@ -17,7 +17,11 @@ module Flexr
       delegation: "lexer delegation", dynamic_delimiters: "runtime delimiters", reject: "candidate rejection"
     }.freeze
     MAX_SAFE_INTEGER = (2**53) - 1
-    TEXT_RESULTS = %i[slice upcase downcase].freeze
+    TEXT_RESULTS = %i[slice upcase downcase replace].freeze
+    # JavaScript patterns for the characters that String#strip and String#chomp remove. The lookbehind keeps a long run linear.
+    LEADING_SPACE = '^[\0\t-\r ]+'
+    TRAILING_SPACE = '(?<![\0\t-\r ])[\0\t-\r ]+$'
+    REMOVALS = { strip: "#{LEADING_SPACE}|#{TRAILING_SPACE}", lstrip: LEADING_SPACE, rstrip: TRAILING_SPACE, chomp: '\r\n$|[\r\n]$' }.freeze
     INTEGER = /[+-]?(?:0|[1-9](?:_?\d)*)/
     NUMBER = /#{INTEGER}(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?/
     private_constant :UNSUPPORTED_OPTIONS, :MAX_SAFE_INTEGER, :INTEGER, :NUMBER
@@ -275,8 +279,25 @@ module Flexr
       return slice(scanner, :byteslice, /\)/) if scanner.skip(/\.byteslice\(\s*/)
       return [:to_i, (scanner[1] || 10).to_i] if scanner.skip(/\.to_i(?:\(\s*(2|8|10|16)?\s*\))?/)
 
+      return replacement(scanner, scanner[1]) if scanner.skip(/\.(gsub|sub|delete_prefix|delete_suffix|delete)\(\s*/)
+      return [:replace, [REMOVALS.fetch(scanner[1].to_sym), "gu", ""]] if scanner.skip(/\.([lr]?strip|chomp)\b(?:\(\s*\))?/)
+      return [:length] if scanner.skip(/\.(?:size|length)\b(?:\(\s*\))?/)
+
       { to_f: [:float], hex: [:to_i, 16], to_sym: [:to_sym], upcase: [:upcase], downcase: [:downcase] }[scanner[1].to_sym] if
         scanner.skip(/\.(to_f|hex|to_sym|upcase|downcase)\b(?:\(\s*\))?/)
+    end
+
+    # A JavaScript pattern, its flags, and the text that replaces each match.
+    def replacement(scanner, name)
+      from = string_value(scanner)
+      to = name.end_with?("sub") ? (string_value(scanner) if scanner.skip(/\s*,\s*/)) : ""
+      return if from.nil? || from.empty? || to.nil? || to.include?("\\") || !scanner.skip(/\s*\)/)
+      # String#delete reads these characters as a range, a negation, or an escape.
+      return if name == "delete" && from.length > 1 && from.match?(/[\^\-\\]/)
+
+      literal = from.gsub(%r{[\^$\\.*+?()\[\]{}|/]}) { |character| "\\#{character}" }
+      pattern = { "delete" => "[#{literal.sub(/\A-\z/, '\\-')}]", "delete_prefix" => "^#{literal}", "delete_suffix" => "#{literal}$" }.fetch(name, literal)
+      [:replace, [pattern, name == "sub" ? "u" : "gu", to]]
     end
 
     def slice(scanner, kind, close)

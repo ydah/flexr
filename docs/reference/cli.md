@@ -332,10 +332,16 @@ expressions fail the check at the expression's location.
 - `text.hex`, `text.to_f`, `text.to_sym`, `text.upcase`, and `text.downcase`
 - `text[...]` and `text.byteslice(...)` with literal indices or ranges, as in
   `text[1...-1]`
+- `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and
+  `text.delete_suffix` with String literals, as in `text.gsub("_", "")`.
+  Regular expressions, a backslash in the replacement, and ranges such as
+  `text.delete("a-z")` are not portable.
+- `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, `text.size`, and
+  `text.length`
 
-Another operation can follow `text[...]`, `upcase`, and `downcase`, as in
-`text[2..].to_i(16)` or `text.upcase.to_sym`. `byteslice` works only directly on
-`text`.
+Another operation can follow each operation that gives text, except
+`byteslice`, as in `text[2..].to_i(16)` or `text.delete("_").to_f`. `byteslice`
+works only directly on `text`.
 
 Patterns that require replay through Ruby's regexp engine, named captures,
 `firstmatch`, empty matches, input stacks, delegation, dynamic delimiters,

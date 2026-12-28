@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Generate JavaScript from more rule files
+
+- Actions for `--target js` can use `text.gsub`, `text.sub`, `text.delete`, `text.delete_prefix`, and `text.delete_suffix` with String literals, `text.strip`, `text.lstrip`, `text.rstrip`, `text.chomp`, and `text.size`. They can also be combined, as in `text.delete("_").to_f`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
+
 ## [4.10.0](https://github.com/ydah/flexr/compare/v4.9.0...v4.10.0) - 2026-12-28
 
 ### Find the actions that slow the language server

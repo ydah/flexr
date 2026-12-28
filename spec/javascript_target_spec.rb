@@ -476,6 +476,20 @@ RSpec.describe "JavaScript target" do
     end
   end
 
+  it "replaces, strips, and measures text as Ruby does" do
+    require "flexr/javascript/conformance"
+    cases = ["1_000_0", "$&^.]-\\ a", "\0 \t é日😀 \u00a0\r\n", "0x0xn-n", "\u3000_😀_\n\n", " \v\f\0"].map { |input| { state: :initial, input: input } }
+    [
+      'gsub("_", "$&")', 'sub("0", "é")', 'delete("_").to_i', 'delete("^")', 'delete("-")', 'delete("$]n")', 'delete("😀")',
+      'delete_prefix("0x")', 'delete_suffix("n").size', "strip", "lstrip()", "rstrip.length", "chomp", 'gsub("\\\\", "/").upcase'
+    ].each do |operation|
+      path = write_spec("(?m:.)+  emit :TEXT, text.#{operation}\n", guard: false)
+      report = Flexr::JavaScript::Conformance.new(path).compare(cases, error_modes: [:raise])
+
+      expect(report.values_at(:matched, :mismatches)).to eq([cases.size, []]), operation
+    end
+  end
+
   it "throws where Ruby raises for a conversion of a missing slice" do
     path = write_spec("[a-z]+  emit :V, text[5..].to_sym")
     result = node_eval(generate_js(path), <<~JS)

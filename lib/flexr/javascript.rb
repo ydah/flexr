@@ -8,7 +8,7 @@ module Flexr
   module JavaScript
     RUNTIME_PATH = File.expand_path("javascript/runtime.js", __dir__)
     DECLARATIONS_PATH = File.expand_path("javascript/runtime.d.ts", __dir__)
-    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer to_i to_sym slice downcase chain].each_with_index.to_h.freeze
+    VALUE_KINDS = %i[text literal float upcase byteslice symbol integer to_i to_sym slice downcase chain replace length].each_with_index.to_h.freeze
     OPERATIONS = { push: 0, pop: 1, begin_state: 2 }.freeze
 
     # The characters that String#upcase or String#downcase changes. The Unicode version of a browser can differ.
@@ -81,7 +81,7 @@ module Flexr
       def value_type((kind, literal))
         case kind
         when :literal then JSON.generate(literal)
-        when :float then "number"
+        when :float, :length then "number"
         when :byteslice then "string | Uint8Array | null"
         when :slice then "string | null"
         when :chain then value_type(literal.last)
