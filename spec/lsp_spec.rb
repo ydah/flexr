@@ -276,6 +276,52 @@ RSpec.describe "flexr lsp" do
   end
 end
 
+RSpec.describe Flexr::LSP::Document do
+  it "gives the results of a new document after random edits, in every position encoding" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/"[^"]*"/, emit: :STRING)
+      rule(/\s+/, skip: true)
+      rule(/</) { push_state :tag }
+      state(:tag) do
+        rule(/[a-z]+/, emit: :NAME)
+        rule(/>/) { pop }
+      end
+    end
+    mapping = {"tokens" => {WORD: 0, STRING: 1, error: 2}, "channels" => {}}
+    pieces = ["a", "bc", "x\ny", "<x\ny>\nz", "\n", "\r\n", "\r", "é", "😀", "\"", "<", ">", " ", "!", ""]
+    random = Random.new(1)
+
+    %w[utf-8 utf-16 utf-32].cycle(10) do |encoding|
+      open = ->(text) { described_class.new(lexer, {"uri" => "file:///a", "version" => 1, "text" => text}, encoding, mapping, pure_actions: true) }
+      text = Array.new(12) { pieces.sample(random: random) }.join
+      document = open.call(text)
+      id, data = document.full.values_at(:resultId, :data)
+      edits = [text]
+      8.times do |version|
+        positions = Flexr::TextPositions.new(text, encoding)
+        starts = text.each_char.reduce([0]) { |offsets, char| offsets << (offsets.last + char.bytesize) }
+        first, last = Array.new(2) { starts.sample(random: random) }.minmax.map do |offset|
+          line, character = positions.position(offset)
+          {"line" => line, "character" => character}
+        end
+        replacement = pieces.sample(random: random)
+        text = text.byteslice(0, positions.offset(first)) + replacement + text.byteslice(positions.offset(last)..)
+        document = document.change([{"range" => {"start" => first, "end" => last}, "text" => replacement}], version)
+        edits << [first, last, replacement]
+        fresh = open.call(text)
+
+        expect(document.diagnostics).to eq(fresh.diagnostics), "#{encoding} #{edits.inspect}"
+        next if random.rand(3).zero?
+
+        id, changes = document.delta(id).values_at(:resultId, :edits)
+        data = changes.reduce(data) { |old, edit| old.take(edit[:start]) + edit[:data] + old.drop(edit[:start] + edit[:deleteCount]) }
+        expect(data).to eq(fresh.full[:data]), "#{encoding} #{edits.inspect}"
+      end
+    end
+  end
+end
+
 RSpec.describe Flexr::LSP::Transport do
   it "reads and writes exact frame bytes on streams that translate newlines" do
     message = {"jsonrpc" => "2.0", "id" => 1, "result" => "😀"}
@@ -319,5 +365,8 @@ RSpec.describe Flexr::TextPositions do
     end
     positions = described_class.new(source, "utf-16")
     expect { positions.offset("line" => 0, "character" => 2) }.to raise_error(ArgumentError, /surrogate/)
+    expect { described_class.new(source, "utf-8").offset("line" => 0, "character" => 2) }.to raise_error(ArgumentError, /splits a UTF-8/)
+    expect { positions.offset("line" => 3, "character" => 0) }.to raise_error(ArgumentError, /outside the document/)
+    expect { positions.offset("line" => -1, "character" => 0) }.to raise_error(ArgumentError, /nonnegative/)
   end
 end

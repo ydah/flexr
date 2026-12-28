@@ -185,6 +185,23 @@ RSpec.describe "portable specification subset" do
     expect(check(path)).to eq([Flexr::CLI::EXIT_OK, [], ""])
   end
 
+  it "rejects rules and methods whose behavior a portable target would silently lose" do
+    {
+      "a  [after_token: :B] emit :A" => "previous-token filters",
+      "a  emit :A; push :missing" => "undefined state :missing",
+      "a  { delegate(Other); skip }" => "delegation",
+      "a  { scan_until(\"x\"); skip }" => "dynamic_delimiters"
+    }.each do |rule, reason|
+      status, diagnostics, = check(write_spec("#{rule}\nb  emit :B"))
+      errors = diagnostics.select { |item| item.fetch("code") == "FLEXR-E038" }
+
+      expect(status).to eq(Flexr::CLI::EXIT_FAILURE), rule
+      expect(errors).to include(a_hash_including("message" => a_string_including(reason))), rule
+    end
+    helper = write_spec("a  emit :A", footer: "  def helper = push_input(\"b\")\n")
+    expect(check(helper)[1]).to contain_exactly(a_hash_including("message" => a_string_including("input_stack")))
+  end
+
   it "rejects firstmatch backends at the backend declaration" do
     path = write_spec("a  emit :A", preamble: "%backend firstmatch\n")
     status, diagnostics, = check(path)
