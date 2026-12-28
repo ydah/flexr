@@ -91,6 +91,39 @@ RSpec.describe "input tracing" do
     TRACE
   end
 
+  it "lists the selected rule as the best candidate for every short input" do
+    %i[table firstmatch].each do |backend|
+      klass = Class.new(Flexr::Lexer) do
+        backend backend
+        rule(/a+b$/, emit: :END)
+        rule(/^b+/, emit: :START)
+        rule(/b/, followed_by: /a+|\n/, emit: :BEFORE)
+        rule(/é+/i, emit: :E, **(backend == :table ? { priority: 2 } : {}))
+        rule(/\w/, emit: :W)
+        rule(/\n/, emit: :NL, channel: :lines)
+        rule("<") do
+          push :inner
+          emit :OPEN
+        end
+        state(:inner, inclusive: true) do
+          rule(/>a?/) { pop }
+          rule(/^c/, emit: :C)
+        end
+      end
+      inputs = (1..3).flat_map { |size| ["a", "b", "c", "É", "\n", "<", ">"].repeated_permutation(size).map(&:join) }
+      failures = inputs.reject do |input|
+        trace = Flexr::Trace.new(klass.new(input, error_mode: :token))
+        trace.run == klass.new(input, error_mode: :token).tokens && trace.steps.select { |step| step[:rule] }.all? do |step|
+          candidates = step[:candidates]
+          best = candidates.max_by { |item| [item[:total_length], item.fetch(:priority, 0), -item[:rule]] }
+          best = candidates.first if backend == :firstmatch
+          best&.values_at(:rule, :length) == [step[:rule], step[:byte_end] - step[:byte_begin]]
+        end
+      end
+      expect([backend, failures]).to eq([backend, []])
+    end
+  end
+
   it "traces complete firstmatch candidates within the runtime step limit" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch
