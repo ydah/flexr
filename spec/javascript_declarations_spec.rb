@@ -4,6 +4,7 @@ require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
+require "flexr/javascript"
 
 RSpec.describe "TypeScript declarations" do
   support = File.expand_path("support/typescript", __dir__)

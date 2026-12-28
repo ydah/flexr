@@ -4,6 +4,7 @@ require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
+require "flexr/export/ecmascript_check"
 
 RSpec.describe "editor grammar export" do
   around do |example|

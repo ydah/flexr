@@ -5,6 +5,7 @@ require "rbconfig"
 require "stringio"
 require "tmpdir"
 require "flexr/generator"
+require "flexr/automaton/ordered_dfa"
 
 RSpec.describe "Generated firstmatch lexers with tables in rule order" do
   def generate(name, rules, options: {})
