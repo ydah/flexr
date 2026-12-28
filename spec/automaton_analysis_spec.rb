@@ -93,11 +93,13 @@ RSpec.describe Flexr::Automaton::Analysis do
   end
 
   it "finds the shortest input where the second pattern matches more than the first" do
-    pairs = 80.times.filter_map do |seed|
+    pairs = 150.times.filter_map do |seed|
       random = Random.new(seed)
-      sources = Array.new(2) { FlexrVerification::RandomRules.nonempty_expression(random, 2) }
-      sources if sources.none? { |source| source.match?(/\\|\^/) }
+      first, other = Array.new(2) { FlexrVerification::RandomRules.nonempty_expression(random, 2) }
+      second = ["(?:#{first})(?:#{other})?", "#{other}|#{first}", "(?:#{first}).?", other].sample(random: random)
+      [first, second] if [first, second].none? { |source| source.match?(/\\|\^/) }
     end
+    lengths = Hash.new(0)
     pairs.each do |sources|
       first, second = sources.map { |source| Flexr.compile_pattern(Regexp.new(source)) }
       rules = sources.map { |source| { "source" => source, "priority" => 0, "followed_by" => nil, "reject" => false } }
@@ -107,7 +109,16 @@ RSpec.describe Flexr::Automaton::Analysis do
       end
       actual = described_class.firstmatch_counterexample(first, second)
       expect([sources, actual && actual.length <= 4 ? actual.length : nil]).to eq([sources, expected&.length])
+      lengths[expected&.length] += 1
     end
+    expect(lengths.values_at(nil, 2, 3).min).to be >= 5
+  end
+
+  it "gives no counterexample for patterns that read more text than they match" do
+    ahead, plain = [/a(?=b)/, /ab?/].map { |pattern| Flexr.compile_pattern(pattern) }
+    expect(described_class.firstmatch_counterexample(ahead, plain)).to be_nil
+    expect(described_class.firstmatch_counterexample(plain, ahead)).to be_nil
+    expect(described_class.firstmatch_counterexample(Flexr.compile_pattern(/a/), plain)).to eq("ab")
   end
 
   it "lists the rules for each first character" do
@@ -124,6 +135,20 @@ RSpec.describe Flexr::Automaton::Analysis do
     expect(%w[i d a k = s S z 0].to_h { |text| [text, row.call(text)] }).to eq(
       "i" => [0, 1, 3], "d" => [0, 1, 3], "a" => [1, 3], "k" => [1, 3, 4], "=" => [2, 3], "s" => [3], "S" => [3], "z" => [3], "0" => [3]
     )
+  end
+
+  it "tries a rule everywhere if only Ruby can say where it matches" do
+    lexer = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/\u{e9}/, emit: :UTF8) # Ruby raises for binary text.
+      rule(/a/n, emit: :A)
+      rule(/b/, emit: :B)
+      rule("c", emit: :C)
+    end
+    dfa = lexer.compile!.machines.fetch(:initial).dfa
+    rows = described_class.first_rules(dfa, lexer.__flexr_rules, binary: true)
+    expect(%w[a b c d].map { |text| rows[dfa.ec[text.getbyte(0)]] }).to eq([[0, 1], [0, 2], [0, 3], [0]])
+    expect(described_class.first_rules(dfa, lexer.__flexr_rules)[dfa.ec[97]]).to eq([1])
   end
 
   it "lists one byte for each character class, printable bytes first" do
