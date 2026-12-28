@@ -384,6 +384,24 @@ RSpec.describe "JavaScript target" do
     expect(result.fetch(:mismatches).first.fetch(:reason)).to include("token 1 type")
   end
 
+  it "matches Ruby for state assignments and for blocks that do not replace keywords" do
+    path = write_spec(<<~SPEC, guard: false, preamble: "%x brief\n%keywords WORD \"end\" => :END\n")
+      [a-z]+          emit :WORD
+      "="[a-z]+       emit :WORD, text[1..]
+      [0-9]+          { emit :WORD, "end"; skip(); emit :WORD, "end" }
+      "<"             self.state = :brief; skip()
+      <brief>[a-z]+   { emit :WORD, text; self.state = :initial }
+      " "             skip()
+      <<EOF>>         emit :WORD, "end"
+    SPEC
+    require "flexr/javascript/conformance"
+    cases = [{ state: :initial, input: "end =end 1 <end end <a b" }, { state: :brief, input: "end end" }]
+
+    report = Flexr::JavaScript::Conformance.new(path).compare(cases)
+    expect(report.fetch(:matched)).to eq(6)
+    expect(report.fetch(:mismatches)).to be_empty
+  end
+
   it "matches Ruby state, context, and channel effects including EOF" do
     path = write_spec(<<~'SPEC', guard: false, preamble: "%x brief\n%shortest brief\n%keywords WORD \"end\"\n")
       \Astart$        [priority: 2] emit :FIRST

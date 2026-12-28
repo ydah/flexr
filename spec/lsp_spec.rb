@@ -282,6 +282,45 @@ RSpec.describe "flexr lsp" do
 end
 
 RSpec.describe Flexr::LSP::Document do
+  it "gives tokens of every channel, clipped ranges, and the details of errors" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/#[^\n]*/, emit: :COMMENT, channel: :comments)
+      rule(/\s+/, skip: true)
+    end
+    mapping = {"tokens" => {WORD: 0}, "channels" => {comments: 1}}
+    open = ->(version) { described_class.new(lexer, {"uri" => "file:///a", "version" => version, "text" => "ab #x\ncd !é"}, "utf-16", mapping, pure_actions: false) }
+    position = ->(line, character) { {"line" => line, "character" => character} }
+    document = open.call(1)
+    data = [0, 0, 2, 0, 0, 0, 3, 2, 1, 0, 1, 0, 2, 0, 0]
+
+    expect(document.full[:data]).to eq(data)
+    expect(document.delta("unknown")[:data]).to eq(data)
+    expect(document.range("start" => position[0, 1], "end" => position[0, 4])).to eq(data: [0, 1, 1, 0, 0, 0, 2, 1, 1, 0])
+    expect(document.range("start" => position[0, 2], "end" => position[0, 3])).to eq(data: [])
+    expect { document.range("start" => position[1, 0], "end" => position[0, 0]) }.to raise_error(ArgumentError, /precedes/)
+    expect { open.call("1") }.to raise_error(ArgumentError, /version/)
+    first, second = document.diagnostics
+    expect(first).to include(severity: 1, message: 'unexpected byte "!"', code: "FLEXR-E000")
+    expect(first[:data][:expectedBytes]).to include(97..122)
+    expect(second).to include(severity: 1, message: 'unexpected input "é"')
+    expect(second).not_to include(:code)
+  end
+
+  it "sends only the lines around an edit in a delta" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/[a-z]+/, emit: :WORD)
+      rule(/\s+/, skip: true)
+    end
+    document = described_class.new(lexer, {"uri" => "file:///a", "version" => 1, "text" => "ab cd\n" * 50}, "utf-16", {"tokens" => {WORD: 0}, "channels" => {}}, pure_actions: true)
+    id = document.full[:resultId]
+    at = {"line" => 20, "character" => 0}
+    changed = document.change([{"range" => {"start" => at, "end" => at}, "text" => "x y"}], 7)
+
+    expect(changed.version).to eq(7)
+    expect(changed.delta(id)[:edits]).to match([a_hash_including(start: 200, deleteCount: be <= 15)])
+  end
+
   it "gives the results of a new document after random edits, in every position encoding" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/[a-z]+/, emit: :WORD)

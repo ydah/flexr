@@ -190,7 +190,9 @@ RSpec.describe "portable specification subset" do
       "a  [after_token: :B] emit :A" => "previous-token filters",
       "a  emit :A; push :missing" => "undefined state :missing",
       "a  { delegate(Other); skip }" => "delegation",
-      "a  { scan_until(\"x\"); skip }" => "dynamic_delimiters"
+      "a  { scan_until(\"x\"); skip }" => "dynamic_delimiters",
+      "a  emit :A, text[0..9007199254740992]" => "token value expression",
+      "a  emit :A, text[0, 9007199254740992]" => "token value expression"
     }.each do |rule, reason|
       status, diagnostics, = check(write_spec("#{rule}\nb  emit :B"))
       errors = diagnostics.select { |item| item.fetch("code") == "FLEXR-E038" }
