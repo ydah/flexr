@@ -113,7 +113,7 @@ module Flexr
         command = [RbConfig.ruby, "-I", File.expand_path("../..", __dir__), "-e", RUBY_RUNNER,
                    path, class_name, result_path]
         _, stderr, status = Open3.capture3(*command, stdin_data: JSON.generate(cases: runs), binmode: true)
-        raise CompileError, "JavaScript conformance Ruby worker failed: #{stderr.lines.first&.strip}" unless
+        raise CompileError, "JavaScript conformance Ruby worker failed: #{stderr.strip.lines.first&.strip || status}" unless
           status.success? && File.file?(result_path)
 
         JSON.parse(File.binread(result_path))
@@ -130,7 +130,7 @@ module Flexr
         rescue SystemCallError => e
           raise CompileError, "Node.js is required to verify the JavaScript target (#{node}: #{e.message})"
         end
-        raise CompileError, "JavaScript conformance Node worker failed: #{stderr.lines.first&.strip}" unless status.success?
+        raise CompileError, "JavaScript conformance Node worker failed: #{stderr.strip.lines.first&.strip || status}" unless status.success?
 
         JSON.parse(stdout)
       end
