@@ -165,6 +165,19 @@ RSpec.describe "imported flex specifications" do
     FLEXR
   end
 
+  it "adds an action at the end of input only to states without one" do
+    expect(imported(<<~LEX)).to eq(<<~FLEXR)
+      %x S
+      %%
+      <*><<EOF>>  return ALL;
+      <<EOF>>  return REST;
+    LEX
+      %x S
+      %%
+      <*><<EOF>>  emit :ALL
+    FLEXR
+  end
+
   it "keeps an inclusive state without rules for only the initial state" do
     expect(imported(<<~LEX)).to eq(<<~FLEXR)
       %s U V
@@ -422,7 +435,7 @@ RSpec.describe "imported flex specifications" do
   {
     ['(a|b)\1', '(a|b)\1c'] => ["aac", 2, 3], ['(?<q>k)\k<q>', "kk[^k]"] => ["kkl", 2, 3], ["a(?=b)", "ab"] => ["ab", 1, 2],
     ['(z)\1', 'zz\n'] => ["zz\n", 2, 3], ['(q)\1', 'q{4}'] => ["qqqq", 2, 4], ["foo", '(f)oo\1?bar'] => ["foobar", 3, 6],
-    ['(\d)\1', '\d+'] => ["000", 2, 3], ['(!)\1', '!!\x23'] => ["!!#", 2, 3], ['(z)\1c', '(z)\1'] => nil, ['(z)\1', "a"] => nil
+    ['(\d)\1', '\d+'] => ["000", 2, 3], ['(!)\1', '!!\x23'] => ["!!#", 2, 3], ['(z)\1c', '(z)\1'] => nil, ['(z)\1', "a"] => nil, ['(z)\1', "z{2}"] => nil
   }.each do |patterns, (input, first, second)|
     it "compares the Rexical rules #{patterns.join(' and ')} by trying inputs" do
       warnings = import("scanner.rex", "class A\nrule\n#{patterns.map { |pattern| "  #{pattern} { [:X, text] }\n" }.join}end\n").warnings

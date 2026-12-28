@@ -146,7 +146,6 @@ module Flexr
     def parse_rules(text)
       lines = text.each_line.to_a
       index = 0
-      pending_pattern = nil
       @scopes = []
 
       while index < lines.length
@@ -162,12 +161,12 @@ module Flexr
             index += 1
           end
           next
-        elsif @flex && @scopes.empty? && line.match?(/\A[ \t]/)
+        elsif @scopes.empty? && line.match?(/\A[ \t]/)
           warn_incomplete("C code between rules is not imported: #{line.strip}")
           next
         end
 
-        if @flex && line.strip.match?(/\A<[^<>]+>\z/)
+        if line.strip.match?(/\A<[^<>]+>\z/)
           brace = (index...lines.length).find { |number| !lines[number].strip.empty? }
           if brace && lines[brace].match?(/\A\s*\{(?:\s|\z)/)
             line = "#{line.strip}#{lines[brace].lstrip}"
@@ -176,37 +175,20 @@ module Flexr
         end
 
         # flex takes the text after the brace, such as a comment, as C code.
-        if (scope = line.strip[@flex ? /\A<[^<>]+>(?=\{(?:\s|\z))/ : /\A<[^<>]+>(?=\{\z)/])
+        if (scope = line.strip[/\A<[^<>]+>(?=\{(?:\s|\z))/])
           @scopes << extract_states(scope).first
-          _, index = collect_action(line.partition("{").last, lines, index) if @flex
+          _, index = collect_action(line.partition("{").last, lines, index)
           next
-        elsif @scopes.any? && line.strip.match?(@flex ? /\A\}(?:\s|\z)/ : /\A\}\z/)
+        elsif @scopes.any? && line.strip.match?(/\A\}(?:\s|\z)/)
           @scopes.pop
-          _, index = collect_action(line.partition("}").last, lines, index) if @flex
+          _, index = collect_action(line.partition("}").last, lines, index)
           next
         end
 
         pattern, action = split_rule_line(line)
-        if pattern && action
-          action, index = collect_action(action, lines, index)
-        elsif pattern && @flex
-          action = ";"
-        elsif pattern
-          pending_pattern = pattern
-          next
-        elsif pending_pattern
-          action = line.strip
-          action, index = collect_action(action, lines, index)
-          pattern = pending_pattern
-          pending_pattern = nil
-        else
-          warn_incomplete("could not parse flex rule: #{line.strip}")
-          next
-        end
-
+        action, index = collect_action(action || ";", lines, index)
         add_rule(pattern, action)
       end
-      warn_incomplete("rule has no action: #{pending_pattern}") if pending_pattern
       warn_less_after_more
       return if @shared.empty?
 
@@ -221,7 +203,7 @@ module Flexr
     end
 
     def collect_action(action, lines, index)
-      return [action, index] unless action.lstrip.start_with?("{") || (@flex && open_action?(action))
+      return [action, index] unless action.lstrip.start_with?("{") || open_action?(action)
 
       action = "#{action}\n"
       while open_action?(action) && index < lines.length
@@ -251,13 +233,10 @@ module Flexr
       rule = { states: (@scopes.flatten + states).uniq }
       if pattern == "<<EOF>>"
         # Without a state, flex adds the action to every state that has none yet.
-        rule[:states] = [:initial, *@states.keys.map(&:to_sym)] - @eof_rules.flat_map { |other| other[:states] } if @flex && rule[:states].empty?
+        rule[:states] = [:initial, *@states.keys.map(&:to_sym)] - @eof_rules.flat_map { |other| other[:states] } if rule[:states].empty?
         @eof_rules << rule
       else
-        expanded = expand_macros(pattern)
-        first, *others = @flex ? normalize_pattern(expanded) : [Importer.rule_pattern(expanded)]
-        rule.update(pattern: first, raw_pattern: expanded)
-        rules = [rule, *others.map { |other| rule.merge(pattern: other) }]
+        rules = normalize_pattern(expand_macros(pattern)).map { |part| rule.merge(pattern: part) }
         @rules.concat(rules)
       end
       @shared.concat(rules || [rule])
@@ -280,22 +259,21 @@ module Flexr
     end
 
     def expand_macros(pattern)
-      atom = @flex ? FLEX_ATOM : REGEXP_ATOM
       result = pattern
       10.times do
         before = result
-        result = result.gsub(/#{atom}|\{([A-Za-z_][\w-]*)\}/m) do |part|
+        result = result.gsub(/#{FLEX_ATOM}|\{([A-Za-z_][\w-]*)\}/m) do |part|
           match = ::Regexp.last_match
           expression = @macros[match[1]]
           next part unless expression
 
           # flex also leaves a name at the end of trailing context without parentheses.
-          plain = @flex && (expression.match?(/\A\^|\$\z/) || (match.post_match.empty? && match.pre_match.gsub(%r{#{atom}|/\*.*?\*/}m, "").include?("/")))
+          plain = expression.match?(/\A\^|\$\z/) || (match.post_match.empty? && match.pre_match.gsub(%r{#{FLEX_ATOM}|/\*.*?\*/}m, "").include?("/"))
           plain ? expression : "(?:#{expression})"
         end
         break if before == result
       end
-      warn_incomplete("unresolved flex macro in #{pattern}") if result.gsub(atom, "").match?(/\{[A-Za-z_][\w-]*\}/)
+      warn_incomplete("unresolved flex macro in #{pattern}") if result.gsub(FLEX_ATOM, "").match?(/\{[A-Za-z_][\w-]*\}/)
       result
     end
 
@@ -565,7 +543,7 @@ module Flexr
       @states.each { |name, inclusive| lines << "#{inclusive ? '%s' : '%x'} #{name}" }
       lines << "%%"
       @rules.each { |rule| lines << render_rule(rule[:states], rule[:pattern], rule[:action]) }
-      @eof_rules.reject { |rule| @flex && rule[:states].empty? }.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
+      @eof_rules.reject { |rule| rule[:states].empty? }.each { |rule| lines << render_rule(rule[:states], "<<EOF>>", rule[:action]) }
       lines.push("%%", "class #{@class_name || 'Lexer'} < Flexr::Lexer", *function_stubs, "end", "").join("\n")
     end
 
