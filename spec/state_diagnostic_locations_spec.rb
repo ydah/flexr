@@ -76,13 +76,15 @@ RSpec.describe "state diagnostic locations" do
     invalid = ["a  { return :A }", "b  { return if text == 'b'; emit :B }", "c  {\n  emit :C\n  return\n}", "d  { if eof? then return end; emit :D }",
                "l  return :L", "<<EOF>>  { emit :E; return }"]
     valid = ["f  { check = lambda { return 1 }; emit :F, check.call }", "g  { emit :G, -> { return 1 }.call }", "h  { next if text == 'h'; emit :H }",
-             "i  { emit :return }", "j  { emit :J, returned }", "k  { emit :K, 'a return' }", "m  { emit :M, { return: 1 } }"]
+             "i  { emit :return }", "j  { emit :J, returned }", "k  { emit :K, 'a return' }", "m  { emit :M, { return: 1 } }",
+             "n  { emit :N, \"it's; return 1; push :gone\" }", "o  { emit :O, '; return \"'; pop }"]
     File.binwrite(@path, @source = "%%\n#{(valid + invalid).join("\n")}\n%%\nclass ReturnLexer < Flexr::Lexer\nend\n")
 
     status, diagnostics = check
     warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W030" }
     expect(status).to eq(0)
     expect(warnings.map { |item| item["location"] }).to eq(invalid.map { |rule| span(rule.start_with?("c") ? "c  {" : rule) })
+    expect(diagnostics.map { |item| item.fetch("code") }).not_to include("FLEXR-W028")
     expect(check("--warn-as-error").first).to eq(1)
   end
 

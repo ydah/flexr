@@ -8,7 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Write comments in actions
 
 - The JavaScript target and exports accept an action with comments. Before, one comment stopped them.
-- Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments when flexr knows the effect of the other lines.
+- Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments and strings when flexr knows the effect of every statement.
 
 ### Fixes
 

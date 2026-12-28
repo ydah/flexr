@@ -23,14 +23,16 @@ module Flexr
       BARE_SYMBOL = /\A(?:proc)?\{?\s*:([a-zA-Z_]\w*)\s*;?\s*\}?\z/
       # Comments with no quote before them, so that a # in a string stays.
       COMMENT = /^([^"'#\n]*)#.*/
-      private_constant :COMMENT, :ENTERED_STATE, :RETURN, :BARE_SYMBOL, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
+      # Text up to a ; or a line break outside a string.
+      STATEMENT = /(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^;\n])+/
+      private_constant :COMMENT, :STATEMENT, :ENTERED_STATE, :RETURN, :BARE_SYMBOL, :ARGUMENT, :ARGUMENTS, :TEXT, :VALUE, :EMISSION, :VALUE_EMISSION
 
       module_function
 
       # Only recognize operations whose effects are known. Copy all other actions verbatim.
       def steps(source, values: false)
         emission = values ? VALUE_EMISSION : EMISSION
-        steps = source.gsub(COMMENT, '\1').split(/[;\n]/).reject { |statement| statement.strip.empty? }.map do |statement|
+        steps = source.gsub(COMMENT, '\1').scan(STATEMENT).reject { |statement| statement.strip.empty? }.map do |statement|
           case statement.strip
           when emission
             [:emit, *::Regexp.last_match.captures.compact.then { |type, value| [type.to_sym, *(value unless value == "text")] }]
