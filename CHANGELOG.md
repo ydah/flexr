@@ -3,15 +3,15 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.9.0](https://github.com/ydah/flexr/compare/v4.8.0...v4.9.0) - 2026-12-28
 
 ### Use a generated JavaScript lexer in TypeScript
 
-- `flexr generate --target js --dts lexer.d.mts` writes TypeScript declarations for the module. A check of `token.type` narrows `token.value`, and the compiler reports unknown token types, states, and channels. See [Use the module in TypeScript](https://github.com/ydah/flexr/blob/main/docs/how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript).
+- `flexr generate --target js --dts lexer.d.mts` writes TypeScript declarations for the module. A check of `token.type` narrows `token.value`, and the compiler reports unknown token types, states, and channels. See [Use the module in TypeScript](https://github.com/ydah/flexr/blob/v4.9.0/docs/how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript).
 
 ### Generate JavaScript from more rule files
 
-- Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.hex`, `text.to_sym`, `text.downcase`, and slices such as `text[1...-1]`. They can also be combined, as in `text[2..].to_i(16)` and `text.upcase.to_sym`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/main/docs/reference/cli.md#check-portability).
+- Actions for `--target js` can use `text.to_i`, `text.to_i(16)` with the base 2, 8, 10, or 16, `text.hex`, `text.to_sym`, `text.downcase`, and slices such as `text[1...-1]`. They can also be combined, as in `text[2..].to_i(16)` and `text.upcase.to_sym`. Before, `flexr generate --target js` and `flexr check --portable` rejected them. The values equal those in Ruby, and an integer outside JavaScript's safe integer range is a `BigInt`. See the [portable subset](https://github.com/ydah/flexr/blob/v4.9.0/docs/reference/cli.md#check-portability).
 
 ### Clearer errors
 
