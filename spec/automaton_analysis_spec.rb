@@ -144,6 +144,15 @@ RSpec.describe Flexr::Automaton::Analysis do
     end
     expect(texts).to contain_exactly([126, '(?:[\x00-\x21\x23-\x5B\x5D-\x7F])+'], [10, '(?:[\x30-\x39])+'], [2, '(?:[\x61-\x62])+'])
     expect(Flexr::Automaton::Accel.region(dfa, dfa.start)).to be_nil
+
+    lexer = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/a[\x00-\x7f]*/n, emit: :ASCII)
+      rule(/b[\x00-\x80]*/n, emit: :HIGHER)
+    end
+    regions = Flexr::Automaton::Accel.extract(lexer.compile!.machines.fetch(:initial).dfa)
+    expect(regions.to_h { |region| [region.bytes.size, region.utf8_regexp.nil?] }).to eq(128 => false, 129 => true)
+    expect(regions.map { |region| region.regexp.match("\x00\x7f\x80\x81".b)[0].bytesize }).to contain_exactly(2, 3)
     expect(Flexr::Automaton::Accel.regexp_for([1, 2, 3, 5, 200, 255]).source).to eq('(?:[\x01-\x03\x05\xC8\xFF])+')
   end
 end
