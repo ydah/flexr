@@ -5,19 +5,6 @@ module Flexr
     module Analysis
       module_function
 
-      def unreachable_rules(compiled)
-        present = compiled.machines.values.flat_map { |machine| machine.dfa.rule_ids }.uniq
-        compiled.rules.reject { |rule| present.include?(rule.index) }
-      end
-
-      def needs_backup?(dfa)
-        dfa.transitions.each_index.any? do |state|
-          next false if dfa.accepts[state].empty?
-
-          dfa.transitions[state].compact.any? { |destination| dfa.accepts[destination].empty? }
-        end
-      end
-
       def backup(dfa, witness: true)
         require_relative "backup"
 
@@ -71,16 +58,6 @@ module Flexr
         return !pattern.is_a?(String) unless pattern.is_a?(::Regexp)
 
         pattern.casefold? || pattern.source.match?(/\(\?[a-z]*i/)
-      end
-
-      def self_loop_set(dfa, state)
-        Accel.self_loop_set(dfa, state)
-      end
-
-      def dead_states(dfa)
-        dfa.transitions.each_index.select do |state|
-          dfa.accepts[state].empty? && dfa.transitions[state].compact.all? { |destination| destination == state }
-        end
       end
 
       def firstmatch_counterexample(first, second)

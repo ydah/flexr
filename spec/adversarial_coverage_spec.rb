@@ -213,10 +213,6 @@ RSpec.describe "adversarial boundary coverage" do
     compiled = lexer_class.compile!
     dfa = compiled.machines.fetch(:initial).dfa
 
-    expect(Flexr::Automaton::Analysis.unreachable_rules(compiled)).to be_empty
-    expect(Flexr::Automaton::Analysis.needs_backup?(dfa)).to be(true).or be(false)
-    expect(Flexr::Automaton::Analysis.self_loop_set(dfa, dfa.start)).to be_a(Array)
-    expect(Flexr::Automaton::Analysis.dead_states(dfa)).to be_a(Array)
     expect(dfa.accept?("a")).to be(true)
     expect(dfa.accept?("z")).to be(false)
     expect(dfa.stats).to include(:states, :classes, :accepting_states)
