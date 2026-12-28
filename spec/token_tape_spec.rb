@@ -106,6 +106,89 @@ RSpec.describe Flexr::Lexer, ".tape" do
     expect(tape.location(1)).to have_attributes(byte_begin: 3, byte_end: 4, column_begin: 4)
   end
 
+  it "equals the tokens or the error of a full scan in each kind of lexer" do
+    rules = proc do
+      rule("a", emit: :A)
+      rule("é", emit: :E)
+      rule("測", emit: :KANJI)
+      rule(/[ \n]+/, skip: true)
+    end
+    lexers = {
+      plain: proc {}, binary: proc { encoding :binary }, eof: proc { on_eof { emit :END } }, channel: proc { rule("#", emit: :NOTE, channel: :note) },
+      action: proc { rule("!") { emit :CODE, 33 } }, filter: proc { rule("#", emit: :AFTER, after_token: :A) },
+      keywords: proc do
+        rule(/[x-z]+/, emit: :WORD)
+        keywords({ "xy" => :KEY }, among: :WORD)
+      end,
+      layout: proc { indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT }
+    }
+    result = lambda do |&scan|
+      scan.call
+    rescue Flexr::LexError => e
+      [e.message, e.byte_pos, e.line, e.filename]
+    end
+    inputs = ["", "a", "a\n a a\n", "aé 測\n\n é測a", "a\né測 é?", "é\n\n?", "?", "a#a\n#", "xy a#\n xyz", "a!a", "a\né\xffa", "\xe9a"]
+    lexers.each do |name, extra|
+      %i[array struct].each do |kind|
+        lexer = Class.new(Flexr::Lexer) do
+          token_kind kind
+          instance_exec(&extra)
+          instance_exec(&rules) unless name == :binary
+          [["a", :A], ["\xe9".b, :HIGH]].each { |text, type| rule(text, emit: type) } if name == :binary
+          rule(/[ \n]+/, skip: true) if name == :binary
+        end
+        inputs.product(%i[default all]).each do |input, channels|
+          expected = result.call { lexer.new(input.dup, filename: "in.txt").tokens(channels: channels) }
+          actual = result.call { lexer.tape(input.dup, filename: "in.txt", channels: channels).to_tokens }
+          expect([name, kind, input, channels, actual]).to eq([name, kind, input, channels, expected])
+        end
+      end
+    end
+  end
+
+  it "keeps tokens of strings that change their own methods" do
+    lexer = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
+    expect(lexer.tape(Class.new(String).new("aa")).to_tokens).to eq([[:A, "a"], [:A, "a"]])
+  end
+
+  it "declares the types of an indentation layout" do
+    lexer = Class.new(Flexr::Lexer) do
+      indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT
+      rule("a", emit: :WORD)
+    end
+    expect(lexer.token_types).to eq(%i[WORD NEWLINE INDENT DEDENT])
+  end
+
+  it "copies the filename and rejects indexes and options that it does not know" do
+    lexer = Class.new(Flexr::Lexer) { rule(/[ab]/, emit: :A) }
+    filename = +"in.txt"
+    tape = lexer.tape("ab", filename: filename)
+    filename << ".changed"
+
+    expect(tape.location(1)).to have_attributes(filename: "in.txt", byte_begin: 1, byte_end: 2, line_begin: 1, column_begin: 2, column_end: 3)
+    expect(tape.each).to have_attributes(size: 2)
+    expect(tape.each { nil }).to equal(tape)
+    [-1, 2, 1.0, nil].each do |index|
+      expect { tape.text(index) }.to raise_error(IndexError, "token index #{index} is outside the tape")
+      expect { tape.channel(index) }.to raise_error(IndexError)
+    end
+    expect { lexer.tape("a", channels: :note) }.to raise_error(ArgumentError, "channels must be :default or :all")
+    expect { lexer.tape(Flexr::Runtime::Push::Source.allocate) }.to raise_error(ArgumentError, "push input cannot produce a token tape")
+  end
+
+  it "keeps the channel of the rule that reject! selects" do
+    lexer = Class.new(Flexr::Lexer) do
+      option :reject
+      rule(/ab/, channel: :note) { reject! }
+      rule(/a/) { emit :A }
+      rule(/b/, channel: :tail) { emit :B }
+    end
+    tokens = lexer.new("ab").tokens(channels: :all)
+    tape = lexer.tape("ab", channels: :all)
+    expect(tape.to_tokens).to eq(tokens)
+    expect([tape.channel(0), tape.channel(1)]).to eq(%i[default tail])
+  end
+
   it "allocates at most 0.1 objects per token on a warmed declarative lexer" do
     skip "allocation counts require CRuby" unless RUBY_ENGINE == "ruby"
 
