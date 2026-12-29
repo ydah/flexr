@@ -72,6 +72,30 @@ RSpec.describe "lexer checkpoints and seeking" do
     expect(lexer.steps).to be > work
   end
 
+  it "drops the pending token, the text that more keeps, and the finished EOF action on a seek" do
+    keeping = Class.new(Flexr::Lexer) do
+      rule("a") do
+        more
+        emit(:A)
+      end
+      rule("b", emit: :B)
+    end
+    lexer = keeping.new("aab")
+    expect(lexer.tokens).to eq([[:A, "a"], [:A, "aa"], [:B, "aab"]])
+    lexer.seek(0).next_token
+    expect(lexer.seek(1).tokens).to eq([[:A, "a"], [:B, "ab"]])
+    lexer.emit(:BEFORE, "pending")
+    expect(lexer.seek(3).tokens).to eq([])
+
+    ending = Class.new(Flexr::Lexer) do
+      rule("a", skip: true)
+      on_eof { emit(:EOF, "") }
+    end
+    lexer = ending.new("aa")
+    expect(lexer.tokens).to eq([[:EOF, ""]])
+    expect(lexer.seek(2).tokens).to eq([[:EOF, ""]])
+  end
+
   it "seeks by byte while preserving the lexical stack and recomputing locations without executing rules" do
     actions = []
     klass = Class.new(Flexr::Lexer) do
@@ -166,6 +190,78 @@ RSpec.describe "lexer checkpoints and seeking" do
     expect(token.value.b).to eq("\xA9".b)
     expect(token.location).to have_attributes(byte_begin: 1, column_begin: 2)
     expect(lexer.restore(halted).next_token).to be_nil
+  end
+
+  describe "seeking from every position to every byte" do
+    let(:text) { "é!\n!ab\n\n!é漢!\nb" }
+
+    let(:lexer) do
+      Class.new(Flexr::Lexer) do
+        token_kind :struct
+        rule(/[a-zé]+/, emit: :WORD)
+        rule(/\n/, emit: :LINE)
+        rule(/^!/, emit: :BOL)
+        rule(/!/, emit: :OTHER)
+        rule(/漢/, emit: :KANJI)
+      end
+    end
+
+    # The tokens from a byte on, found without flexr. Every position is a line, a column, and a byte.
+    def expected_tokens(text, from)
+      place = lambda do |byte|
+        before = text.byteslice(0, byte)
+        [before.count("\n") + 1, before.length - (before.rindex("\n") || -1)]
+      end
+      tokens = []
+      while (part = text.byteslice(from..)[/\A(?:[a-zé]+|.)/m])
+        bol = from.zero? || text.getbyte(from - 1) == 0x0a
+        type = { "\n" => :LINE, "漢" => :KANJI, "!" => bol ? :BOL : :OTHER }.fetch(part, :WORD)
+        tokens << [type, part, from, *place.call(from), *place.call(from + part.bytesize)]
+        from += part.bytesize
+      end
+      tokens
+    end
+
+    def rest(scanner)
+      scanner.tokens.filter_map do |token|
+        at = token.location
+        [token.type, token.value, at.byte_begin, at.line_begin, at.column_begin, at.line_end, at.column_end] unless token.type == :EOF
+      end
+    end
+
+    it "continues like a lexer that read up to there" do
+      0.upto(text.bytesize) do |target|
+        0.upto(expected_tokens(text, 0).length + 1) do |count|
+          scanner = lexer.new(text)
+          count.times { scanner.next_token }
+          if text.byteslice(target..).valid_encoding?
+            expect(rest(scanner.seek(target))).to eq(expected_tokens(text, target)), "from token #{count} to byte #{target}"
+          else
+            expect { scanner.seek(target) }.to raise_error(ArgumentError, "seek must end at a UTF-8 codepoint boundary")
+          end
+        end
+      end
+    end
+
+    it "does so for a stream, or reports that it has not read or has discarded the byte" do
+      reached = [1, 2, 3, 5, 8].product([true, false]).flat_map do |chunk_size, retain_input|
+        0.upto(text.bytesize).flat_map do |target|
+          0.upto(expected_tokens(text, 0).length).filter_map do |count|
+            scanner = lexer.new(StringIO.new(text), chunk_size: chunk_size, retain_input: retain_input)
+            count.times { scanner.next_token }
+            scanner.seek(target)
+            expect(rest(scanner)).to eq(expected_tokens(text, target)), "from token #{count} to byte #{target} by #{chunk_size}"
+            target
+          rescue RangeError
+            nil
+          rescue ArgumentError
+            expect(text.byteslice(target..)).not_to be_valid_encoding
+            nil
+          end
+        end
+      end
+      expect(reached.uniq).to eq(0.upto(text.bytesize).select { |target| text.byteslice(target..).valid_encoding? })
+    end
   end
 
   it "adds positioning to an existing installed ABI 2 artifact" do
