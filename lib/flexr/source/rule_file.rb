@@ -415,7 +415,8 @@ module Flexr
         return @states.keys if scanner[1] == "*"
 
         scanner[1].split(/\s*,\s*/).map(&:to_sym).each do |state|
-          fail_at("unknown state #{state}") unless @states.key?(state)
+          fail_at("unknown state #{state}", help: ("write <initial> for the state in which a lexer starts" if state == :INITIAL)) unless
+            @states.key?(state)
         end
       end
 

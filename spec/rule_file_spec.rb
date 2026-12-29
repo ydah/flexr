@@ -305,6 +305,38 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  {
+    "WORD" => "missing definition after WORD",
+    "WORD [a-z] x" => "unexpected text in definition WORD",
+    "%s 1a" => "invalid or duplicate state 1a",
+    "%s other" => "invalid or duplicate state other",
+    "%s initial" => "invalid or duplicate state initial",
+    "%emits A-B" => "invalid token name",
+    "%shortest missing" => "unknown shortest state",
+    "%backend table direct" => "expected one value for %backend",
+    "%missing a" => "unknown directive %missing",
+    '%keywords 1 "a"' => "expected a base token for %keywords",
+    "%keywords WORD" => "expected quoted keywords",
+    '%keywords WORD "a" b' => "expected quoted keywords",
+    '%keywords WORD "a" => :X "a" => :Y' => 'keyword "a" has conflicting types for :WORD',
+    "%indentation newline: :N, 1" => "expected an option name"
+  }.each do |declaration, message|
+    it "locates the incomplete definition #{declaration}" do
+      source = "%x other\n#{declaration}\n%%\na  skip\n%%\nclass Broken < Flexr::Lexer\nend\n"
+      expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|
+        expect(error.diagnostic.message).to eq(message)
+        expect(error.diagnostic.location).to eq([9, 9 + declaration.bytesize])
+      }
+    end
+  end
+
+  it "names the start state in the help for <INITIAL>" do
+    source = "%%\n<INITIAL>a  skip\n%%\nclass Broken < Flexr::Lexer\nend\n"
+    expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError, /unknown state INITIAL/) { |error|
+      expect(error.diagnostic.help).to eq("write <initial> for the state in which a lexer starts")
+    }
+  end
+
   it "rejects exact keyword spellings with %option caseless" do
     source = "%keywords ID \"if\"\n%option caseless\n%%\n[a-z]+  emit :ID\n%%\nclass Broken < Flexr::Lexer\nend\n"
     expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|
@@ -318,7 +350,19 @@ RSpec.describe "lex-style rule files" do
     "Ruby after an opening brace" => ["a  { emit :A\n}\n", 3, "expected } at the end of the line"],
     "an unclosed state block" => ["<other>{\na  skip\n", 3, "expected } to close the state block"],
     "a shared action without a following rule" => ["b  skip\na  |\n", 4, "expected a rule after |"],
-    "an unknown state in a list" => ["<initial,missing>a  skip\n", 3, "unknown state missing"]
+    "an unknown state in a list" => ["<initial,missing>a  skip\n", 3, "unknown state missing"],
+    "a second EOF action of a state" => ["<<EOF>>  emit :A\n<<EOF>>  emit :B\n", 4, "duplicate EOF action for initial"],
+    "an option list without its bracket" => ["a  [priority: 1]\n", 3, "expected ] and an action"],
+    "an unknown rule option" => ["a  [prio: 1] emit :A\n", 3, "unknown rule option prio"],
+    "a repeated rule option" => ["a  [priority: 1, priority: 2] emit :A\n", 3, "duplicate option priority"],
+    "an option value without quotes" => ["a  [emits: x] emit :A\n", 3, "expected a symbol, number, string or list"],
+    "a list without a comma" => ["a  [emits: [:A :B]] emit :A\n", 3, "unterminated option list"],
+    "text after a list" => ["a  [emits: [:A, :B] emit :A\n", 3, "unexpected text after options"],
+    "a codepoint above the last one" => ["\"\\u{110000}\"  skip\n", 3, "invalid Unicode codepoint in a quoted literal"],
+    "a surrogate codepoint" => ["\"\\uD800\"  skip\n", 3, "invalid Unicode codepoint in a quoted literal"],
+    "an open quoted literal" => ["\"a  skip\n", 3, "unterminated quoted literal"],
+    "an open character class" => ["[a-z  skip\n", 3, "unterminated character class"],
+    "an unknown definition" => ["{NOPE}  skip\n", 3, "unknown definition NOPE"]
   }.each do |problem, (rules, line, message)|
     it "locates #{problem}" do
       source = "%x other\n%%\n#{rules}%%\nclass Broken < Flexr::Lexer\nend\n"
