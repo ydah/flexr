@@ -13,6 +13,8 @@ RSpec.describe "Firstmatch lexers on input that is read in parts" do
 
   def stream(lexer, input) = lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false)
 
+  def stream_errors(lexer, input) = lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false, error_mode: :token).tokens
+
   it "matches one character as several under /i, as Ruby does" do
     folds = Flexr::Unicode::CaseFold::FULL.flat_map do |point, target|
       [[[point].pack("U"), target.pack("U*")], [target.pack("U*"), [point].pack("U")]]
@@ -27,6 +29,20 @@ RSpec.describe "Firstmatch lexers on input that is read in parts" do
     end
     expect(stream(lexer(/(?i:ß)a*c/), "SSaac").tokens).to eq([[:P, "SSaac"]])
     expect(stream(lexer(/ßa*c/), "ssc").tokens).to eq([[:OTHER, "s"], [:OTHER, "s"], [:OTHER, "c"]])
+  end
+
+  it "reads whole characters of every length, and no others, for a rule that Ruby matches" do
+    characters = [0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff].map { |codepoint| [codepoint].pack("U").b }
+    malformed = ["\x80", "\xc1\xbf", "\xc2", "\xdf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xef\xbf", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80"].map(&:b)
+    scanner = lexer(/(?:ß|.)+/i)
+
+    (characters + malformed).product(characters + malformed).each do |pair|
+      input = "#{pair.join}x".force_encoding(Encoding::UTF_8)
+      valid = input.each_char.chunk(&:valid_encoding?).filter_map { |whole, run| run.join if whole }
+      tokens = stream_errors(scanner, input)
+      expect(tokens.map { |_, text| text.b }.join).to eq(input.b)
+      expect(tokens - tokens.select { |token| token.first == :error }).to eq(valid.map { |text| [:P, text] }), input.inspect
+    end
   end
 
   it "continues a match whose next characters are in a later part, as for a String" do
