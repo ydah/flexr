@@ -5,8 +5,17 @@ module Flexr
     module Firstmatch
       private
 
-      def reference_pattern?(pattern)
-        Regexp::Matcher.reference?(pattern, encoding: @config.encoding, unicode: @config.options[:unicode] == true)
+      # The regexp that stands for a pattern whose character classes use the Unicode version of Flexr, or true if a
+      # StringScanner cannot match it.
+      def reference_regexp(pattern)
+        unicode = @config.options[:unicode] == true
+        return false unless Regexp::Matcher.reference?(pattern, encoding: @config.encoding, unicode: unicode)
+
+        regexp = Unicode::ReferenceRegexp.compiled(pattern, encoding: @config.encoding, options: pattern.options, unicode: unicode,
+                                                            max_backreference_expansion: @config.options[:max_backreference_expansion])
+        [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding) ? regexp : true
+      rescue CompileError, RegexpError, ArgumentError, EncodingError
+        true
       end
 
       # Defines scan_firstmatch. Standalone lexers embed the generated method instead of the kernel.
@@ -17,7 +26,7 @@ module Flexr
           patterns = rule.patterns.each_with_index.map do |pattern, index|
             regexp = regexp_pattern(pattern)
             [regexp, (pattern if pattern.is_a?(String)), rule.pattern_conditions.fetch(index), rule.contextual_patterns&.[](index),
-             reference_pattern?(regexp)]
+             reference_regexp(regexp)]
           end
           [rule, patterns]
         end
@@ -85,9 +94,10 @@ module Flexr
           next unless rule_active?(rule)
 
           regexp, _, condition, context, reference = patterns.first
+          regexp = reference if reference.is_a?(::Regexp) && !rule.trailing && (context.nil? || context.replay)
           # This regexp ends with the trailing context. Its \A needs the scanner that starts at the token.
           regexp = (context.regexp unless context.left_context) if rule.trailing && context && !context.replay
-          plain = patterns.one? && !reference && regexp &&
+          plain = patterns.one? && (!reference || regexp.equal?(reference)) && regexp &&
             [Encoding::US_ASCII, @config.encoding].include?(regexp.encoding)
           [(regexp if plain), rule, context && !context.replay, (condition if condition.bol_only || condition.end_anchor)]
         end
@@ -152,8 +162,8 @@ module Flexr
       end
 
       def streamed_match(pattern, buffer, position, limit:, rule:, reference: false)
-        if !reference && (scanner = source_scanner(buffer))
-          match = scan_loaded_source(scanner, pattern, position)
+        if reference != true && (scanner = source_scanner(buffer))
+          match = scan_loaded_source(scanner, reference || pattern, position)
           return unless match
 
           ensure_stream_limit!(limit, position, match[0].bytesize, rule)

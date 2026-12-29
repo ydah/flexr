@@ -1974,3 +1974,20 @@ them `first` and `distinct`. The other two inputs end each line with `é` or `ß
 | With `ß` | 1,120 (1,090–1,190) | 950 (930–990) | 2,980 (2,770–3,190) | 2,740 (2,710–2,790) |
 
 The last input still tries the rules in order. Streams with `retain_input: false` do not use the tables.
+
+## Unicode classes in firstmatch lexers without tables (2026-12-29)
+
+For a rule with `\p{...}` or `[[:...:]]`, `firstmatch` translates the regexp so that the classes use the
+Unicode version of flexr. It matched that regexp against a copy of all remaining input for each token, so
+the time grew with the square of the input. It now gives the translated regexp to the StringScanner that
+the other rules use.
+
+CPU microseconds per token on Ruby 4.0.10 without YJIT, `7e5df23` against this change: median of three
+processes. The machine was busy, with a load average between 30 and 80. The rules are `/if|then/`,
+`/\p{L}+/`, `/[0-9]+/`, `/\s+/` and `/./`, and the lexer is a class without generated code.
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| 4.4 KB | 10.8 | 1.6 |
+| 18 KB | 20.1 | 1.5 |
+| 70 KB | 60.8 | 1.5 |

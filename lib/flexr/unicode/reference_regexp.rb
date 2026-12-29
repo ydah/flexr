@@ -48,7 +48,8 @@ module Flexr
       def match(pattern, subject, encoding:, options: 0, unicode: false, max_backreference_expansion: nil)
         regexp = compiled(pattern, encoding: encoding, options: options, unicode: unicode,
                                    max_backreference_expansion: max_backreference_expansion)
-        subject = subject.dup.force_encoding(regexp.encoding)
+        # An ASCII regexp matches text in any encoding, but no text that has other bytes and is marked as ASCII.
+        subject = subject.dup.force_encoding(regexp.encoding) unless regexp.encoding == Encoding::US_ASCII
         regexp.match(subject, 0)
       rescue RegexpError, ArgumentError, EncodingError
         nil

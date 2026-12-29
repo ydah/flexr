@@ -149,6 +149,23 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new("aabaab"), chunk_size: 1).tokens).to eq(expected)
   end
 
+  it "reads the captures of a rule that matches a ligature under /i" do
+    [/(?<ending>st)a?/i, /(?<first>\p{L}+)(?<last>st|1)/i].each do |pattern|
+      lexer = Class.new(Flexr::Lexer) do
+        backend :firstmatch
+        rule(pattern) { emit :P, captures }
+        rule(/./m, emit: :OTHER)
+      end
+      %W[ﬆ ﬆa stﬆ ﬆ1 aﬆ1\n].each do |input|
+        streamed = lexer.new(StringIO.new(input), chunk_size: 1).tokens
+        expect(lexer.new(input).tokens).to eq(streamed), "#{pattern.inspect} on #{input}"
+        expect(lexer.new(input, max_steps: 1_000).tokens).to eq(streamed), "#{pattern.inspect} on #{input}"
+        first = pattern.match(input) unless pattern.source.include?("\\p") # Its letters have one-to-one cases.
+        expect(streamed.first).to eq([:P, first.named_captures(symbolize_names: true)]) if first&.begin(0)&.zero?
+      end
+    end
+  end
+
   it "reads captures of the matched text, however the input continues" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch
@@ -197,20 +214,22 @@ RSpec.describe "stable firstmatch backend" do
     end
   end
 
-  it "scans a long input without rereading the rest of it for each rule" do
-    lexer = Class.new(Flexr::Lexer) do
-      backend :firstmatch
-      rule(/\s+/) { skip }
-      rule(/if(?![a-z])/, emit: :IF)
-      rule(/(?<name>[a-zé]+)=/) { emit :KEY, captures[:name] }
-      rule(/[a-zé]+/, emit: :WORD)
-    end
+  [/[a-zé]+/, /\p{Ll}+/].each do |word|
+    it "scans a long input without rereading the rest of it for each rule with #{word.inspect}" do
+      lexer = Class.new(Flexr::Lexer) do
+        backend :firstmatch
+        rule(/\s+/) { skip }
+        rule(/if(?![a-z])/, emit: :IF)
+        rule(/(?<name>#{word})=/) { emit :KEY, captures[:name] }
+        rule(word, emit: :WORD)
+      end
 
-    # Rereading makes this input take minutes.
-    count = 5_000
-    expected = [[:IF, "if"], [:WORD, "iffé"], [:KEY, "é"], [:WORD, "x"]] * count
-    ["if iffé é=x\n", StringIO.new("if iffé é=x\n" * count)].zip([count, nil]).each do |input, repeat|
-      expect(lexer.new(repeat ? input * repeat : input).tokens).to eq(expected)
+      # Rereading makes this input take minutes.
+      count = 5_000
+      expected = [[:IF, "if"], [:WORD, "iffé"], [:KEY, "é"], [:WORD, "x"]] * count
+      ["if iffé é=x\n", StringIO.new("if iffé é=x\n" * count)].zip([count, nil]).each do |input, repeat|
+        expect(lexer.new(repeat ? input * repeat : input).tokens).to eq(expected)
+      end
     end
   end
 
@@ -267,6 +286,22 @@ RSpec.describe "stable firstmatch backend" do
 
     input = StringIO.new("a\nb")
     expect(lexer.new(input, chunk_size: 1, max_lookahead_size: 0).next_token).to eq([:LINE_END, "a"])
+  end
+
+  it "matches POSIX classes in binary input that has other bytes later" do
+    lexer = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      encoding Encoding::BINARY
+      rule(/(?<word>[[:alpha:]]+)/) { emit :WORD, captures[:word] }
+      rule(/[[:punct:]]/, emit: :MARK)
+      rule(/\xff/n, emit: :BYTE)
+    end
+    input = "ab.\xFF".b
+    expected = [[:WORD, "ab"], [:MARK, "."], [:BYTE, "\xFF".b]]
+    expect(lexer.new(input).tokens).to eq(expected)
+    expect(lexer.new(input, max_steps: 100).tokens).to eq(expected)
+    expect(lexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected)
+    expect(lexer.new(input).then { |scanner| Array.new(3) { scanner.next_token(expect: %i[WORD MARK BYTE]) } }).to eq(expected)
   end
 
   it "uses ordered alternatives and byte matches on binary streams" do

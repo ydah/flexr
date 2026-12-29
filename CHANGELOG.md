@@ -8,9 +8,12 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Performance
 
 - Generated `firstmatch` lexers with rules such as `/first/i` or `/distinct/i` scan a String about 6 times as fast, with and without YJIT. Before, one rule with letters that Ruby can match as a ligature, such as `st` as `ﬆ`, kept the whole lexer from its tables. Input that contains such a character, `ß` included, still scans as before. Generate a lexer again to get the change.
+- A `firstmatch` lexer that is defined in Ruby scans a String in linear time with rules such as `/\p{L}+/` or `/[[:alpha:]]+/`. Before, each token read the rest of the input. An input of 70 KB scans about 40 times as fast. Generated lexers already used tables for these rules.
 
 ### Fixes
 
+- A `firstmatch` rule with a class such as `[[:alpha:]]` matches in `BINARY` input. Before, it matched nothing if a byte above `0x7F` came later in the input.
+- `captures` works in a `firstmatch` rule such as `/(?<suffix>st)/i` when the rule matches a ligature such as `ﬆ`. Before, it raised `NoMethodError`.
 - A `firstmatch` rule no longer matches part of a character. With `error_mode: :token`, a character that no rule matches gives one error token for each byte. Before, a rule such as `/[^é]/` matched the second byte of `é` in a String, as an invalid piece of text.
 
 ## [4.12.0](https://github.com/ydah/flexr/compare/v4.11.0...v4.12.0) - 2026-12-29
