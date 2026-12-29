@@ -44,6 +44,38 @@ RSpec.describe "regexp lookbehind" do
     ])
   end
 
+  it "gives the longest matches that Ruby finds, for text at once, token by token, and in parts" do
+    rules = [
+      [/(?<=ab)c+/], [/(?<=é.)a/], [/(?<=a[bc]a)b+/], [/(?<=\Aab|ca)b/], [/a(?<=ba)c*/], [/(?<=^b)c/], [/(?<=cc)a+/],
+      [/[ab]+/, /(?<=bab)c/], [/[bc]+/, /(?<=a[bc]b)a/], [/./m]
+    ]
+    lexer = Class.new(Flexr::Lexer) do
+      rules.each_with_index { |(pattern, following), index| rule(pattern, followed_by: following, emit: :"R#{index}") }
+    end
+    longest = lambda do |input, from|
+      found = rules.each_with_index.flat_map do |(pattern, following), index|
+        ((from + 1)..input.length).filter_map do |to|
+          next unless /\G(?:#{pattern})(?=(?m:.{#{input.length - to}})\z)/.match?(input, from)
+
+          [to + (following ? 1 : 0), -index, to] if following.nil? || /\G#{following}/.match?(input, to)
+        end
+      end
+      _, index, to = found.max
+      [:"R#{-index}", input[from...to]]
+    end
+    random = Random.new(1)
+
+    400.times do
+      input = Array.new(1 + random.rand(9)) { %W[a a b b c c é \n].sample(random: random) }.join
+      expected = []
+      expected << longest.call(input, expected.sum { |_, text| text.length }) until expected.map(&:last).join == input
+      live = lexer.new(+input)
+      stream = lexer.new(StringIO.new(input), chunk_size: 1 + random.rand(4), retain_input: false)
+      expect([lexer.new(input.freeze).tokens, Array.new(expected.length) { live.next_token }, stream.tokens])
+        .to all(eq(expected)), input.inspect
+    end
+  end
+
   it "starts each pushed source with empty history and restores the parent's history" do
     lexer = Class.new(Flexr::Lexer) do
       option :input_stack
