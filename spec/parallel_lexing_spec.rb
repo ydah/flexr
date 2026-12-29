@@ -67,6 +67,22 @@ RSpec.describe "parallel lexing" do
     expect(lexer.parallel_tokens("word")).to eq([[:WORD, "word"]])
   end
 
+  it "rejects arguments that it cannot use" do
+    lexer = Class.new(Flexr::Lexer) { rule(/[a-z]+/, emit: :WORD) }
+
+    [nil, :word, StringIO.new("word")].each do |input|
+      expect { lexer.parallel_tokens(input) }.to raise_error(ArgumentError, "parallel input must be a String")
+    end
+    [0, -1, 2.0, nil].each do |workers|
+      expect { lexer.parallel_tokens("word", workers: workers) }
+        .to raise_error(ArgumentError, "workers must be a positive Integer")
+    end
+    [-1, 0.0, nil].each do |min_bytes|
+      expect { lexer.parallel_tokens("word", min_bytes: min_bytes) }
+        .to raise_error(ArgumentError, "min_bytes must be a nonnegative Integer")
+    end
+  end
+
   { "4.0.10" => false, "4.1.0" => true }.each do |version, parallel|
     it "#{parallel ? 'starts Ractors' : 'uses the serial path'} on Windows CRuby #{version} while another thread is alive" do
       stub_const("RUBY_VERSION", version)

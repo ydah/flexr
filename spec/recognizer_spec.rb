@@ -69,6 +69,21 @@ RSpec.describe "action-free recognizers" do
     expect(binary.match("éa".b, 1)).to eq([:BYTE, 2])
   end
 
+  it "ends a match where the longest valid UTF-8 prefix ends" do
+    recognizer = Class.new(Flexr::Lexer) { rule(/[\x00-\xff]+/n, emit: :BYTES) }.recognizer
+    leads = [0x00, 0x7f, 0x80, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xec, 0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xff]
+    seconds = [0x00, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xff]
+    rest = [0x7f, 0x80, 0xbf, 0xc0]
+    inputs = leads.product([[], *seconds.map { |byte| [byte] }, *seconds.product(rest), *seconds.product(rest, rest)])
+      .map { |lead, following| [lead, *following].pack("C*") }
+
+    differences = inputs.flat_map { |input| [input, "a#{input}".b, "#{input}a".b] }.reject do |input|
+      finish = input.bytesize.downto(1).find { |size| input.byteslice(0, size).force_encoding(Encoding::UTF_8).valid_encoding? }
+      recognizer.match(input, 0) == (finish && [:BYTES, finish])
+    end
+    expect(differences).to be_empty
+  end
+
   it "rejects a trailing match ending inside a Unicode scalar" do
     lexer = Class.new(Flexr::Lexer) do
       rule("x", followed_by: /y(?~ab)\xC3/n, emit: :PARTIAL)
