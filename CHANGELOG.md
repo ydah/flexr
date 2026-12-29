@@ -12,6 +12,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- A `firstmatch` lexer that reads a stream with `retain_input: false` matches one character as several under `/i`, as it does for a String. Before, `/ßa*c/i` did not match `ssaac`, and `/ffa*c/i` did not match `ﬀaac`.
 - An emitted value that contains the name of a runtime method, as in `emit :KEYWORD, "delegate"`, no longer stops the JavaScript target and exports or adds unused code to standalone lexers.
 - `flexr import` ends with an error that names `--draft` when it cannot translate the whole file, such as a Rexical file with `inner` code. Before, it printed only warnings and wrote nothing.
 - `flexr certify` reports a wrong option like the other commands. Before, the error showed the name of a Ruby class.

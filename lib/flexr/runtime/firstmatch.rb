@@ -158,10 +158,7 @@ module Flexr
           ensure_stream_limit!(limit, position, match[0].bytesize, rule) if match
           return match if match && match[0].bytesize < subject.bytesize
           return match if %i[eof invalid].include?(tail)
-          if !match && tail != :incomplete && subject.bytesize >= minimum_match_bytes(pattern)
-            first_byte = subject.getbyte(0)
-            return nil unless first_byte && possible_first_byte?(pattern, first_byte)
-          end
+          return nil if !match && tail != :incomplete && subject.bytesize >= minimum_match_bytes(pattern) && !(!subject.empty? && possible_start?(pattern, subject))
           ensure_stream_limit!(limit, position, subject.bytesize, rule) unless match
           @lexer.consume_step!
           return match unless can_refill_match?(buffer)
@@ -223,13 +220,23 @@ module Flexr
       end
 
       def minimum_match_bytes(pattern)
-        return 1 if posix_pattern?(pattern)
+        ast = stream_ast(pattern)
+        ast ? minimum_ast_bytes(ast) : 1
+      end
 
-        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
-                                 max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
-        minimum_ast_bytes(ast)
-      rescue CompileError, RegexpError
-        1
+      # The syntax tree of a pattern, or nil if its first characters are unknown.
+      def stream_ast(pattern)
+        asts = @stream_asts ||= {}.compare_by_identity
+        return asts[pattern] if asts.key?(pattern)
+
+        asts[pattern] = begin
+          unless posix_pattern?(pattern)
+            Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
+                               max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
+          end
+        rescue CompileError, RegexpError
+          nil
+        end
       end
 
       def regexp_pattern(pattern)
@@ -262,15 +269,25 @@ module Flexr
         1
       end
 
-      def possible_first_byte?(pattern, byte)
-        return true if posix_pattern?(pattern)
+      def possible_start?(pattern, subject)
+        return true unless (ast = stream_ast(pattern))
 
-        ast = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
-                                 max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
         binary = !@lexer.utf8_input?
-        first_byte_ranges(ast, binary: binary).any? { |lo, hi| byte.between?(lo, hi) }
-      rescue CompileError, RegexpError
-        true
+        byte = subject.getbyte(0)
+        first_byte_ranges(ast, binary: binary).any? { |lo, hi| byte.between?(lo, hi) } ||
+          (!binary && (pattern.casefold? || pattern.source.match?(/\(\?[a-z]*i/)) && multiple_fold?(ast, subject.ord))
+      end
+
+      # Ruby's /i also matches ß as ss, and ss as ß. Only the first character of such a fold is compared.
+      def multiple_fold?(ast, character)
+        @fold_groups ||= Unicode::CaseFold::FULL.group_by { |_, target| target.first }.map do |first, folds|
+          Unicode::CaseFold.ranges(first, first) + folds.map { |point, _| [point, point] }
+        end
+        groups = @fold_groups.select { |group| group.any? { |lo, hi| character.between?(lo, hi) } }
+        return false if groups.empty?
+
+        starts = first_byte_ranges(ast, binary: true)
+        groups.flatten(1).any? { |first, last| starts.any? { |lo, hi| lo <= last && first <= hi } }
       end
 
       def first_byte_ranges(node, binary: false)
