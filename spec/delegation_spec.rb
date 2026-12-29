@@ -167,6 +167,21 @@ RSpec.describe "lexer delegation" do
     expect(parent.new("<a?>!", error_mode: :token).tokens).to eq([[:A, "a"], [:error, "?"], [:TAIL, "!"]])
   end
 
+  it "counts the lines of the parent and the child in the position of a child error" do
+    child = Class.new(Flexr::Lexer) do
+      rule("é", emit: :A)
+      rule("\n", skip: true)
+    end
+    parent = Class.new(Flexr::Lexer) do
+      rule(/<(?<code>[^>]*)>/) { delegate child, capture: :code }
+      rule("\n", skip: true)
+    end
+
+    expect { parent.new("\n\n<\né?>", filename: "error.html").tokens }.to raise_error(Flexr::LexError) do |error|
+      expect([error.filename, error.byte_pos, error.line]).to eq(["error.html", 6, 4])
+    end
+  end
+
   it "rejects delegation outside a capture or outside the action's shortened range" do
     child = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
     parent = Class.new(Flexr::Lexer) do
