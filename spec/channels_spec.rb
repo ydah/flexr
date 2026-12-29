@@ -319,6 +319,41 @@ RSpec.describe "token channels" do
     expect(restored).to all(be_frozen)
   end
 
+  it "gives each token of a lexer without channels as a token or as the trivia of the next one" do
+    build = lambda do |channels, reject|
+      Class.new(Flexr::Lexer) do
+        token_kind :struct
+        rule(/ab|  /) { reject! } if reject
+        rule(/a+/, emit: :WORD)
+        rule(/b/, channel: channels ? :note : :default) { text == "b" && beginning_of_line? ? error!("b starts a line") : emit(:NOTE) }
+        rule(/ +/, channel: channels ? :space : :default) { emit :SPACE }
+        rule(/(?<digit>1)a?/, channel: channels ? :note : :default) { emit :DIGIT, captures[:digit] }
+        rule(/\n/) do
+          emit :LINE
+          skip
+        end
+      end
+    end
+    lexers = [true, false].to_h { |reject| [reject, [build.call(false, reject), build.call(true, reject)]] }
+    hidden = { NOTE: :note, SPACE: :space, DIGIT: :note }
+    fields = ->(token) { [token.type, token.value, token.location.to_s] }
+    inputs = (1..4).flat_map { |length| ["a", "b", " ", "1", "\n", "?"].repeated_permutation(length).map(&:join) }
+    [true, false].product(inputs) do |reject, input|
+      plain, lexer = lexers.fetch(reject)
+      all = plain.new(input, error_mode: :token).tokens.map { |token| [*fields.call(token), hidden.fetch(token.type, :default)] }
+      visible = all.slice_after { |token| token.last == :default }.select { |group| group.last.last == :default }
+      visible = visible.map { |*trivia, token| [token, trivia] }
+
+      scanned = lexer.new(input, error_mode: :token).tokens(channels: :all)
+      expect(scanned.map { |token| [*fields.call(token), token.channel] }).to eq(all), input.inspect
+      scanner = lexer.new(input, error_mode: :token)
+      [lexer.new(input, error_mode: :token).tokens, Array.new(visible.length + 1) { scanner.next_token }.compact].each do |tokens|
+        actual = tokens.map { |token| [[*fields.call(token), token.channel], token.leading_trivia.map { |trivia| [*fields.call(trivia), trivia.channel] }] }
+        expect(actual).to eq(visible), input.inspect
+      end
+    end
+  end
+
   it "collects structured tokens with trivia in batches as next_token returns them" do
     runtime = lambda do |name|
       Class.new(Flexr::Lexer) do
