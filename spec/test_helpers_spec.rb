@@ -90,6 +90,20 @@ RSpec.describe "lexer test helpers" do
     expect(before).to include("column_begin", "column_end")
   end
 
+  it "records the channel and the leading trivia of structured tokens" do
+    require "flexr/testing"
+    lexer = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      rule(/ +/, emit: :SPACE, channel: :space)
+      rule(/[a-z]/, emit: :LETTER)
+    end
+    render = ->(input, **options) { Flexr::Testing::Snapshot.render(lexer.new(input).tokens(**options)) }
+    expect(render.call("ab")).not_to include("channel", "leading_trivia")
+    expect(render.call("a b")).to include('"channel"', '"leading_trivia"', '"space"')
+    expect(render.call(" ", channels: :all)).to include('"channel"', '"space"')
+    expect { Flexr::Testing::Snapshot.render([[:VALUE, Float::NAN]]) }.to raise_error(ArgumentError, /non-finite Float/)
+  end
+
   it "propagates missing-file errors from lexer actions" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/a/) { File.read("/no-such-flexr-test-helper-input") }

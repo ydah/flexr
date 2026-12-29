@@ -147,5 +147,6 @@ RSpec.describe "lexer transition coverage" do
       rule("a", emit: :A)
     end
     expect { Flexr::Testing::Coverage.new(lexer) }.to raise_error(ArgumentError, /firstmatch/)
+    expect { Flexr::Testing::Coverage.new(String) }.to raise_error(ArgumentError, "coverage requires a Flexr::Lexer class")
   end
 end
