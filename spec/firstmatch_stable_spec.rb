@@ -105,6 +105,21 @@ RSpec.describe "stable firstmatch backend" do
     expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(expected)
   end
 
+  it "does not match the other bytes of a character whose first byte is an error" do
+    [[/[^é]/], [/[^é]+/m], [/(?<character>[^é])/], [/[^é]/, /é+x/]].each do |patterns|
+      lexer = Class.new(Flexr::Lexer) do
+        backend :firstmatch
+        patterns.each { |pattern| rule(pattern, emit: :OTHER) }
+      end
+      expected = [[:error, "\xC3"], [:error, "\xA9"], [:OTHER, "日"]]
+      input = "é日"
+      expect(lexer.new(input, error_mode: :token).tokens).to eq(expected)
+      expect(lexer.new(input, error_mode: :token, max_steps: 100).tokens).to eq(expected)
+      expect(lexer.new(StringIO.new(input), chunk_size: 1, error_mode: :token).tokens).to eq(expected)
+      expect(lexer.new(input, error_mode: :token).then { |scanner| Array.new(3) { scanner.next_token(expect: %i[OTHER]) } }).to eq(expected)
+    end
+  end
+
   it "matches ^ and $ only at the ends of lines" do
     lexer = Class.new(Flexr::Lexer) do
       backend :firstmatch

@@ -25,6 +25,9 @@ module Flexr
 
       # Ruby and Flexr can disagree on other characters, whose classes depend on the Unicode version.
       def firstmatch_rules(machine, buffer, position)
+        # An error token of one byte can end inside a character, whose other bytes a StringScanner would match.
+        return [] unless @lexer.utf8_boundary?(position)
+
         byte = buffer.getbyte(position) if machine.first_rules && buffer.eof_loaded? && !@lexer.scan_steps_guarded?
         return firstmatch_candidates unless byte && byte < 0x80
 
@@ -38,7 +41,11 @@ module Flexr
         return false if !buffer.eof_loaded? || @lexer.scan_steps_guarded? || @lexer.token_limit_required?
         return false unless (scanner = source_scanner(buffer)) && (byte = buffer.getbyte(position))
 
-        byte = nil if byte >= 0x80
+        if byte >= 0x80
+          return unless @lexer.utf8_boundary?(position)
+
+          byte = nil
+        end
         tables = (@plain_rules ||= {}.compare_by_identity)[machine] ||= {}
         rules = tables[byte] ||= plain_rules(firstmatch_rules(machine, buffer, position))
         scanner.pos = position
