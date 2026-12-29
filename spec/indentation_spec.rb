@@ -41,6 +41,71 @@ RSpec.describe "lexer indentation" do
     expect(grammar.new(source).tokens.map(&:type)).to eq(%i[WORD NL IN WORD NL WORD NL OUT WORD NL])
   end
 
+  it "gives the layout and the trivia that a model computes for each short input" do
+    lexer = Class.new(Flexr::Lexer) do
+      token_kind :struct
+      indentation newline: :NL, indent: :IN, dedent: :OUT, brackets: %w[()]
+      rule(/\n/, emit: :NL)
+      rule(/ +/, channel: :space)
+      rule(/#a*/, channel: :note)
+      rule(/a+/, emit: :WORD)
+      rule(/[()]/, emit: :BRACKET)
+    end
+    model = lambda do |input|
+      levels = [0]
+      tokens = []
+      trivia = []
+      depth = 0
+      line = ""
+      content = false
+      input.scan(/\n| +|#a*|a+|[()]/) do |text|
+        position = Regexp.last_match.begin(0)
+        if text.start_with?(" ", "#")
+          trivia << position
+        elsif text == "\n"
+          (tokens << [:NL, position, trivia]) && (trivia = []) if content && depth.zero?
+        else
+          width = line[/\A */].length
+          if !content && depth.zero? && width != levels.last
+            next tokens << [:error] if width < levels.last && !levels.include?(width)
+
+            tokens << [:IN, position, []] if width > levels.last
+            tokens.concat([[:OUT, position, []]] * levels.count { |level| level > width })
+            levels = levels.select { |level| level < width } << width
+          end
+          tokens << [text.start_with?("a") ? :WORD : :BRACKET, position, trivia]
+          trivia = []
+          content = true
+          depth = [depth + { "(" => 1, ")" => -1 }.fetch(text, 0), 0].max
+        end
+        line = text == "\n" ? "" : line + text
+        content = false if text == "\n"
+      end
+      tokens + ([[:OUT, input.length, []]] * (levels.length - 1))
+    end
+
+    (1..5).flat_map { |length| ["a", " ", "\n", "(", ")", "#"].repeated_permutation(length).map(&:join) }.each do |input|
+      expected = model.call(input)
+      expected = expected.take(expected.index([:error]) + 1) if expected.include?([:error])
+      [lexer.new(input), lexer.new(StringIO.new(input), chunk_size: 1)].each do |scanner|
+        actual = []
+        begin
+          while (token = scanner.next_token)
+            actual << [token.type, token.location.byte_begin, token.leading_trivia.map { |item| item.location.byte_begin }]
+          end
+        rescue Flexr::LexError
+          actual << [:error]
+        end
+        expect(actual).to eq(expected), "#{input.inspect}: #{actual} instead of #{expected}"
+      end
+      next if expected.include?([:error])
+
+      hidden, visible = lexer.new(input).tokens(channels: :all).partition { |token| %i[space note].include?(token.channel) }
+      expect(visible.map { |token| [token.type, token.location.byte_begin] }).to eq(expected.map { |type, position, _| [type, position] }), input.inspect
+      expect(hidden.map { |token| token.location.byte_begin }).to eq(input.enum_for(:scan, / +|#a*/).map { Regexp.last_match.begin(0) }), input.inspect
+    end
+  end
+
   it "ignores newlines and indentation in nested brackets using the original lexeme" do
     source = "root\n  child(\nmore[\n      x\n]\n )\n  \"(\"\nend"
     expect(grammar.new(source).tokens.map(&:type)).to eq(
