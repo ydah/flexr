@@ -3,12 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
-
-### Write comments in actions
-
-- The JavaScript target and exports accept an action with comments. Before, one comment stopped them.
-- Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments and strings when flexr knows the effect of every statement.
+## [4.12.0](https://github.com/ydah/flexr/compare/v4.11.0...v4.12.0) - 2026-12-29
 
 ### Use case-insensitive rules on streams
 
@@ -18,6 +13,11 @@ These changes are for `firstmatch` lexers that read an IO with `retain_input: fa
 - A rule such as `/select/i` stops reading as soon as it cannot match. Before, a word such as `say` made the lexer read the whole stream, so a terminal or a socket got no token until it closed.
 - A character that Ruby matches as several under `/i` no longer hides a rule. Before, `/ßa*c/i` did not match `ssaac`, and `/ffa*c/i` did not match `ﬀaac`.
 - `flexr diff` compares `firstmatch` lexers with rules such as `/select/i`.
+
+### Write comments in actions
+
+- The JavaScript target and exports accept an action with comments. Before, one comment stopped them.
+- Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments and strings when flexr knows the effect of every statement.
 
 ### Performance
 
