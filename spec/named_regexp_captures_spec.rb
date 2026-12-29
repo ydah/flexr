@@ -25,6 +25,33 @@ RSpec.describe "named regexp captures" do
     expect(lexer.new("12K 44").tokens).to eq([[:SIZE, "K"], [:SIZE, nil]])
   end
 
+  it "gives the captures that Ruby finds in rules with lookahead and line anchors" do
+    patterns = [
+      /(?=(?<x>ab|a))a(?<y>b?)/, /(?<y>a)(?=(?<x>b|\n))/, /(?:^|c)(?<x>a)/, /(?:\A|c)(?<x>a)b*/,
+      /(?<x>a.)(?!\n)/, /(?:^|(?<y>b))(?<x>a+)(?=(?<z>.))/, /(?<x>a+)(?:$|b)/
+    ]
+    inputs = (1..4).flat_map { |length| %W[a b c \n].repeated_permutation(length).map(&:join) }
+    patterns.product(%i[table firstmatch]) do |pattern, name|
+      lexer = Class.new(Flexr::Lexer) do
+        backend name
+        rule(pattern) { emit :MATCH, captures }
+        rule(/./m, emit: :OTHER)
+      end
+      inputs.each do |input|
+        expected = []
+        position = 0
+        while position < input.length
+          match = pattern.match(input, position)
+          match = nil unless match&.begin(0) == position
+          expected << (match ? [:MATCH, match.named_captures(symbolize_names: true)] : [:OTHER, input[position]])
+          position = match ? match.end(0) : position + 1
+        end
+        expect(lexer.new(input).tokens).to eq(expected), "#{pattern.inspect} with #{name} on #{input.inspect}"
+        expect(lexer.new(StringIO.new(input), chunk_size: 1).tokens).to eq(expected), "#{pattern.inspect} with #{name} on #{input.inspect} in parts"
+      end
+    end
+  end
+
   it "returns immutable values scoped to the current action" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/(?<whole>a)(?<optional>b)?/) { emit :CAPTURE, captures }
