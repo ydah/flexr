@@ -91,6 +91,22 @@ RSpec.describe "flexr skeleton" do
     expect(report.fetch("cases").last.fetch("transitions").length).to eq(2)
   end
 
+  it "covers the first and last character of each UTF-8 length and lead byte" do
+    bounds = [0x7f, 0x80, 0x7ff, 0x800, 0xfff, 0x1000, 0xcfff, 0xd000, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x3ffff, 0x40000, 0xfffff, 0x100000, 0x10ffff]
+    characters = bounds.map { |codepoint| [codepoint].pack("U") }
+    rules = bounds.each_with_index.map { |codepoint, index| "\\u{#{codepoint.to_s(16)}}  emit :T#{index}" }
+    inputs = lambda do |lines|
+      source = ["%%", *lines, "%%", "class SkeletonLexer < Flexr::Lexer", "end", ""].join("\n")
+      status, stdout, stderr = run_skeleton(source, "--format", "json")
+      expect(status).to eq(0), stderr
+      JSON.parse(stdout).fetch("cases").map { |item| item.fetch("input") }
+    end
+
+    expect(inputs.call(rules)).to match_array(["", *characters])
+    illegal = ['\xE0\x9F\x80', '\xED\xA0\x80', '\xF0\x8F\x80\x80', '\xF4\x90\x80\x80']
+    expect(inputs.call(["#{illegal.join('|')}  emit :BYTES"]).flat_map(&:chars)).to all(be_valid_encoding)
+  end
+
   it "does not count illegal UTF-8 continuations as covered transitions" do
     source = <<~'RUBY'
       %%
