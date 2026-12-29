@@ -45,6 +45,32 @@ RSpec.describe "Firstmatch lexers on input that is read in parts" do
     end
   end
 
+  it "gives the first match that Ruby finds for anchors and assertions, for text at once and in parts" do
+    patterns = [
+      /^ab?$/, /(?<=\Aab)c/, /(?<=b.)a+\b/, /a+(?=b)/, /(?!bc)b+c?$/, /c\z/, /\bc\B/, /(?<!a)b(?:a|ab)(?=c|\z)/, /[^a]é\b/, /(?:b|bc)(?!\n)/,
+      /(?:^|c)a(?=b*c)/, /(?:a|b)\R/, /\Ac(?!b*a)/, /./m
+    ]
+    scanner = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      patterns.each_with_index { |pattern, index| rule(pattern, emit: :"R#{index}") }
+    end
+    random = Random.new(1)
+
+    500.times do
+      input = Array.new(1 + random.rand(9)) { %W[a a b b c c é \n].sample(random: random) }.join
+      expected = []
+      position = 0
+      while position < input.length
+        text = nil
+        index = patterns.index { |pattern| text = input.match(/\G#{pattern}/, position)&.to_s }
+        expected << [:"R#{index}", text]
+        position += text.length
+      end
+      expect(scanner.new(input).tokens).to eq(expected), input.inspect
+      expect(scanner.new(StringIO.new(input), chunk_size: 1 + random.rand(3), retain_input: false).tokens).to eq(expected), input.inspect
+    end
+  end
+
   it "continues a match whose next characters are in a later part, as for a String" do
     {
       /[0-9]+(?:e[+-]?[0-9]+)?/i => %w[1e+55 1ex 1e+x 12], /select(?: all)?/i => ["SELECT ALL", "Select al", "selec"],
