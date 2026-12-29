@@ -217,4 +217,35 @@ RSpec.describe "oedipus_lex import" do
     expect(source).to be_empty
     expect(errors).to include("MISSING", "interpolation", "anchor", "empty", "lookbehind", "flag", "lazy quantifiers")
   end
+
+  it "reports incomplete sections, macros, and unsupported regexps on their lines" do
+    rules = ->(*lines) { ["class OriginalLexer", "rule", *lines, "end", ""].join("\n") }
+    word = "  /a/ { [:A, text] }"
+    macros = ->(*lines) { rules.call(word).sub("rule\n") { ["macro", *lines, "rule\n"].join("\n") } }
+    {
+      "# comment\n" => ["1: add a lexer class declaration", "1: close the specification with end"],
+      "class OriginalLexer\nend\n" => ["1: add an importable rule"],
+      "# encoding: EUC-JP\n#{rules.call(word)}" => ["1: convert the source to UTF-8 and update the encoding comment"],
+      "# coding: utf-8\n#{rules.call(word)}" => [],
+      "#\n#\n# coding: EUC-JP\n#{rules.call(word)}" => [],
+      "class OriginalLexer\n# \xFF\n" => ["1: convert the source to UTF-8 before importing"],
+      "#{rules.call(word)}\n# note\nputs 1\n" => ["7: move Ruby footer code"],
+      macros.call("  word /a/") => ["3: define a macro as CONSTANT /regexp/"],
+      macros.call("  WORD") => ["3: define a macro as CONSTANT /regexp/"],
+      macros.call("  WORD /a/", "  WORD /b/") => ["4: duplicate macro WORD"],
+      macros.call("  WORD /a/ b") => ["3: unexpected text after macro regexp"],
+      macros.call("  WORD /a/ # note") => [],
+      rules.call("  /[[:alpha:]]/ { [:A, text] }") => ["3: rewrite Unicode property or POSIX class patterns"],
+      rules.call("  /a(?~b)/ { [:A, text] }") => ["3: rewrite absence groups"],
+      rules.call(word, '  /a\b/ { [:A, text] }') => ["4: rewrite regexp anchors"],
+      rules.call('  /(a|b*)\1/ { [:A, text] }') => ['3: \1 is not supported by flexr (for a capture limited to a or b'],
+      rules.call("  /a/ { [:state, :NEXT] }") => ["3: state NEXT has no rules"]
+    }.each do |source, expected|
+      status, output, errors = import_source(source)
+      warnings = errors.lines.grep(/\Awarning/)
+      expect(warnings.length).to eq(expected.length), "#{source}\n#{errors}"
+      warnings.zip(expected) { |warning, text| expect(warning).to include("lexer.rex:#{text}") }
+      expect([status, output.empty?]).to eq(expected.empty? ? [0, false] : [1, true])
+    end
+  end
 end
