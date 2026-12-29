@@ -184,6 +184,37 @@ RSpec.describe "runtime lexical error continuations" do
     end
   end
 
+  it "searches for the errors of a stream only when they are read, after the stream has discarded their bytes" do
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/ab[cd]é/, emit: :WORD)
+      rule(/x$/, emit: :X)
+    end
+    scan = lambda do |source, **options|
+      errors = []
+      scanner = lexer.new(source, **options)
+      scanner.on_error = lambda do |error|
+        errors << error
+        :skip
+      end
+      expect(scanner.tokens).to eq([[:WORD, "abcé"]])
+      errors
+    end
+    allow(Flexr::Runtime.const_get(:ErrorContinuation)).to receive(:new).and_wrap_original do |original, *arguments|
+      original.call(*arguments).tap do |search|
+        allow(search).to(receive(:find).and_wrap_original { |find| (@searches += 1) && find.call })
+      end
+    end
+    @searches = 0
+    input = "ab!xabcéabc"
+
+    errors = scan.call(StringIO.new(input), chunk_size: 1, retain_input: false)
+    expect(@searches).to eq(0)
+    described = [errors, scan.call(input)].map { |all| all.map { |error| [error.continuation, error.diagnostic.location, error.diagnostic.message, error.diagnostic.help] } }
+    expect(described.first).to eq(described.last)
+    expect(errors.map { |error| error.continuation.byte_pos }).to eq([2, 1, 2, 4, 12, 10, 11])
+    expect(@searches).to be > 0
+  end
+
   it "keeps the callback's one-byte recovery and gives it the continuation data" do
     lexer = Class.new(Flexr::Lexer) { rule(/ab[cd]/, emit: :WORD) }
     scanner = lexer.new("ab!")

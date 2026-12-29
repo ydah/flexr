@@ -17,6 +17,8 @@ module Flexr
 
       def initialize(lexer, expected)
         @buffer = lexer.buffer
+        @utf8 = lexer.utf8_input?
+        @state = lexer.state
         @start = lexer.byte_pos
         @bol = lexer.beginning_of_line?
         @config = lexer.class.__flexr_config
@@ -32,26 +34,66 @@ module Flexr
         @guard_ids = {}.compare_by_identity
       end
 
-      def find
+      def details
+        replay_input unless @replayed
+        continuation = find if @cursor
+        [continuation, continuation && diagnostic(continuation.suffix)]
+      end
+
+      # The rest of the search does not read the input.
+      def replay_input
+        @replayed = true
         @encoding = Automaton::UTF8.rows(@config.encoding)
         return unless @encoding
 
         prepare_trailers
         prepare_expectations
-        position = start_position
-        prefix, cursor = replay(expand(position))
-        eof = cursor == @buffer.bytesize
-        return if eof && !@buffer.eof_loaded?
+        @prefix, cursor = replay(expand(start_position))
+        @eof = cursor == @buffer.bytesize
+        return if @eof && !@buffer.eof_loaded?
 
-        edges, distances = accepting_paths(prefix)
-        next_bytes = viable_bytes(prefix, edges, distances)
-        suffix = shortest_suffix(prefix, edges, distances)
-        LexError::Continuation.new(byte_pos: cursor, expected_bytes: next_bytes, suffix: suffix, eof: eof)
+        @range = @eof ? [cursor, cursor] : unexpected_range(cursor)
+        @cursor = cursor
+      rescue WorkLimit, CompileError
+        nil
+      end
+
+      def find
+        edges, distances = accepting_paths(@prefix)
+        next_bytes = viable_bytes(@prefix, edges, distances)
+        suffix = shortest_suffix(@prefix, edges, distances)
+        LexError::Continuation.new(byte_pos: @cursor, expected_bytes: next_bytes, suffix: suffix, eof: @eof)
       rescue WorkLimit, CompileError
         nil
       end
 
       private
+
+      def unexpected_range(first)
+        last = first + 1
+        if @utf8
+          # Editor diagnostic ranges cannot split a UTF-8 character.
+          start_limit = [@buffer.base_offset, first - 3].max
+          first -= 1 while first > start_limit && (@buffer.getbyte(first) & 0xc0) == 0x80
+          end_limit = [@buffer.bytesize, first + 4].min
+          last += 1 while last < end_limit && (@buffer.getbyte(last) & 0xc0) == 0x80
+        end
+        @unexpected = @buffer.byteslice(first...last)
+        last = first if @utf8 && !@unexpected.force_encoding(Encoding::UTF_8).valid_encoding?
+        [first, last]
+      end
+
+      def diagnostic(suffix)
+        help = if !@eof && @range.first <= @start
+          "no token can start with #{@unexpected.inspect} here in state :#{@state}"
+        elsif suffix == ""
+          "remove input after the matched prefix"
+        elsif suffix
+          "#{@eof ? 'append' : 'complete the matched prefix with'} #{suffix.inspect}"
+        end
+        message = @eof ? "unexpected end of input" : "unexpected input #{@unexpected.inspect}"
+        Diagnostics.error("FLEXR-E000", message, location: @range, help: help)
+      end
 
       def prepare_trailers
         compiled = {}

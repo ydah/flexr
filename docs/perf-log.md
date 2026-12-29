@@ -1991,3 +1991,20 @@ processes. The machine was busy, with a load average between 30 and 80. The rule
 | 4.4 KB | 10.8 | 1.6 |
 | 18 KB | 20.1 | 1.5 |
 | 70 KB | 60.8 | 1.5 |
+
+## Errors in streams (2026-12-29)
+
+`LexError#continuation` needs a search through the DFA. For a String it ran only when it was read, but for a
+stream it ran for each error, because later reads can discard the bytes. Only the first part of the search
+reads the input: it follows the matched prefix. The lexer now does that part at once and the rest on demand.
+
+CPU milliseconds per error on Ruby 4.0.10 without YJIT, `0d89144` against this change, at a load average near
+30: median and range of five alternating processes. The input is a pipe of 400 bytes with 50 unmatched `!`,
+read with `retain_input: false`. The `on_error` handler returns `:skip` and does not read the error.
+
+| Rule | Before | After |
+| --- | ---: | ---: |
+| `/\p{L}+/` | 230 (227–233) | 0.07 (0.05–0.09) |
+| `/[a-z]+/` | 0.55 (0.51–0.58) | 0.03 (0.03–0.04) |
+
+A handler that reads `continuation` still pays for the search.

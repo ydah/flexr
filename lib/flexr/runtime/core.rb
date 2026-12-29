@@ -305,10 +305,7 @@ module Flexr
     def error!(message)
       details = @__flexr_error_details
       @__flexr_error_details = nil
-      deferred = details if details.is_a?(Proc)
-      continuation, diagnostic = details unless deferred
-      error = LexError.new(message, filename: @filename, byte_pos: @match_start, line: @text_line, text: text,
-                           continuation: continuation, diagnostic: diagnostic, &deferred)
+      error = LexError.new(message, filename: @filename, byte_pos: @match_start, line: @text_line, text: text, &details)
       if @on_error
         action = @on_error.call(error)
         return @pending = nil if action == :skip
@@ -556,47 +553,10 @@ module Flexr
       return unless (@on_error || @error_mode == :raise) && self.class.__flexr_config.backend != :firstmatch
 
       search = ErrorContinuation.new(self, expected)
-      buffer = @buffer
-      start = @position
-      state = self.state
-      build = lambda do
-        continuation = search.find
-        [continuation, continuation && unmatched_input_diagnostic(continuation, buffer, start, state)]
-      end
       source = @__flexr_stable_scan_source
-      source.instance_of?(String) && source.singleton_methods.empty? ? build : build.call
-    end
-
-    def unmatched_input_diagnostic(continuation, buffer, start, state)
-      byte_pos = continuation.byte_pos
-      first = last = byte_pos
-      if continuation.eof
-        message = "unexpected end of input"
-      else
-        last += 1
-        if utf8_input?
-          # Editor diagnostic ranges cannot split a UTF-8 character.
-          start_limit = [buffer.base_offset, byte_pos - 3].max
-          first -= 1 while first > start_limit && (buffer.getbyte(first) & 0xc0) == 0x80
-          end_limit = [buffer.bytesize, first + 4].min
-          last += 1 while last < end_limit && (buffer.getbyte(last) & 0xc0) == 0x80
-        end
-        unexpected = buffer.byteslice(first...last)
-        if utf8_input?
-          unexpected.force_encoding(Encoding::UTF_8)
-          last = first unless unexpected.valid_encoding?
-        end
-        message = "unexpected input #{unexpected.inspect}"
-      end
-      suffix = continuation.suffix
-      help = if unexpected && first <= start
-        "no token can start with #{unexpected.inspect} here in state :#{state}"
-      elsif suffix == ""
-        "remove input after the matched prefix"
-      elsif suffix
-        continuation.eof ? "append #{suffix.inspect}" : "complete the matched prefix with #{suffix.inspect}"
-      end
-      Diagnostics.error("FLEXR-E000", message, location: [first, last], help: help)
+      # Later reads can discard the bytes of a stream.
+      search.replay_input unless source.instance_of?(String) && source.singleton_methods.empty?
+      -> { search.details }
     end
 
     def eof?

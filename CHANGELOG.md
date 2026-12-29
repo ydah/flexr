@@ -13,6 +13,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - Generated `firstmatch` lexers with rules such as `/first/i` or `/distinct/i` scan a String about 6 times as fast, with and without YJIT. Before, one rule with letters that Ruby can match as a ligature, such as `st` as `ﬆ`, kept the whole lexer from its tables. Input that contains such a character, `ß` included, still scans as before. Generate a lexer again to get the change.
 - A `firstmatch` lexer that is defined in Ruby scans a String in linear time with rules such as `/\p{L}+/` or `/[[:alpha:]]+/`. Before, each token read the rest of the input. An input of 70 KB scans about 40 times as fast. Generated lexers already used tables for these rules.
+- A lexer that reads a stream in parts and continues after errors with `on_error` no longer searches for the completion of each error in advance. The search now runs when the handler reads `continuation` or `diagnostic`, as for a String. With a rule such as `/\p{L}+/`, an error took about 230 ms and now takes less than 0.1 ms if the handler reads neither.
 
 ### Fixes
 
