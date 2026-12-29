@@ -15,10 +15,12 @@ module Flexr
       def match(lexer, rule, starting, ending: nil)
         cursor = Cursor.new(lexer, rule, starting, ending, instructions)
         endpoint = replay ? cursor.walk_streamed(entry, starting) : cursor.walk(entry, starting, ending)
+        # Ruby's /i matches the character ﬆ for the pattern st, which the instructions do not.
+        return :folded if replay == :folding && cursor.subject.each_codepoint.any? { |point| point >= 0x80 && Unicode::CaseFold::FULL.key?(point) }
         return unless endpoint
 
         subject = cursor.subject
-        return regexp.match(subject, 0) if replay == :ruby
+        return regexp.match(subject, 0) if %i[ruby folding].include?(replay)
 
         reference = (invalid_eof if cursor.invalid_end?) || regexp
         prefix = ""

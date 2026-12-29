@@ -284,8 +284,9 @@ contract. `:firstmatch` selects the first matching rule in source order,
 even when a later rule could consume more text. Within a rule, alternation
 follows Ruby regexp order. When Flexr can compile an ordered matcher, the lexer
 reads the bytes needed to resolve an earlier alternative before choosing a
-shorter one. Patterns that use Ruby's native case folding can still depend on
-chunk boundaries. Rerun `flexr generate` to update existing lexers.
+shorter one. Rerun `flexr generate` to update existing lexers. A case-insensitive
+pattern with a character that Ruby matches as several, such as `/ß/i`, can read
+the rest of the input first.
 
 Choose `:firstmatch` when rule priority is intentional. The compiler reports
 possible differences from longest-match as `FLEXR-W010`.

@@ -133,7 +133,7 @@ module Flexr
         def program_for(rule, index)
           pattern = rule.patterns.fetch(index)
           ordered = rule.contextual_patterns&.[](index)
-          raise UnsupportedFirstmatch, "firstmatch pattern #{pattern.inspect} has no ordered program" unless ordered
+          raise UnsupportedFirstmatch, "firstmatch pattern #{pattern.inspect} has no ordered program" if ordered.nil? || ordered.replay == :folding
           replay_encoding = ordered.regexp.encoding
           raise UnsupportedFirstmatch, "firstmatch pattern #{pattern.inspect} has #{replay_encoding} replay encoding on #{@encoding} input" unless
             [Encoding::US_ASCII, @encoding].include?(replay_encoding)

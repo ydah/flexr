@@ -156,9 +156,10 @@ module Flexr
           subject, tail = stream_subject(buffer, position)
           match = match_stream_pattern(pattern, subject, reference: reference)
           ensure_stream_limit!(limit, position, match[0].bytesize, rule) if match
-          return match if match && match[0].bytesize < subject.bytesize
+          return match if match && match[0].bytesize < subject.bytesize && !folds_later?(pattern, subject)
           return match if %i[eof invalid].include?(tail)
-          return nil if !match && tail != :incomplete && subject.bytesize >= minimum_match_bytes(pattern) && !(!subject.empty? && possible_start?(pattern, subject))
+          return if !match && tail != :incomplete && subject.bytesize >= minimum_match_bytes(pattern) &&
+            (subject.empty? || !possible_start?(pattern, subject))
           ensure_stream_limit!(limit, position, subject.bytesize, rule) unless match
           @lexer.consume_step!
           return match unless can_refill_match?(buffer)
@@ -220,22 +221,27 @@ module Flexr
       end
 
       def minimum_match_bytes(pattern)
-        ast = stream_ast(pattern)
-        ast ? minimum_ast_bytes(ast) : 1
+        stream_start(pattern).first
       end
 
-      # The syntax tree of a pattern, or nil if its first characters are unknown.
-      def stream_ast(pattern)
-        asts = @stream_asts ||= {}.compare_by_identity
-        return asts[pattern] if asts.key?(pattern)
+      # Whether the next characters can make a match longer that ends before the input that has been read. Other patterns
+      # have instructions that decide this.
+      def folds_later?(pattern, subject)
+        folds = stream_start(pattern).last
+        folds == :pattern || (folds == :input && subject.each_codepoint.any? { |point| Unicode::CaseFold::FULL.key?(point) })
+      end
 
-        asts[pattern] = begin
-          unless posix_pattern?(pattern)
-            Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
-                               max_backreference_expansion: @config.options[:max_backreference_expansion]).parse
-          end
+      # The fewest bytes that a pattern matches, the characters that it can start with, or nil if they are unknown, and
+      # Parser#multiple_folds.
+      def stream_start(pattern)
+        (@stream_starts ||= {}.compare_by_identity)[pattern] ||= begin
+          parser = Regexp::Parser.new(pattern.source, options: pattern.options, encoding: pattern.encoding, unicode: true,
+                                                      max_backreference_expansion: @config.options[:max_backreference_expansion])
+          ast = parser.parse
+          folds = parser.multiple_folds(ast) if @lexer.utf8_input?
+          posix_pattern?(pattern) ? [1, nil, folds] : [minimum_ast_bytes(ast), first_ranges(ast), folds]
         rescue CompileError, RegexpError
-          nil
+          [1, nil, nil]
         end
       end
 
@@ -270,59 +276,48 @@ module Flexr
       end
 
       def possible_start?(pattern, subject)
-        return true unless (ast = stream_ast(pattern))
+        _, starts = stream_start(pattern)
+        return true unless starts
 
-        binary = !@lexer.utf8_input?
-        byte = subject.getbyte(0)
-        first_byte_ranges(ast, binary: binary).any? { |lo, hi| byte.between?(lo, hi) } ||
-          (!binary && (pattern.casefold? || pattern.source.match?(/\(\?[a-z]*i/)) && multiple_fold?(ast, subject.ord))
+        character = subject.ord
+        starts.any? { |lo, hi| character.between?(lo, hi) } ||
+          (@lexer.utf8_input? && (pattern.casefold? || pattern.source.match?(/\(\?[a-z]*i/)) && multiple_fold?(starts, character))
       end
 
       # Ruby's /i also matches ß as ss, and ss as ß. Only the first character of such a fold is compared.
-      def multiple_fold?(ast, character)
-        @fold_groups ||= Unicode::CaseFold::FULL.group_by { |_, target| target.first }.map do |first, folds|
-          Unicode::CaseFold.ranges(first, first) + folds.map { |point, _| [point, point] }
+      def multiple_fold?(starts, character)
+        first = Unicode::CaseFold::FULL[character]&.first || Unicode::CaseFold.table.fetch(character, character)
+        cases = (@multiple_folds ||= {})[first] ||= begin
+          points = Unicode::CaseFold::FULL.filter_map { |point, target| [point, point] if target.first == first }
+          points.empty? ? points : points + Unicode::CaseFold.ranges(first, first)
         end
-        groups = @fold_groups.select { |group| group.any? { |lo, hi| character.between?(lo, hi) } }
-        return false if groups.empty?
-
-        starts = first_byte_ranges(ast, binary: true)
-        groups.flatten(1).any? { |first, last| starts.any? { |lo, hi| lo <= last && first <= hi } }
+        cases.any? { |first_case, last_case| starts.any? { |lo, hi| lo <= last_case && first_case <= hi } }
       end
 
-      def first_byte_ranges(node, binary: false)
+      def first_ranges(node)
         case node
-        when Regexp::AST::Empty, Regexp::AST::Anchor, Regexp::AST::Fail then []
-        when Regexp::AST::ByteRange then [[node.lo, node.hi]]
-        when Regexp::AST::CodepointRange
-          binary ? [[node.lo, node.hi]] : [utf8_first_bytes(node.lo, node.hi)]
+        # In UTF-8 input, a byte of a character can be part of any character.
+        when Regexp::AST::ByteRange then @lexer.utf8_input? && node.hi >= 0x80 ? [[0x80, 0x10ffff]] : [[node.lo, node.hi]]
+        when Regexp::AST::CodepointRange then [[node.lo, node.hi]]
         when Regexp::AST::CharClass
           ranges = node.ranges.flat_map do |range|
             range.first == Regexp::AST::Property ? property_ranges(range, ignorecase: range[3] == true) : [range]
           end
-          ranges = complement_codepoint_ranges(ranges) if node.negated
-          binary ? ranges : ranges.map { |lo, hi| utf8_first_bytes(lo, hi) }
+          node.negated ? complement_codepoint_ranges(ranges) : ranges
         when Regexp::AST::Seq
           ranges = []
           node.children.each do |child|
-            ranges.concat(first_byte_ranges(child, binary: binary))
+            ranges.concat(first_ranges(child))
             break unless nullable?(child)
           end
           ranges
         when Regexp::AST::Alt
-          node.children.flat_map { |child| first_byte_ranges(child, binary: binary) }
+          node.children.flat_map { |child| first_ranges(child) }
         when Regexp::AST::Star, Regexp::AST::Repeat
-          first_byte_ranges(node.child, binary: binary)
+          first_ranges(node.child)
         else
-          first_byte_fallback
+          []
         end
-      end
-
-      # The first byte of a UTF-8 character grows with its codepoint.
-      def utf8_first_bytes(*codepoints) = codepoints.map { |codepoint| [codepoint].pack("U").getbyte(0) }
-
-      def first_byte_fallback
-        []
       end
 
       def nullable?(node)
@@ -356,7 +351,7 @@ module Flexr
 
       def property_ranges(range, ignorecase:)
         ranges = Unicode::Property.ranges(range[2])
-        ranges = Unicode::CaseFold.merge(ranges.flat_map { |lo, hi| Unicode::CaseFold.ranges(lo, hi) }) if ignorecase
+        ranges = Unicode::CaseFold.fold(ranges) if ignorecase
         range[1] ? complement_codepoint_ranges(ranges) : ranges
       end
 

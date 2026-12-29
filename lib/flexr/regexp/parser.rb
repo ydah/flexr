@@ -71,6 +71,19 @@ module Flexr
       # Whether the text of an atomic group at the end depends on longest match.
       def longest_only? = @longest_only
 
+      # Whether Ruby's /i can match one character as several: nil if it cannot, :input if only one of the characters
+      # in CaseFold::FULL in the input can match several characters of the regexp, or :pattern.
+      def multiple_folds(node)
+        return if @folded.empty? || @encoding == Encoding::BINARY
+        return :pattern if @folded.each_key.any? { |item| Unicode::CaseFold::FULL.any? { |point, _| covers?(item, point) } }
+
+        catch(:unknown) do
+          _, _, pairs = neighbors(node)
+          return pairs.any? { |pair| pair.all? { |item| @folded.key?(item) } && multiple_fold(pair) } ? :input : nil
+        end
+        :pattern
+      end
+
       private
 
       # Standalone lexers embed only the parser, for regexps that the generator has verified.
@@ -1062,10 +1075,7 @@ module Flexr
           adjacent_leaves(nodes).last.each do |pair|
             next unless pair.all? { |item| @literals.key?(item) && @folded.key?(item) }
 
-            source, = Unicode::CaseFold::FULL.find do |_, target|
-              covers?(pair.first, target[0]) && covers?(pair.last, target[1])
-            end
-            next unless source
+            next unless (source = multiple_fold(pair))
 
             offenders.concat(pair)
             example ||= [[source].pack("U"), excerpt(pair)]
@@ -1087,6 +1097,33 @@ module Flexr
             "#{lookahead}; keep the action"
         end
         raise unsupported("lazy quantifier where /i can fold one character to several", help)
+      end
+
+      def multiple_fold(pair)
+        source, = Unicode::CaseFold::FULL.find { |_, target| covers?(pair.first, target[0]) && covers?(pair.last, target[1]) }
+        source
+      end
+
+      # The leaves that a node can start with, those that it can end with, every pair of leaves that can be next to each
+      # other, and whether the node can be empty.
+      def neighbors(node)
+        case node
+        when AST::Seq
+          node.children.reduce([[], [], [], true]) do |(first, last, pairs, empty), child|
+            head, tail, inner, nullable = neighbors(child)
+            [empty ? first + head : first, nullable ? last + tail : tail, pairs + inner + last.product(head), empty && nullable]
+          end
+        when AST::Alt
+          parts = node.children.map { |child| neighbors(child) }
+          [0, 1, 2].map { |index| parts.flat_map { |part| part[index] } } << parts.any?(&:last)
+        when AST::Star, AST::Repeat
+          first, last, pairs, nullable = neighbors(node.child)
+          [first, last, pairs + last.product(first), nullable || node.is_a?(AST::Star) || node.minimum.zero?]
+        when AST::NamedCapture then neighbors(node.child)
+        when AST::Empty, AST::Anchor then [[], [], [], true]
+        when AST::ByteRange, AST::CodepointRange, AST::CharClass then [[node], [node], [], false]
+        else throw :unknown
+        end
       end
 
       def leaves(nodes)

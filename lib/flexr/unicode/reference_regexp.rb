@@ -215,7 +215,7 @@ module Flexr
       end
 
       def casefold_ranges(ranges)
-        CaseFold.merge(ranges.flat_map { |lo, hi| CaseFold.ranges(lo, hi) })
+        CaseFold.fold(ranges)
       end
     end
   end

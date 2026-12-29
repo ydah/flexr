@@ -85,6 +85,9 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
     expect(build.call(/a|ab/).accepts.flatten.length).to eq(1)
     expect(build.call(/b/, /^a/).starts.uniq.length).to eq(2)
     expect(build.call(/b/, /a$/).accepts.flatten.count(&:end_anchor)).to eq(1)
+    expect(build.call(/if/i, /[a-z]+/)).not_to be_nil
+    # Ruby's /i matches one character of the input as several of these patterns, or the reverse.
+    [/first/i, /ß/i].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
     [/a\b/, /a(?!b)/, /(?:a$|b)c?/, /\p{Greek}$/].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
     expect(build.call(/a/, followed_by: "b")).to be_nil
     expect(build.call(/a/, after_token: :A)).to be_nil

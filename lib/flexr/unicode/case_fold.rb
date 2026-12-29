@@ -39,30 +39,26 @@ module Flexr
 
       module_function
 
-      def ranges(lo, hi)
-        table = Data.const_defined?(:CASE_FOLD, false) ? Data::CASE_FOLD : {}
-        return [[lo, hi]] if table.empty?
+      def ranges(lo, hi) = fold([[lo, hi]])
 
-        points = {}
+      # Maps characters to the one that stands for all their cases.
+      def table = Data.const_defined?(:CASE_FOLD, false) ? Data::CASE_FOLD : {}
+
+      # Adds the characters that differ only in case.
+      def fold(ranges)
+        ranges = merge(ranges)
+        return ranges if ranges.empty?
+
+        lowest = ranges.first.first
+        highest = ranges.last.last
+        inside = ->(point) { (range = ranges.bsearch { |_, hi| hi >= point }) && range.first <= point }
+        folds = {}
         table.each do |point, folded|
-          next unless point.between?(lo, hi) || folded.between?(lo, hi)
-
-          points[point] = true
-          points[folded] = true
+          folds[folded] = true if (point.between?(lowest, highest) && inside.call(point)) ||
+            (folded.between?(lowest, highest) && inside.call(folded))
         end
-        loop do
-          changed = false
-          table.each do |point, folded|
-            next unless points.key?(point) || points.key?(folded)
-            next if points.key?(point) && points.key?(folded)
-
-            points[point] = true
-            points[folded] = true
-            changed = true
-          end
-          break unless changed
-        end
-        merge([[lo, hi]] + points.keys.map { |point| [point, point] })
+        points = table.flat_map { |point, folded| folds.key?(folded) ? [point, folded] : [] }
+        merge(ranges + points.uniq.map { |point| [point, point] })
       end
 
       def merge(ranges)

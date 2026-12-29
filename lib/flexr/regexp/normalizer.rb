@@ -89,7 +89,7 @@ module Flexr
         ranges = node.ranges.flat_map do |range|
           if range.first == AST::Property
             property_ranges = Unicode::Property.ranges(range[2])
-            property_ranges = property_ranges.flat_map { |lo, hi| Unicode::CaseFold.ranges(lo, hi) } if range[3]
+            property_ranges = Unicode::CaseFold.fold(property_ranges) if range[3]
             range[1] ? complement(property_ranges) : property_ranges
           else
             [range]

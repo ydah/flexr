@@ -10,9 +10,22 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - The JavaScript target and exports accept an action with comments. Before, one comment stopped them.
 - Warnings about an action, such as `FLEXR-W030` for `return`, no longer read its comments and strings when flexr knows the effect of every statement.
 
+### Use case-insensitive rules on streams
+
+These changes are for `firstmatch` lexers that read an IO with `retain_input: false`. Generate a lexer again to get them.
+
+- A case-insensitive rule gives the same tokens for a stream as for a String. Before, `/[0-9]+(?:e[0-9]+)?/i` split `1e5` into three tokens if a chunk of the input ended inside it.
+- A rule such as `/select/i` stops reading as soon as it cannot match. Before, a word such as `say` made the lexer read the whole stream, so a terminal or a socket got no token until it closed.
+- A character that Ruby matches as several under `/i` no longer hides a rule. Before, `/ßa*c/i` did not match `ssaac`, and `/ffa*c/i` did not match `ﬀaac`.
+- `flexr diff` compares `firstmatch` lexers with rules such as `/select/i`.
+
+### Performance
+
+- Generated `firstmatch` lexers use tables for case-insensitive rules too. A small SQL lexer with 12 keywords runs about 6 times as fast, or 8 times with YJIT. Rules in which Ruby matches two letters as one character, such as the `st` of `/first/i`, still try one rule after another.
+- Case-insensitive rules with a Unicode property, such as `/\p{L}+/i`, compile faster.
+
 ### Fixes
 
-- A `firstmatch` lexer that reads a stream with `retain_input: false` matches one character as several under `/i`, as it does for a String. Before, `/ßa*c/i` did not match `ssaac`, and `/ffa*c/i` did not match `ﬀaac`.
 - An emitted value that contains the name of a runtime method, as in `emit :KEYWORD, "delegate"`, no longer stops the JavaScript target and exports or adds unused code to standalone lexers.
 - `flexr import` ends with an error that names `--draft` when it cannot translate the whole file, such as a Rexical file with `inner` code. Before, it printed only warnings and wrote nothing.
 - `flexr certify` reports a wrong option like the other commands. Before, the error showed the name of a Ruby class.

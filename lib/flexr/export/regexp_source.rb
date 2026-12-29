@@ -68,7 +68,7 @@ module Flexr
       # Written as code points because each engine has its own Unicode tables.
       def self.property(negated, name, fold)
         ranges = Unicode::Property.ranges(name)
-        ranges = ranges.flat_map { |lo, hi| Unicode::CaseFold.ranges(lo, hi) } if fold
+        ranges = Unicode::CaseFold.fold(ranges) if fold
         negated ? complement(ranges) : ranges
       end
 

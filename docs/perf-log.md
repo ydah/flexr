@@ -1936,3 +1936,23 @@ comment on another channel.
 
 About 690 random lexers matched `1fccf66` and the runtime lexer. Locations, trivia, and parallel tokens
 also matched for array, struct, and yield tokens.
+
+## Case-insensitive firstmatch rules (2026-12-29)
+
+`firstmatch` had no ordered instructions for a rule with `/i`, because Ruby can match one character as
+several there, such as `ß` as `ss`. Such a rule kept the whole lexer from the generated tables, and on a
+stream it read the rest of the input when it did not match. The parser now tells which rules can take
+part in such a match. The others get instructions and tables like a rule without `/i`.
+
+CPU nanoseconds per token on Ruby 4.0.10, `ce9feb5` against this change, at a load average near 30:
+median and range of five alternating processes without JIT, and of three with YJIT. The input is 26 KB of
+SQL, and the generated lexer has 12 keywords with `/i`.
+
+| Input | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| String | 1,130 (1,020–1,360) | 130 (120–130) | 3,080 (2,780–3,350) | 470 (440–580) |
+| Stream | 8,370 (7,960–9,150) | 9,430 (8,810–10,520) | 11,080 (9,570–11,920) | 12,160 (11,370–14,640) |
+
+A stream is slower because the instructions decide byte by byte when to stop reading. About 1,200 random
+rules gave the same tokens as Ruby for a String and for a stream in chunks of one byte, in runtime and
+generated lexers.

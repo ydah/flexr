@@ -29,10 +29,22 @@ RSpec.describe "Firstmatch lexers on input that is read in parts" do
     expect(stream(lexer(/ßa*c/), "ssc").tokens).to eq([[:OTHER, "s"], [:OTHER, "s"], [:OTHER, "c"]])
   end
 
+  it "continues a match whose next characters are in a later part, as for a String" do
+    {
+      /[0-9]+(?:e[+-]?[0-9]+)?/i => %w[1e+55 1ex 1e+x 12], /select(?: all)?/i => ["SELECT ALL", "Select al", "selec"],
+      /a(?:bc)?|ß/i => %w[abc abd ss], /first(?: last)?/i => ["ﬁrﬆ laﬆ", "FIRST LASX", "ﬁrst x"], /(?:a*b?)*c/i => %w[aabbac aab],
+      /(?:a|ab)(?:c|bcd)?/i => %w[abcd abce], /(?:a?){2}b$/i => %W[aab\nb aabc], /a.?c?$/i => %W[abc\n a\nc],
+      /(?-i:k)k\u{212a}*/i => %w[kKKk KkK], /[^s]st/i => %w[aﬆ ast sst], /a(?=bc)/i => %w[abc abd ABC], /[a-f]+x?/i => %w[abcdefX abg]
+    }.each do |pattern, inputs|
+      type = lexer(pattern)
+      inputs.each { |input| expect(stream(type, input).tokens).to eq(type.new(input).tokens), "#{pattern.inspect} on #{input}" }
+    end
+  end
+
   # Each pattern with characters that can start it, and characters that cannot.
   {
-    /éb*c/ => %w[é aあ], /[^\p{L}]b*c/ => ["1、", "aé"], /(?:あ|a)b*c/ => %w[あa bé],
-    /sb*c/i => %w[sSſß aé], /ßb*c/i => %w[ßẞsSſ aあ], /éb*c/i => %w[éÉ sbあ], /[^a-yé]b*c/i => ["zあ😀\u{10ffff}", "b"],
+    /stb*c/i => %w[ﬆ saé], /éb*c/ => %w[é aあ], /[^\p{L}]b*c/ => ["1、", "aé"], /(?:あ|a)b*c/ => %w[あa bé],
+    /sb*c/i => %w[sSſ aéß], /ßb*c/i => %w[ßẞsSſ aあ], /éb*c/i => %w[éÉ sbあ], /[^a-yé]b*c/i => ["zあ😀\u{10ffff}", "b"],
     /\p{Lu}b*c/i => ["AÉaé", "1、"], /\P{L}b*c/i => ["1、", "a"], /[ࠀ-\u{ffff}]b*c/i => ["ࠀあ\u{ffff}", "b߿"]
   }.each do |pattern, (starts, others)|
     it "reads on for #{pattern.inspect} only after a character that can start it" do

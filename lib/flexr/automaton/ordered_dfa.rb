@@ -26,7 +26,7 @@ module Flexr
         condition, = rule.pattern_conditions
         plan = rule.contextual_patterns&.first
         # Flexr's own matcher selects the text before it checks a final $.
-        rule.patterns.one? && !rule.trailing && !rule.after_token && !rule.not_after_token && !!plan&.replay &&
+        rule.patterns.one? && !rule.trailing && !rule.after_token && !rule.not_after_token && %i[ruby vendored].include?(plan&.replay) &&
           (!condition.end_anchor || (condition.end_anchor == true && plan.replay == :ruby)) &&
           plan.instructions.all? { |kind, *| OPCODES.include?(kind) }
       end

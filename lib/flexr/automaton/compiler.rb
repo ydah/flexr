@@ -39,6 +39,7 @@ module Flexr
         @used_prebuilt_properties = false
         @regexp_asts = {}
         @longest_only = {}.compare_by_identity
+        @multiple_folds = {}.compare_by_identity
         @differences = {}
         @empty_absence_rules = {}
         @priorities = @spec.rules.to_h { |rule| [rule.index, rule.priority] }
@@ -623,14 +624,14 @@ module Flexr
           return if @spec.encoding == Encoding::BINARY
         else
           return unless regexp.encoding == Encoding::US_ASCII || regexp.encoding == @spec.encoding
-          # Ruby's ignorecase can match multiple characters for one codepoint.
-          return if regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/)
-          return if !@retain_firstmatch_order && simple_byte_repeat?(ast)
+          return if @multiple_folds[ast] == :pattern
+          return if !@retain_firstmatch_order && !@multiple_folds[ast] && simple_byte_repeat?(ast)
         end
 
         plan = catch(:firstmatch_instruction_limit) do
           prepare_contextual_regexp(rule, regexp, ast, replay: reference ? :vendored : :ruby)
         end
+        plan = plan.with(replay: :folding) if plan && @multiple_folds[ast]
         (rule.contextual_patterns ||= [])[index] = plan if plan
       end
 
@@ -806,7 +807,10 @@ module Flexr
         @regexp_asts[regexp] ||= begin
           parser = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: encoding,
                                       unicode: @spec.options[:unicode] == true, max_backreference_expansion: backreference_limit)
-          parser.parse.tap { |ast| @longest_only[ast] = true if parser.longest_only? }
+          parser.parse.tap do |ast|
+            @longest_only[ast] = true if parser.longest_only?
+            @multiple_folds[ast] = parser.multiple_folds(ast) if @spec.backend == :firstmatch
+          end
         end
       end
 
