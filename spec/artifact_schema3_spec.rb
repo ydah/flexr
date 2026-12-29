@@ -95,6 +95,21 @@ RSpec.describe "artifact schema 3" do
     end
   end
 
+  it "rejects recorded capabilities that are not a list of names" do
+    with_spec(capture_lexer) do |path, directory|
+      output = File.join(directory, "lexer.rb")
+      generated = Flexr::Generator.new(path, output: output).generate
+      ["nil", '["captures"]'].each do |value|
+        File.write(output, generated.sub(/capabilities: \[:captures.*?\]/) { "capabilities: #{value}" })
+
+        code, message, note = load_failure(output).lines.map(&:chomp)
+        expect(code).to eq("FLEXR-E020")
+        expect(message).to eq("generated artifact is incompatible with this runtime")
+        expect(note).to eq("capabilities=#{value}")
+      end
+    end
+  end
+
   it "reports missing optional rule-selection capabilities" do
     with_spec(capture_lexer) do |path, directory|
       output = File.join(directory, "lexer.rb")

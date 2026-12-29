@@ -411,6 +411,10 @@ RSpec.describe "adversarial boundary coverage" do
 
     expect { Class.new(Flexr::Lexer).state(:missing) }.to raise_error(ArgumentError, /block/)
     expect { Class.new(Flexr::Lexer).state(&:itself) }.to raise_error(ArgumentError, /name/)
+    expect { Class.new(Flexr::Lexer).all_states }.to raise_error(ArgumentError, "all_states requires a block")
+    [-> { lexer_class.__flexr_bind_generated_action(0, proc {}) }, -> { lexer_class.__flexr_bind_generated_eof(:initial, proc {}) }].each do |bind|
+      expect(&bind).to raise_error(Flexr::FrozenSpecificationError, "generated actions can only be bound on a generated lexer")
+    end
     expect { Class.new(Flexr::Lexer).token_kind(:invalid) }.to raise_error(ArgumentError, /token_kind/)
     expect { Class.new(Flexr::Lexer).encoding(Encoding::US_ASCII) }
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-E011") }
