@@ -243,6 +243,7 @@ module Flexr
         token_filters: token_filters, stable_scan: stable_scan, batch_actions: batch,
         struct_tokens: effective_token_kind(parsed) == :struct,
         deferred_acceleration: deferred_acceleration, ordered: @ordered_tables,
+        multiple_folds: @ordered_tables && @ordered.rules.any? { |rule| rule.contextual_patterns&.any? { |plan| plan&.replay == :folding } },
         binary: parsed.config[:encoding] == Encoding::BINARY
       )
       scanner = @legacy_ruby.lower(scanner) if @legacy_ruby

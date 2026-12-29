@@ -1956,3 +1956,21 @@ SQL, and the generated lexer has 12 keywords with `/i`.
 A stream is slower because the instructions decide byte by byte when to stop reading. About 1,200 random
 rules gave the same tokens as Ruby for a String and for a stream in chunks of one byte, in runtime and
 generated lexers.
+
+## Tables for rules that match a ligature (2026-12-29)
+
+A rule such as `/first/i` still kept a generated `firstmatch` lexer from its tables, because Ruby also
+matches `ﬁrﬆ` for it. Only the 104 characters with a multi-character case fold can match that way. The
+lexer now looks for them once in each input and uses the tables if there are none.
+
+CPU nanoseconds per token on Ruby 4.0.10, `a187bb8` against this change, at a load average near 25: median
+and range of five processes. The input is 26 KB of SQL, and the lexer has five keywords with `/i`, among
+them `first` and `distinct`. The other two inputs end each line with `é` or `ß`.
+
+| Input | YJIT, before | YJIT, after | No JIT, before | No JIT, after |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII | 880 (860–900) | 130 (120–140) | 2,830 (2,720–2,990) | 470 (460–520) |
+| With `é` | 1,100 (1,080–1,110) | 170 (160–170) | 3,390 (3,140–3,760) | 520 (510–670) |
+| With `ß` | 1,120 (1,090–1,190) | 950 (930–990) | 2,980 (2,770–3,190) | 2,740 (2,710–2,790) |
+
+The last input still tries the rules in order. Streams with `retain_input: false` do not use the tables.

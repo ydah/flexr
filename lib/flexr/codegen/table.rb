@@ -37,10 +37,11 @@ module Flexr
 
       def source(indent: "  ", direct: false, shortest_states: nil, parser_contexts: false, profile: nil,
                  token_filters: false, stable_scan: false, batch_actions: nil, struct_tokens: false,
-                 deferred_acceleration: false, ordered: false, binary: false)
+                 deferred_acceleration: false, ordered: false, multiple_folds: false, binary: false)
         @binary = binary
+        @stable_source = multiple_folds ? "@generated_scanner && __flexr_generated_unfolded_source" : "@__flexr_stable_scan_source"
         memoized_body = compiled.machines.values.any?(&:backup_memo_states)
-        lines = []
+        lines = multiple_folds ? unfolded_source(indent) : []
         if stable_scan
           stable_layout = if direct then :direct
           elsif Automaton::BackendCostModel.small?(compiled) then :rows
@@ -143,7 +144,7 @@ module Flexr
           lines << "#{indent}  end"
         end
         # Ordered tables can read past the token, so limits on the text of a rule need the rules in order.
-        limited = " && !scan_steps_guarded? && !token_limit_required?" if ordered
+        limited = " && !scan_steps_guarded? && !token_limit_required?#{' && __flexr_generated_unfolded_source' if multiple_folds}" if ordered
         lines << "#{indent}  return (@interpreter ||= Flexr::Runtime::Interpreter.new(self)).scan unless #{scan_cache}#{limited}"
         lines << "#{indent}  position = byte_pos"
         lines << "#{indent}  return nil unless valid_utf8_at?(position)"
@@ -784,7 +785,7 @@ module Flexr
                            :FLEXR_BATCH_VALUES, :FLEXR_BATCH_SCAN_SOURCE
 
           def __flexr_generated_token_batch
-            source = @__flexr_stable_scan_source
+            source = #{@stable_source}
             return unless self.class.equal?(FLEXR_BATCH_OWNER) && @generated_scanner && @position.zero? && source &&
               @stable_input_end >= 128#{lookahead_guard} &&
               @state == :initial && #{token_kinds}#{raising_guard} && !@max_steps && !@cancellation && !@token_limit_required &&
@@ -899,6 +900,28 @@ module Flexr
         ["def self.__flexr_set_compiled!(compiled)", "  @__flexr_generated_tables = nil", "  super", "end", ""]
       end
 
+      def unfolded_source(indent)
+        points = Unicode::CaseFold::FULL.keys.sort.slice_when { |point, following| following != point + 1 }
+        characters = points.map { |run| run.values_at(0, -1).uniq.map { |point| format('\u%04x', point) }.join("-") }.join
+        <<~RUBY.lines(chomp: true).map { |line| line.empty? ? line : indent + line }
+          FLEXR_MULTIPLE_FOLDS = /[#{characters}]/
+          private_constant :FLEXR_MULTIPLE_FOLDS
+
+          # The input, unless Ruby's /i can match one of its characters as several, which the tables cannot do.
+          # After such an input, this lexer always tries the rules in order.
+          def __flexr_generated_unfolded_source
+            source = @__flexr_stable_scan_source
+            return source if !source || @__flexr_unfolded_source.equal?(source)
+
+            if source.ascii_only? || (@valid_utf8_input && source.encoding == Encoding::UTF_8 && !source.match?(FLEXR_MULTIPLE_FOLDS))
+              return @__flexr_unfolded_source = source
+            end
+            @generated_scanner = false
+            nil
+          end
+        RUBY
+      end
+
       def stable_scan_source(indent, layout, memoized, token_filters, shortest_states)
         locals, tables = STABLE_LAYOUTS.fetch(layout)
         winner = "entries.first&.rule_index"
@@ -947,7 +970,7 @@ module Flexr
           # Scans, runs actions, and tracks locations until a token, keeping skipped tokens in this loop.
           # Returns false where next_token has to take over, such as at EOF or without a match.
           def __flexr_generated_next_token
-            source = @__flexr_stable_scan_source
+            source = #{@stable_source}
             return false unless @generated_scanner && source#{" && !@on_error" unless recoverable?}
             unless @__flexr_generated_checked_source.equal?(source)
               return false unless @valid_utf8_input#{" && @error_mode == :raise" unless recoverable?} && !@max_steps && !@cancellation &&

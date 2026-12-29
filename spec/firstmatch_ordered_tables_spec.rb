@@ -64,6 +64,25 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
     expect(lexer.new("axb").next_token(expect: [:WORD])).to eq([:WORD, "axb"])
   end
 
+  it "uses the tables of a rule that matches one character as several unless the input has such a character" do
+    lexer = generate("OrderedFolds", "(?i:first)  emit :FIRST\n(?i:off?)  emit :OFF\n[a-z]+  emit :WORD\n(?m:.)  emit :OTHER")
+    plain = "First offs é firs OF " * 10
+    folds = "ﬁrﬆ oﬀ FIRSTﬅ firﬅ "
+    kinds = { "First" => :FIRST, "off" => :OFF, "OF" => :OFF, "s" => :WORD, "firs" => :WORD, " " => :OTHER, "é" => :OTHER,
+              "ﬁrﬆ" => :FIRST, "o" => :WORD, "ﬀ" => :OTHER, "FIRST" => :FIRST, "ﬅ" => :OTHER, "firﬅ" => :FIRST }
+    expected = ->(input) { input.scan(/(?i:first|off?)|[a-z]+|./m).map { |text| [kinds.fetch(text), text] } }
+
+    [plain, folds, plain + folds].each do |input|
+      tokens = expected.call(input)
+      expect(lexer.new(input).tokens).to eq(tokens)
+      expect(lexer.new(StringIO.new(input), chunk_size: 1, retain_input: false).tokens).to eq(tokens)
+      scanner = lexer.new(input)
+      expect(Array.new(tokens.length + 1) { scanner.next_token }).to eq([*tokens, nil])
+    end
+    expect(lexer.new(plain).__send__(:__flexr_generated_token_batch)).to eq(expected.call(plain))
+    expect(lexer.new(plain + folds).__send__(:__flexr_generated_token_batch)).to be_nil
+  end
+
   it "limits the size of tokens, not of the text that a longer attempt reads" do
     lexer = generate("OrderedLimit", "a+b  emit :LONG\na  emit :A")
 
@@ -86,8 +105,9 @@ RSpec.describe "Generated firstmatch lexers with tables in rule order" do
     expect(build.call(/b/, /^a/).starts.uniq.length).to eq(2)
     expect(build.call(/b/, /a$/).accepts.flatten.count(&:end_anchor)).to eq(1)
     expect(build.call(/if/i, /[a-z]+/)).not_to be_nil
-    # Ruby's /i matches one character of the input as several of these patterns, or the reverse.
-    [/first/i, /ß/i].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
+    expect(build.call(/first/i, /[a-z]+/)).not_to be_nil
+    # Ruby's /i matches the input ss for this pattern.
+    expect(build.call(/b/, /ß/i)).to be_nil
     [/a\b/, /a(?!b)/, /(?:a$|b)c?/, /\p{Greek}$/].each { |pattern| expect(build.call(/b/, pattern)).to be_nil }
     expect(build.call(/a/, followed_by: "b")).to be_nil
     expect(build.call(/a/, after_token: :A)).to be_nil

@@ -16,7 +16,8 @@ module Flexr
       State = Data.define(:threads, :kept, :labels)
       private_constant :STATE_LIMIT, :OPCODES, :LINE_FEED, :State
 
-      # Returns nil if a rule needs more than its ordered program, or if the tables would be large.
+      # Returns nil if a rule needs more than its ordered program, or if the tables would be large. The tables of
+      # a rule with the replay :folding are for input without the characters in Unicode::CaseFold::FULL.
       def self.build(rules)
         rules = rules.sort_by(&:index)
         new(rules).build if rules.any? && rules.all? { |rule| program?(rule) }
@@ -26,7 +27,7 @@ module Flexr
         condition, = rule.pattern_conditions
         plan = rule.contextual_patterns&.first
         # Flexr's own matcher selects the text before it checks a final $.
-        rule.patterns.one? && !rule.trailing && !rule.after_token && !rule.not_after_token && %i[ruby vendored].include?(plan&.replay) &&
+        rule.patterns.one? && !rule.trailing && !rule.after_token && !rule.not_after_token && %i[ruby vendored folding].include?(plan&.replay) &&
           (!condition.end_anchor || (condition.end_anchor == true && plan.replay == :ruby)) &&
           plan.instructions.all? { |kind, *| OPCODES.include?(kind) }
       end

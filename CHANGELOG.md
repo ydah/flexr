@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Performance
+
+- Generated `firstmatch` lexers with rules such as `/first/i` or `/distinct/i` scan a String about 6 times as fast, with and without YJIT. Before, one rule with letters that Ruby can match as a ligature, such as `st` as `ﬆ`, kept the whole lexer from its tables. Input that contains such a character, `ß` included, still scans as before. Generate a lexer again to get the change.
+
 ## [4.12.0](https://github.com/ydah/flexr/compare/v4.11.0...v4.12.0) - 2026-12-29
 
 ### Use case-insensitive rules on streams
