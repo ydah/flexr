@@ -54,6 +54,26 @@ RSpec.describe "tagged capture scanning" do
     expect(lexer.new("ababéc").tokens).to eq([[:CAPTURE, {all: "ababéc", last: "c"}]])
   end
 
+  it "delegates a capture and keeps the encoding of binary captures without backtracking" do
+    child = Class.new(Flexr::Lexer) { rule(/./) { emit :CHILD } }
+    lexer = Class.new(Flexr::Lexer) do
+      rule(/<(?<body>(?:(?:a|ab|b){1,2}|é){1,3})(?<rest>c?)>/) { delegate child, capture: :body }
+      rule(/!(?<absent>x)?(?:(?:a|ab|b){1,2}|é){1,3}c?/) { delegate(child, capture: :absent) || emit(:NONE, captures) }
+      rule(/\((?<whole>(?:(?:a|ab|b){1,2}|é){1,3}c?)\)/) { delegate child, capture: :missing }
+    end
+    expect(lexer.compile!.rules.map(&:tagged_capture_programs)).to all(include(an_object_responding_to(:cursor)))
+    expect(lexer.new("<éabc>").tokens).to eq([[:CHILD, "é"], [:CHILD, "a"], [:CHILD, "b"]])
+    expect(lexer.new("!ab").tokens).to eq([[:NONE, { absent: nil }]])
+    expect { lexer.new("(ab)").tokens }.to raise_error(ArgumentError, "unknown delegated capture :missing")
+
+    binary = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule(/(?<bytes>(?:(?:a|a\xff|\xff){1,2}|b){1,3}c?)/n) { emit :BYTES, captures }
+    end
+    expect(binary.compile!.rules.first.tagged_capture_programs).to include(an_object_responding_to(:cursor))
+    expect(binary.new("a\xffb".b).tokens).to eq([[:BYTES, { bytes: "a\xffb".b }]])
+  end
+
   it "replays the selected body if a rule action changes the mutable input" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/(?<left>ab|a)(?<right>[bc]?)/) do
