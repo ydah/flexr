@@ -258,6 +258,44 @@ RSpec.describe "keyword tables" do
     end
   end
 
+  {
+    "covers each literal" => ["", "[a-z]+  emit :IDENT", ["FLEXR-I003"]],
+    "needs trailing context" => ["", "[a-z]+/;  emit :IDENT", []],
+    "matches only at the start of a line" => ["", "^[a-z]+  emit :IDENT", []],
+    "matches only at the end of a line" => ["", "[a-z]+$  emit :IDENT", []],
+    "is on another channel" => ["", "[a-z]+  [channel: :names] emit :IDENT", []],
+    "is skipped" => ["", "[a-z]+  skip", []],
+    "covers one of the literals" => ["", "i[a-z]*  emit :IDENT", []],
+    "shares its token with another rule" => ["", "[a-z]+  emit :IDENT\n[0-9]+  emit :IDENT", []],
+    "has a keyword table" => ["%keywords IDENT \"while\"", "[a-z]+  emit :IDENT", []]
+  }.each do |condition, (declaration, rule, expected)|
+    it "suggests grouping #{expected.empty? ? 'nothing' : 'literals'} when the identifier rule #{condition}" do
+      code = "#{declaration}\n%%\n\"if\"  emit :IF\n\"else\"  emit :ELSE\n#{rule}\n%%\nclass KeywordLexer < Flexr::Lexer\nend\n"
+      with_spec(code) do |path, _directory|
+        status, out, err = run_cli("check", path, "--format", "json")
+        expect(status).to eq(0), err
+        expect(JSON.parse(out).map { |item| item.fetch("code") } & ["FLEXR-I003"]).to eq(expected)
+      end
+    end
+  end
+
+  {
+    "needs trailing context" => ["\"if\"/;  emit :SPECIAL", "[a-z]+  emit :IDENT"],
+    "matches only at the start of a line" => ["^if  emit :SPECIAL", "[a-z]+  emit :IDENT"],
+    "matches only at the end of a line" => ["if$  emit :SPECIAL", "[a-z]+  emit :IDENT"],
+    "is missing from one of the states" => ["\"if\"  emit :SPECIAL", "<*>[a-z]+  emit :IDENT"],
+    "is shorter than the identifier with its trailing context" => ["\"if\"  emit :SPECIAL", "[a-z]+/;  emit :IDENT"]
+  }.each do |condition, rules|
+    it "does not report a keyword when the competing rule #{condition}" do
+      code = "%x other\n%keywords IDENT \"if\"\n%%\n#{rules.join("\n")}\n%%\nclass KeywordLexer < Flexr::Lexer\nend\n"
+      with_spec(code) do |path, _directory|
+        status, out, err = run_cli("check", path, "--format", "json")
+        expect(status).to eq(0), err
+        expect(JSON.parse(out)).not_to include(hash_including("code" => "FLEXR-W022"))
+      end
+    end
+  end
+
   it "suggests grouping consecutive literal rules covered by the same identifier" do
     code = <<~RUBY
       %%

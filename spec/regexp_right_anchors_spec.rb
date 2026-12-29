@@ -14,6 +14,24 @@ RSpec.describe "regexp right anchors" do
     end
   end
 
+  it "tells a line feed from the characters next to it" do
+    patterns = [/a$/, /^a/, /a\Z/, /a(?!$)/, /(?<!^)a/, /a./, /a(?=\R)/, /(?<=\n)a/]
+    neighbors = ["", "\t", "\n", "\v", "\f", "\r", "\0", "\u0085", "\u2028"]
+    inputs = %w[a ba].product(neighbors, ["", "a"]).map(&:join)
+
+    patterns.each do |pattern|
+      recognizer = Class.new(Flexr::Lexer) { rule(pattern, emit: :A) }.recognizer
+      inputs.each do |input|
+        input.length.times do |index|
+          match = /\G(?:#{pattern.source})/.match(input, index)
+          offset = input[0, index].bytesize
+          expected = [:A, offset + match[0].bytesize] if match
+          expect(recognizer.match(input, offset)).to eq(expected), "#{pattern.inspect} on #{input.inspect} at #{index}"
+        end
+      end
+    end
+  end
+
   it "only accepts a final LF for the soft source end" do
     %i[table firstmatch].each do |mode|
       lexer = Class.new(Flexr::Lexer) do
