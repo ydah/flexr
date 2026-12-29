@@ -25,6 +25,25 @@ RSpec.describe "flexr dot" do
     expect(dot).to include('label="initial_1\\naccept=0"')
   end
 
+  it "shows the condition under which a state accepts" do
+    path = File.join(Dir.tmpdir, "flexr-dot-condition-#{Process.pid}.flexr")
+    labels = lambda do |*patterns|
+      rules = patterns.each_with_index.map { |pattern, index| "#{pattern}  emit :T#{index}" }
+      File.binwrite(path, ["%%", *rules, "%%", "class DotConditionLexer < Flexr::Lexer", "end", ""].join("\n"))
+      status, dot, errors = run_dot(path)
+      expect(status).to eq(0), errors
+      dot.scan(/accept=(.*?)"/).flatten.uniq
+    end
+
+    expect(labels.call("^a", "b$", '\R', "^c$")).to contain_exactly(
+      "0 (line start)", "1 (next = EOF or LF)", "2", "2 (next = EOF or byte other than LF)",
+      "3 (line start) (next = EOF or LF)"
+    )
+    expect(labels.call("a(?=b)", "c")).to contain_exactly("0 (lookahead)", "1")
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
   it "keeps state names in quoted node IDs and escapes them" do
     source = <<~RUBY
       %emits A

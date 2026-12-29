@@ -372,6 +372,8 @@ flexr dot calc.flexr > calc.dot
 dot -Tsvg calc.dot -o calc.svg
 ```
 
+An accepting state shows the index of its rule and, in parentheses, the condition for the match, such as `(line start)` for `^` or `(next = EOF or LF)` for `$`.
+
 Follow the digit transition to find the loop that accepts a multi-digit integer. The next non-digit ends the number and remains available to the next rule. For a large lexer, start with `explain` and a trace of one input before inspecting the graph.
 
 ## The generated lexer

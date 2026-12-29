@@ -611,7 +611,7 @@ module Flexr
             rule = compiled.rules.fetch(acceptance.rule_index)
             pattern = rule.patterns.fetch(acceptance.pattern_index)
             description = pattern.is_a?(Pattern) ? "#{rule.index} #{pattern.inspect}" : rule.index
-            "#{description}#{channel_label(rule)}#{priority_label(rule)}#{next_byte_label(acceptance)}"
+            "#{description}#{channel_label(rule)}#{priority_label(rule)}#{' (line start)' if acceptance.bol_only}#{next_byte_label(acceptance)}"
           end.uniq.join(",")
           label = "#{node_name}\naccept=#{label}" unless label.empty?
           attributes = dot_node_attributes(label, accepting: accepting, accelerated: accelerated_states[state])
@@ -626,10 +626,10 @@ module Flexr
     end
 
     def next_byte_label(acceptance)
-      mask = acceptance.end_anchor
-      return " (lookahead)" if mask.is_a?(Automaton::Lookahead)
-      return "" unless mask.is_a?(Integer)
+      return unless acceptance.end_anchor
+      return " (lookahead)" if acceptance.end_anchor.is_a?(Automaton::Lookahead)
 
+      mask = Automaton::EndContext.mask(acceptance.end_anchor)
       names = []
       names << "EOF" if mask.anybits?(Automaton::EndContext::EOF)
       names << "LF" if mask.anybits?(Automaton::EndContext::LF)
