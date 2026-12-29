@@ -225,6 +225,52 @@ RSpec.describe "incremental lexing" do
     expect(revised.tokens.last).to equal(original.tokens.last)
   end
 
+  %i[array struct].each do |kind|
+    it "restores line starts, preceding text, states, and previous tokens for #{kind} tokens" do
+      lexer = Class.new(Flexr::Lexer) do
+        token_kind kind
+        rule(/^#[a-z]*/, emit: :HEAD)
+        rule(/(?<=a)b/, emit: :AFTER_A)
+        rule(/a\b/, emit: :END_A)
+        rule(/[a-z]+$/, emit: :LAST)
+        rule("a", followed_by: /b*c/, emit: :AHEAD)
+        rule("/", after_token: %i[AFTER_A LAST LETTER], emit: :DIV)
+        rule(%r{/[^/\n]*/}, not_after_token: %i[AFTER_A LAST LETTER], emit: :REGEXP)
+        rule("(") do
+          push :inner
+          emit :OPEN
+        end
+        rule(/[a-z]/, emit: :LETTER)
+        rule(/é+/, emit: :WIDE)
+        rule(/[ \n]/, skip: true)
+        state(:inner) do
+          rule(")") do
+            pop
+            emit :CLOSE
+          end
+          rule("(") do
+            push :inner
+            emit :OPEN
+          end
+          rule(/^b/, emit: :INNER_START)
+          rule(/[^()]/, emit: :INNER)
+        end
+      end
+      random = Random.new(1)
+      text = ->(size) { Array.new(random.rand(size)) { %W[a b c # / ( ) \n é ab abc].sample(random: random) }.join }
+
+      150.times do
+        current = lexer.incremental(text.call(14), pure_actions: true, error_mode: :token)
+        6.times do
+          input = current.input
+          first, last = Array.new(2) { input[0, random.rand(input.length + 1)].bytesize }.sort
+          current = current.relex(edit(first, last, text.call(3)))
+          expect(current.tokens.to_a).to eq(lexer.new(current.input, error_mode: :token).tokens), [input, first, last, current.input].inspect
+        end
+      end
+    end
+  end
+
   it "runs arbitrary rule actions for the entire revised document" do
     calls = []
     lexer = Class.new(Flexr::Lexer) do
