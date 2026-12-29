@@ -42,6 +42,23 @@ RSpec.describe "Unicode POSIX and property matching" do
     end
   end
 
+  it "starts and ends every range of a POSIX class and of word boundaries where Ruby does" do
+    skip "Ruby has another Unicode version" unless RbConfig::CONFIG["UNICODE_VERSION"] == Flexr::Unicode::VERSION
+
+    property = Flexr::Unicode::Property
+    names = %w[alnum alpha blank cntrl digit graph lower print punct space upper word xdigit].flat_map { |name| [name, "^#{name}"] }
+    classes = names.to_h { |name| [/(?<=!)[[:#{name}:]](?=\n)/, property.ranges("POSIX_#{name}")] }
+    classes[/(?<=!)\b.(?=\n)/] = property.boundary_word_ranges
+    edges = classes.values.flatten(1).flat_map { |first, last| [first - 1, first, last, last + 1] }.uniq
+    edges.select! { |codepoint| codepoint.between?(0, 0x10ffff) && !codepoint.between?(0xd800, 0xdfff) }
+    text = edges.map { |codepoint| "!#{[codepoint].pack('U')}\n" }.join
+
+    classes.each do |pattern, ranges|
+      members = edges.select { |codepoint| ranges.bsearch { |_, last| last >= codepoint }&.first&.<=(codepoint) }
+      expect(members).to eq(text.scan(pattern).map(&:ord)), pattern.source
+    end
+  end
+
   it "uses the vendored UCD as the POSIX and property oracle" do
     cases = [
       [/[[:alpha:]]/, [0x345].pack("U")],
