@@ -52,11 +52,12 @@ module Flexr
       def tokenize_like(actual, expected, state: :initial)
         state = state_name(state)
         left, right = [expected, actual].map { |lexer| Source::SemanticDiff::Input.from_lexer(lexer) }
-        raise ArgumentError, "unknown lexer state #{state.inspect}" unless
-          left.compiled.machines.key?(state) || right.compiled.machines.key?(state)
+        stateless = { expected => left, actual => right }.reject { |_, input| input.compiled.machines.key?(state) }.keys
+        raise ArgumentError, "unknown lexer state #{state.inspect}" if ([expected, actual] - stateless).empty?
 
         result = Source::SemanticDiff.new(left, right, limit: SEARCH_LIMIT).states([state]).first.result
         detail = "#{witness(result)}\n  expected selection #{selection(result.left)}\n  actual selection #{selection(result.right)}" if result.input
+        detail = "#{stateless.first} has no state #{state.inspect}" unless stateless.empty?
         assertion(result, "expected #{actual} to tokenize like #{expected} in state #{state.inspect}",
                   "expected #{actual} to tokenize differently from #{expected} in state #{state.inspect}", detail)
       end

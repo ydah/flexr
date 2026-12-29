@@ -9,9 +9,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr dot` shows when a state accepts only at the start of a line, as `(line start)`, and only before certain input, as `(next = EOF or LF)` for `$`. Before, these states looked like states that always accept.
 
-### Find the start state of a rule file
+### Find the cause of a state error
 
 - The error for `<INITIAL>`, the name in flex, now has a help line that names the state `initial`.
+- When only one of two lexers has the compared state, the failure message of `tokenize_like` names the lexer without it. Before, the message said "on the left" or "on the right".
 
 ### Performance
 

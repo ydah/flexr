@@ -113,6 +113,50 @@ RSpec.describe "lexer language assertions" do
     end
   end
 
+  it "names the channel of a selected rule, a missing rule, and the lexer without a state" do
+    named = ->(name, &rules) { Class.new(Flexr::Lexer, &rules).tap { |lexer| lexer.define_singleton_method(:to_s) { name } } }
+    plain = named.call("Plain") { rule("ab", emit: :ID) }
+    hidden = named.call("Hidden") { rule("ab", emit: :ID, channel: :hidden) }
+    other = named.call("Other") do
+      rule("c", skip: true)
+      state(:inner) { rule("d", emit: :D) }
+    end
+    failure = lambda do |actual, expected, state = :initial|
+      expect(actual).to tokenize_like(expected).in_state(state)
+    rescue RSpec::Expectations::ExpectationNotMetError => e
+      e.message
+    end
+
+    expect(failure.call(hidden, plain)).to end_with(<<~TEXT.chomp)
+      expected selection :ID (2 bytes, rule 0)
+        actual selection :ID (2 bytes, rule 0) on channel :hidden
+    TEXT
+    expect(failure.call(other, plain)).to end_with("  expected selection no match\n  actual selection skip (1 byte, rule 0)")
+    expect(failure.call(plain, other, :inner)).to end_with("\nPlain has no state :inner")
+    expect(failure.call(other, plain, :inner)).to end_with("\nPlain has no state :inner")
+  end
+
+  it "rejects invalid arguments and cannot compare lexers with different encodings" do
+    lexer = Class.new(Flexr::Lexer) { rule("a", emit: :A) }
+    binary = Class.new(Flexr::Lexer) do
+      encoding Encoding::BINARY
+      rule("a", emit: :A)
+    end
+    {
+      "expected a Flexr::Lexer class" => -> { expect(String).to tokenize_like(lexer) },
+      "unknown lexer state :missing" => -> { expect(lexer).to tokenize_like(lexer).in_state(:missing) },
+      "lexer state must be a Symbol or String" => -> { expect(lexer).to have_disjoint_tokens(:A, :B).in_state(1) },
+      "expected two distinct token Symbols" => -> { expect(lexer).to have_disjoint_tokens(:A, :A) },
+      "unknown token :B" => -> { expect(lexer).to have_disjoint_tokens(:A, :B) },
+      "expected a Pattern, Regexp, or String" => -> { expect(/a/).to include_language(1) }
+    }.each { |message, assertion| expect(&assertion).to raise_error(ArgumentError, message) }
+    expect { expect(lexer).to have_disjoint_tokens(:A, :B).in_state(:missing) }.to raise_error(ArgumentError, "unknown lexer state :missing")
+    %i[to not_to].each do |polarity|
+      expect { expect(lexer).public_send(polarity, tokenize_like(binary)) }
+        .to raise_error(RSpec::Expectations::ExpectationNotMetError, /comparison inconclusive: input encodings differ/)
+    end
+  end
+
   it "fails both assertion polarities when a Ruby action is opaque" do
     lexer = Class.new(Flexr::Lexer) do
       rule(/a/) { raise "the matcher must not run actions" }
