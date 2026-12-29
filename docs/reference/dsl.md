@@ -219,9 +219,11 @@ Registers the block for every state known when the call is evaluated, including
 
 ## `on_eof(&action)`
 
-Installs an action for EOF in the current state. If called outside a state block,
-the action belongs to `:initial`. The action can emit a final token, change
-state, or do nothing. It runs at most once per state for a lexer instance.
+Installs an action for EOF in every state of the enclosing `state` or
+`all_states` blocks, as `rule` does. If called outside a state block, the action
+belongs to `:initial`. A later call for the same state replaces the action. The
+action can emit a final token, change state, or do nothing. It runs at most once
+per state for a lexer instance.
 
 ## `emits(*tokens)`
 

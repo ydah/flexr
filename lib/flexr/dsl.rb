@@ -88,8 +88,8 @@ module Flexr
 
     def on_eof(&action)
       __flexr_mutate! do
-        state_name = @__flexr_state_stack.last || :initial
-        @__flexr_eof_rules[state_name] = action
+        states = @__flexr_state_stack.empty? ? [:initial] : @__flexr_state_stack
+        states.each { |state| @__flexr_eof_rules[state] = action }
       end
     end
 

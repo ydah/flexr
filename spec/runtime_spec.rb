@@ -273,6 +273,25 @@ RSpec.describe "Flexr runtime" do
     expect(lexer.next_token).to be_nil
   end
 
+  it "runs an EOF action in every state of the enclosing blocks" do
+    rules = proc do
+      rule(/s/) { begin_state :single }
+      rule(/d/) { begin_state :double }
+    end
+    named = Class.new(Flexr::Lexer) do
+      class_eval(&rules)
+      state(:single, :double) { on_eof { emit :EOF, @state } }
+    end
+    all = Class.new(Flexr::Lexer) do
+      class_eval(&rules)
+      state(:single, :double) { rule(/x/, skip: true) }
+      all_states { on_eof { emit :EOF, @state } }
+    end
+
+    expect(["", "s", "d"].map { |input| named.new(input).tokens }).to eq([[], [%i[EOF single]], [%i[EOF double]]])
+    expect(["", "s", "d"].map { |input| all.new(input).tokens }).to eq([[%i[EOF initial]], [%i[EOF single]], [%i[EOF double]]])
+  end
+
   it "turns invalid UTF-8 bytes into ordinary unmatched-byte errors" do
     lexer_class = Class.new(Flexr::Lexer) do
       rule(/./) { emit :CHAR }
