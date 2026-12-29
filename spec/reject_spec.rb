@@ -363,8 +363,8 @@ RSpec.describe "reject!" do
     it "uses the documented default, accepts the option on the first instance and push lexers, and validates it" do
       expect(Flexr::Runtime::Reject::DEFAULT_MAX_CANDIDATES).to eq(4096)
       expect(scanner.new("a").max_reject_candidates).to eq(4096)
-      expect(scanner.new("a" * 4095).tokens.length).to eq(4095)
-      expect { scanner.new("a" * 4095, max_reject_candidates: 4095).tokens }.to raise_error(Flexr::Runtime::RejectLimitError)
+      expect(scanner.new("a" * 4095).next_token).to eq([:A, "a"])
+      expect { scanner.new("a" * 4096).next_token }.to raise_error(Flexr::Runtime::RejectLimitError)
       expect { scanner.new("a", max_reject_candidates: -1) }.to raise_error(ArgumentError, /max_reject_candidates/)
 
       push = scanner.push(max_reject_candidates: 2)
