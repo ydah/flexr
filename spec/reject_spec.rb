@@ -210,6 +210,16 @@ RSpec.describe "reject!" do
     expect { eof.new("a").tokens }.to raise_error(Flexr::Runtime::RejectError, /rule action/)
   end
 
+  it "reports reject! in a shortest-match state" do
+    scanner = lexer do
+      rule("<") { begin_state :body }
+      state(:body, match: :shortest) { rule(/a+/) { reject! } }
+    end
+    expect { scanner.new("<aa").tokens }.to raise_error(Flexr::Runtime::RejectError, /match: :shortest/) { |error|
+      expect(error.byte_pos).to eq(1)
+    }
+  end
+
   it "requires option :reject when no action names reject!" do
     helper = lexer do
       define_method(:retry_shorter) { reject! }
@@ -589,6 +599,72 @@ RSpec.describe "reject!" do
         rule("b", emit: :B)
       end
       expect(scanner.new("abbb").tokens).to eq([[:CONTEXT, "a"], [:B, "b"], [:B, "b"], [:B, "b"]])
+    end
+
+    it "tries every match that Ruby finds from each start, in rank order" do
+      rules = [
+        [/[ab]*/, {}], [/x*$/, {}], [/^a+/, { priority: 1 }], [/b+$/, {}], [/a+/, { followed_by: /a*b/ }], [/(?:a|é)+/, {}],
+        [/a|ab/, { followed_by: /\n/ }], [/\n|b\n/, {}], [/[^\n]/, { priority: 1 }], [/b\b/, {}], [/(?<=a)b/, {}]
+      ]
+      log = []
+      scanner = lexer do
+        option :allow_empty_match
+        rules.each_with_index do |(pattern, options), index|
+          rule(pattern, **options) do
+            log << [byte_pos - text.bytesize, index, byte_pos]
+            reject!
+          end
+        end
+      end
+      match = lambda do |pattern, input, from, to|
+        /\G(?:#{pattern})(?=(?m:.{#{input.length - to}})\z)/.match?(input, from)
+      end
+      ranked = lambda do |input, from|
+        rules.each_with_index.flat_map do |(pattern, options), index|
+          (from..input.length).filter_map do |to|
+            next unless match.call(pattern, input, from, to)
+
+            context = options[:followed_by]
+            total = context ? input.length.downto(to).find { |ending| match.call(context, input, to, ending) } : to
+            next unless total
+
+            start, body, whole = [from, to, total].map { |length| input[0, length].bytesize }
+            [[-whole, -options.fetch(:priority, 0), index, -body], [start, index, body]]
+          end
+        end.sort.map(&:last)
+      end
+
+      (1..4).flat_map { |length| %W[a b \n é].repeated_permutation(length).map(&:join) }.each do |input|
+        log.clear
+        scanner.new(input, error_mode: :token).tokens
+        expect(log).to eq((0...input.length).flat_map { |from| ranked.call(input, from) }), input.inspect
+      end
+    end
+
+    it "gives captures only to the candidate that has them" do
+      seen = []
+      scanner = lexer do
+        rule(/ab|\r\n/) { reject! }
+        rule(/(?<all>cb)/) do
+          seen << captures
+          reject!
+        end
+        rule(/(?<first>[ac])/) do
+          seen << captures
+          emit :A
+        end
+        rule(/(?<break>\R)|(?<return>\r)/, followed_by: "\n") do
+          seen << captures
+          emit :BREAK
+        end
+        rule(/[b\n]/) do
+          seen << captures
+          emit :OTHER
+        end
+      end
+      expect(scanner.new("abcb\r\n").tokens)
+        .to eq([[:A, "a"], [:OTHER, "b"], [:A, "c"], [:OTHER, "b"], [:BREAK, "\r"], [:OTHER, "\n"]])
+      expect(seen).to eq([{ first: "a" }, {}, { all: "cb" }, { first: "c" }, {}, { break: nil, return: "\r" }, {}])
     end
 
     it "tries longer bodies of the same rule first when their total lengths tie" do
