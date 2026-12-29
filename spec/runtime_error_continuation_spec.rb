@@ -18,6 +18,40 @@ RSpec.describe "runtime lexical error continuations" do
     expect(lexer.new("abc").next_token).to eq([:WORD, "abc"])
   end
 
+  it "gives the next bytes and the shortest suffix that a search with Ruby regexps finds" do
+    alphabet = %W[a b \n]
+    texts = ->(lengths) { lengths.flat_map { |length| alphabet.repeated_permutation(length).map(&:join) } }
+    suffixes = texts.call(0..4)
+    [
+      [/ab+\n/, /b{2}a/], [/^a{2}/, /(?<=a)b\n/], [/a(?=b\n)/, /\n\n$/], [/a(?!b)\n?b/, /b(?!\n)a|ba\z/],
+      [/(?<=b\n)a{2}/, /b(?=\n)/, /\nb$/],
+      { /a\n?/ => /^b|ab\n/, /ba/ => /\n^a/ }, { /a(?!b)/ => /[ab]b/, /\n/ => /a$/ }
+    ].each do |patterns|
+      lexer = Class.new(Flexr::Lexer) do
+        patterns.each { |pattern, trailing| rule(pattern, emit: :TOKEN, **{ followed_by: trailing }.compact) }
+      end
+      token = /\G(?:#{Regexp.union(patterns.map { |pattern, trailing| /#{pattern}(?=#{trailing})/ })})/
+      texts.call(1..4).each do |input|
+        errors = [input, StringIO.new(input)].filter_map do |source|
+          lexer.new(source).tokens && nil
+        rescue Flexr::LexError => e
+          e
+        end
+        next if errors.empty?
+
+        found = errors.map(&:continuation).uniq.then { |all| all.fetch(0) if all.one? && errors.length == 2 }
+        message = "#{patterns} on #{input.inspect}: #{found}"
+        prefix = input[0, found.byte_pos]
+        completions = suffixes.select { |suffix| token.match?(prefix + suffix, errors.first.byte_pos) }
+        following = alphabet.select { |char| found.expected_bytes.any? { |range| range.cover?(char.ord) } }
+        expect(following).to match_array(completions.filter_map { |suffix| suffix[0] }.uniq), message
+        expect(following).not_to include(input[found.byte_pos]), message
+        expect(found.suffix&.length).to eq(completions.map(&:length).min), message
+        expect(found.eof).to be(found.byte_pos == input.length), message
+      end
+    end
+  end
+
   it "names the character that an unexpected byte starts" do
     lexer = Class.new(Flexr::Lexer) { rule(/[a-z]+/, emit: :WORD) }
     binary = Class.new(Flexr::Lexer) do
