@@ -171,6 +171,38 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "highlights the words of a keyword table" do
+    status, output, errors = export(<<~SPEC)
+      %keywords NAME "if" "in" "int" "été" "inf" => :INTEGER "x-y"
+      %%
+      [0-9]+  emit :INTEGER
+      [a-zé][a-zé-]*  emit :NAME
+      "in"  [channel: :comment, priority: -1] emit :NAME
+      [ ]+  skip
+    SPEC
+    expect(status).to eq(0), errors
+
+    tokens = highlights(output, "if iffy in int into été inf 1 x-y x-yz").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([
+      %w[Keyword if], %w[Name iffy], %w[Keyword in], %w[Keyword int], %w[Name into], %w[Keyword été],
+      %w[Literal.Number.Integer inf], %w[Literal.Number.Integer 1], %w[Keyword x-y], %w[Name x-yz]
+    ])
+  end
+
+  it "maps the token types of keywords" do
+    mapping = write_file("tokens.json", JSON.generate(tokens: { TRUE: "Keyword.Constant" }))
+    rules = "%keywords NAME \"if\" \"true\"\n%%\n[a-z]+  emit :NAME\n[ ]  skip"
+    status, output, errors = export(rules, "--token-map", mapping)
+    expect(status).to eq(0), errors
+    expect(highlights(output, "if true").map(&:first)).to eq(%w[Keyword Text Keyword.Constant])
+  end
+
+  it "rejects keywords that depend on a line start or on the order of alternatives" do
+    ["%keywords NAME \"if\"\n%%\n^[a-z]+  emit :NAME", "%backend firstmatch\n%keywords NAME \"if\"\n%%\n[a-z]+  emit :NAME"].each do |rules|
+      expect(export(rules)).to match([1, "", include("Rouge export cannot represent keyword_tables")])
+    end
+  end
+
   it "writes Unicode properties and POSIX classes as code points" do
     status, output, errors = export(<<~'SPEC')
       %%

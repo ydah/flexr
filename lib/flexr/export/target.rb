@@ -34,7 +34,8 @@ module Flexr
       end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
-      private_constant :UNSUPPORTED_OPTIONS, :CONSTANT_NAME
+      LITERAL = /\A(?:[^\\\[\](){}.*+?|^$]|\\\W)+\z/
+      private_constant :UNSUPPORTED_OPTIONS, :CONSTANT_NAME, :LITERAL
 
       class Blocked < StandardError
         attr_reader :diagnostic
@@ -46,13 +47,14 @@ module Flexr
       end
       private_constant :Blocked
 
-      def initialize(parsed, compiled:, backend:, token_map: {}, limit: 100_000)
+      def initialize(parsed, compiled:, backend:, token_map: {}, limit: 100_000, keyword_types: [])
         @parsed = parsed
         @compiled = compiled
         @backend = backend.to_sym
         @encoding = parsed.config.fetch(:encoding)
         @options = parsed.config.fetch(:options, {}).merge(max_dfa_states: limit)
         @token_map = validate_token_map(token_map)
+        @keyword_types = keyword_types
       end
 
       def name = raise NotImplementedError
@@ -219,7 +221,28 @@ module Flexr
 
       def guard_shorter(state, result, entries, _moved)
         index, guard = next_guard(state, result, entries)
-        entries.each_with_index.map { |entry, position| position == index ? entry.with(guard: guard) : entry } if guard
+        return unless guard
+
+        keywords = result.right ? keyword_guards(state, result, entries) : {}
+        entries.each_with_index.map { |entry, position| entry.with(guard: position == index ? guard : keywords.fetch(position, entry.guard)) }
+      end
+
+      # Each proof finds one keyword that the longer rule also matches. Guard the other ones in the same step.
+      def keyword_guards(state, result, entries)
+        dfa = @compiled.machines.fetch(state).dfa
+        context = result.input.byteslice(0, result.offset)
+        last = entries.index { |entry| entry.rule.index == result.left.rule_index }
+        entries.first(last).each_with_index.with_object({}) do |(entry, position), guards|
+          next unless !entry.guard && guardable?(entry) && active?(entry, state) && (word = literal(entry.projection))
+          next unless Automaton::KeywordTables.full_acceptances(dfa, word).any? { |label| label.rule_index == result.left.rule_index }
+
+          ranges = Guard.after(dfa, context + word, context.bytesize, word.bytesize)
+          guards[position] = Guard.new(ranges: ranges, folds: false) unless ranges.empty?
+        end
+      end
+
+      def literal(regexp)
+        regexp.source.gsub(/\\(\W)/, '\1') if LITERAL.match?(regexp.source) && !regexp.options.anybits?(::Regexp::IGNORECASE | ::Regexp::EXTENDED)
       end
 
       # Each pair of rules moves only once, so the repair ends.
@@ -317,6 +340,7 @@ module Flexr
         found = [@token_map.fetch("channels"), @token_map.fetch("tokens")].zip([channel, token]).find { |map, key| map.key?(key) }
         return found.first.fetch(found.last) if found
 
+        token = "KEYWORD" if @keyword_types.include?(effect.token)
         defaults.fetch(channel.upcase) { defaults.fetch(token.upcase, fallback) }
       end
 

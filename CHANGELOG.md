@@ -5,6 +5,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ## Unreleased
 
+### Export keywords to editors
+
+- `flexr export` accepts a rule file with `%keywords`, for Rouge, TextMate, and Monarch. The words are highlighted as keywords unless the token map gives their type another name. Before, a keyword table stopped the export.
+
 ### Review changes of end-of-input actions
 
 - `flexr diff` adds a note when the `<<EOF>>` action of a state was added, removed, or changed, and JSON output has it as `eof_action`. Before, such a change gave only `no change`. The comparison still covers rules only, so the exit status is the same as before.
@@ -16,6 +20,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Find the values of an option
 
 - The error for an unsupported value, such as `%backend fast`, `option :trace`, or `--color blue`, lists the supported values.
+
+### Performance
+
+- `flexr export` is faster for a lexer with many keywords before a name rule. With 76 keywords, the export takes 0.4 seconds. Before, 76 literal rules took about 10 seconds.
 
 ### Fixes
 

@@ -183,7 +183,6 @@ Both rules match `0`, so `INTEGER` must stay first, but an editor would then
 stop after `0` in `0.0`. The command exits with status 1 and writes no file. To
 export this specification, write the second rule so that it does not match
 integers, as in `[0-9]+\.[0-9]+`. The exporter also stops for
-rules that need context an editor does not track, such as keyword tables and
-lookahead, and for most rules that can match across a line feed. See
+rules that need context an editor does not track, such as lookahead, and for most rules that can match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)
 for the complete rules.

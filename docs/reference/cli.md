@@ -708,6 +708,11 @@ choice of a regexp first, as for `<|<=`. An earlier rule that wins ties, such as
 ordered rules would still choose a different match, the diagnostic includes a
 witness input and the relevant rule location.
 
+The words of `%keywords` become rules before the rule of their base token. A
+type that only keywords have, such as `IF`, uses the default name for keywords,
+which is `Keyword` in Rouge, unless the token map names it. The export stops if
+the base rule begins with `^`, or with `%backend firstmatch`.
+
 A regexp can begin with `^`. Other anchors stop the export.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are

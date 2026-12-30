@@ -10,6 +10,7 @@ RSpec.describe "exported grammars in editor engines" do
   support = File.expand_path("support/export_engines", __dir__)
 
   corpus = <<~'SPEC'
+    %keywords IDENT "def" => :KEYWORD "né" => :KEYWORD
     %%
     [0-9]+  emit :NUMBER
     [0-9]+\.[0-9]+  [priority: 1] emit :FLOAT
@@ -29,6 +30,7 @@ RSpec.describe "exported grammars in editor engines" do
     "s = \"multi\nline \\\" é🙂\" /* block\ncomment 🙂 */ é🙂_id = 0x1f",
     "/* a\n\n*/\"\"\n\"\\\\\" ** 1.0",
     "is isé KEY keys\nkey\niſ iſ_a Key",
+    "def defs né née\ndef",
     "x = '' 'It''s\n''two'' lines''' '\"' 1"
   ]
   scopes = {

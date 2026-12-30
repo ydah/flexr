@@ -364,7 +364,14 @@ module Flexr
       parsed = read_spec(spec)
       backend = options.overrides.fetch(:backend, parsed.config.fetch(:backend))
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: backend == :firstmatch)
-      source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states).generate
+      if backend != :firstmatch && parsed.config.fetch(:options)[:keyword_tables]
+        require_relative "export/keyword_rules"
+        keyword_types = Export::KeywordRules.types(parsed)
+        parsed = Export::KeywordRules.expand(parsed, compiled)
+        compiled = compile(parsed, overrides: options.overrides)
+      end
+      source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states,
+                                  keyword_types: keyword_types || []).generate
       if output
         ArtifactWriter.write!(output, source, source_path: spec)
       else
