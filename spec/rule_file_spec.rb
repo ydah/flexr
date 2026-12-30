@@ -330,6 +330,13 @@ RSpec.describe "lex-style rule files" do
     end
   end
 
+  it "lists the declarations in the help for an unknown directive" do
+    source = "%state value other\n%%\na  skip\n%%\nclass Broken < Flexr::Lexer\nend\n"
+    expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError, /unknown directive %state/) { |error|
+      expect(error.diagnostic.help).to start_with("supported: %s and %x for states, %accel, %backend,")
+    }
+  end
+
   it "names the start state in the help for <INITIAL>" do
     source = "%%\n<INITIAL>a  skip\n%%\nclass Broken < Flexr::Lexer\nend\n"
     expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError, /unknown state INITIAL/) { |error|

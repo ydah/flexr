@@ -23,6 +23,7 @@ module Flexr
 
       NAME = /[A-Z][a-zA-Z0-9_]*/
       STATE = /[a-zA-Z_][a-zA-Z0-9_]*/
+      DIRECTIVES = %w[%accel %backend %emits %encoding %indentation %keywords %option %shortest %token_kind].freeze
       QUOTED = /"(?:\\.|[^"\\])*"/
       ESCAPES = { "n" => "\n", "r" => "\r", "t" => "\t", "f" => "\f", "v" => "\v", "a" => "\a", "b" => "\b", "e" => "\e" }.freeze
       ESCAPE = /\\(?:x(\h{1,2})|u(\h{4})|u\{\s*(\h+(?:\s+\h+)*)\s*\}|(0[0-7]{0,2})|(.))/mn
@@ -251,6 +252,7 @@ module Flexr
       end
 
       def directive(name, body, line)
+        fail_at("unknown directive #{name}", help: "supported: %s and %x for states, #{DIRECTIVES.join(', ')}") unless DIRECTIVES.include?(name)
         words = body.split
         value = words.first
         case name
@@ -311,7 +313,6 @@ module Flexr
           when "%encoding"
             encoding = @config[:encoding] = Configuration.encoding!(value.tr("_", "-"))
             row = encoding == Encoding::BINARY ? "encoding Encoding::BINARY" : "encoding Encoding::UTF_8"
-          else fail_at("unknown directive #{name}")
           end
         end
         @directives << [line, row, keyword_entry]

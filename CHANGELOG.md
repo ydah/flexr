@@ -12,6 +12,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr export --allow-unclosed` exports a language with both `/* */` comments and a `/` operator to TextMate and Monarch. An editor then colors an unclosed comment to the end of the file, where Flexr reads the operator. Without the option, such a language stops the export as before.
 - Integers with separators, such as `[0-9]+(_[0-9]+)*`, work before a number rule with a fraction and an exponent.
 
+### Find the name of a declaration
+
+- The error for an unknown directive, such as `%state` or `%backen`, lists the supported ones. For `%state a b`, the error was `expected one value for %state`, which did not tell the problem.
+
 ## [4.14.0](https://github.com/ydah/flexr/compare/v4.13.0...v4.14.0) - 2026-12-30
 
 ### Export keywords to editors
