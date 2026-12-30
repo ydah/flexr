@@ -119,6 +119,31 @@ RSpec.describe Flexr::CLI do
     expect(run_cli("check", "--", "--format=json")).to match([2, "", start_with("error: expected a rule file (.flexr, .l, .lex), got --format=json\n")])
   end
 
+  it "explains wrong combinations and values of options" do
+    {
+      ["check", spec_path, "--format", "markdown"] => "markdown format is only valid for diff",
+      ["check", spec_path, "--max-dfa-states", "many"] => '--max-dfa-states requires an integer, not "many"',
+      ["explain", spec_path, "--rule", "first"] => '--rule requires an integer, not "first"',
+      ["explain", spec_path, "--rule"] => "--rule requires a value",
+      ["explain", spec_path, "--rule", "--residuals"] => "--rule requires a value",
+      ["generate", spec_path, "--target", "go"] => 'unsupported generation target: "go"',
+      ["generate", spec_path, "--ruby-regexp"] => "--ruby-regexp requires a rule file (.l, .lex, or .flexr) and --standalone",
+      ["generate", spec_path, "--lrama-grammar", "a.y", "--racc-grammar", "b.y"] => "choose one parser grammar: --lrama-grammar or --racc-grammar",
+      ["skeleton", spec_path, "--targets", "ruby"] => "--targets requires --verify",
+      ["skeleton", spec_path, "--verify", "--targets", "ruby,go"] => "unsupported skeleton targets: ruby,go",
+      ["trace", spec_path, "--generated"] => "--generated requires --input or --input-file",
+      ["new"] => "a project name is required",
+      ["new", "one", "two", "--parser", "racc"] => "unexpected argument: two",
+      ["new", "one", "--parser", "racc", "--parser", "lrama"] => "--parser may only be given once"
+    }.each { |arguments, message| expect(run_cli(*arguments)).to match([2, "", start_with("error: #{message}\n")]) }
+  end
+
+  it "shows the usage of the language server for its help and wrong options" do
+    usage = "Usage: flexr lsp (--spec SPEC"
+    expect(run_cli("lsp", "--help")).to match([0, start_with(usage), ""])
+    expect(run_cli("lsp")).to match([2, "", start_with("error: provide one --spec or --generated path\n").and(include(usage))])
+  end
+
   it "names a misspelled command" do
     expect(run_cli("chek", spec_path)).to match([2, "", start_with("error: unknown command: chek; did you mean check?\n")])
     expect(run_cli("expotr", spec_path, "--to", "rouge")).to match([2, "", start_with("error: unknown command: expotr; did you mean export?\n")])

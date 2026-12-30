@@ -289,7 +289,7 @@ module Flexr
     rescue ArgumentError => e
       raise unless e.message.start_with?("invalid value")
 
-      raise ArgumentError, "invalid option value: #{e.message}"
+      raise ArgumentError, "#{argument} requires an integer, not #{e.message[/".*"\z/m]}"
     end
 
     def execute(command, spec, options, output, rule_number, benchmark_args, out, err, command_args: {})

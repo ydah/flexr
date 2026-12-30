@@ -14,6 +14,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - The error for `<INITIAL>`, the name in flex, now has a help line that names the state `initial`.
 - When only one of two lexers has the compared state, the failure message of `tokenize_like` names the lexer without it. Before, the message said "on the left" or "on the right".
 
+### Find a wrong option value
+
+- When `--max-dfa-states` or `--rule` gets a value that is not an integer, the error names the option. Before, it said `invalid value for Integer()`.
+
 ### Performance
 
 - Generated `firstmatch` lexers with rules such as `/first/i` or `/distinct/i` scan a String about 6 times as fast, with and without YJIT. Before, one rule with letters that Ruby can match as a ligature, such as `st` as `ﬆ`, kept the whole lexer from its tables. Input that contains such a character, `ß` included, still scans as before. Generate a lexer again to get the change.
