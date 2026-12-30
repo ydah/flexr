@@ -1326,7 +1326,9 @@ module Flexr
 
       def undeclared_token_rules
         declared = Array(@spec.declared_tokens)
-        return {} if declared.empty?
+        # Keyword tables add their types to the declarations, which does not mean that the author uses emits.
+        keyword_types = @spec.options.fetch(:keyword_tables, {}).flat_map { |base, table| [base, *table.each_value.map(&:first)] }
+        return {} if (declared - keyword_types).empty?
 
         emitted = @spec.rules.each_with_object({}) do |rule, rules_by_token|
           next if rule.channel

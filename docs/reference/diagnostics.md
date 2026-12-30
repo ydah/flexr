@@ -326,7 +326,7 @@ of the intended byte. See
 | `FLEXR-W011` | Transition table is large | Use direct backend, compression, or split rules |
 | `FLEXR-W012` | Trailing context cannot use region acceleration | Remove context or set `accel :none` |
 | `FLEXR-W013` | Capturing group is treated as non-capturing | Use `(?:...)` |
-| `FLEXR-W014` | Emitted token is not declared | Add it to `emits` or accept the warning |
+| `FLEXR-W014` | Emitted token is not declared, in a lexer that uses `emits` | Add it to `emits` or accept the warning |
 | `FLEXR-W016` | DFA construction took more than 0.5 seconds | Use generated mode for startup |
 | `FLEXR-W017` | Grammar token is missing from `emits` | Declare and emit it, or remove it from the grammar |
 | `FLEXR-W018` | Token in `emits` is missing from the grammar | Add a `%token` declaration or remove it from `emits` |

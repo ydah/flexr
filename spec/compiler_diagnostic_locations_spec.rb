@@ -176,6 +176,17 @@ RSpec.describe "compiler diagnostic locations" do
                   "message" => "firstmatch rule /a/ and rule /aa/ may change longest-match semantics")
   end
 
+  it "reports undeclared tokens of a lexer with keywords only if it uses emits" do
+    rules = "%keywords ID \"if\" \"yes\" => :TRUE\n%%\n[a-z]+  emit :ID\n1  emit :NUMBER"
+    undeclared = lambda do |source|
+      write_spec(source)
+      check.fetch(1).select { |item| item.fetch("code") == "FLEXR-W014" }.map { |item| item.fetch("message") }
+    end
+
+    expect(undeclared.call(rules)).to be_empty
+    expect(undeclared.call("%emits OTHER\n#{rules}")).to eq(["token :NUMBER is not declared by emits"])
+  end
+
   it "locates the first block emitting a token even when later rules use emit options" do
     statement = "a  emit :B; emit :C"
     write_spec("%emits A\n%%\n#{statement}\nb  emit :B")
