@@ -24,6 +24,17 @@ RSpec.describe "tokens before stray UTF-8 continuation bytes" do
     end
   end
 
+  it "names the unexpected character of a stream in a generated lexer" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, "%%\n[a-z]+  emit :ID\n%%\nclass StreamErrorLexer < Flexr::Lexer\nend\n")
+      lexer = Flexr::Source.load_ruby(Flexr::Generator.new(path).generate).const_get(:StreamErrorLexer)
+
+      expect { lexer.new(StringIO.new("abあ"), chunk_size: 3, retain_input: false).tokens }
+        .to raise_error(Flexr::LexError, 'unexpected byte "\xE3" of "あ" (U+3042)')
+    end
+  end
+
   it "does not end a token inside a character" do
     buffer = Flexr::Runtime::Buffer.new("aé字\x80".b)
 

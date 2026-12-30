@@ -158,6 +158,32 @@ RSpec.describe "shortest-match states" do
     end
   end
 
+  it "keeps the policy in generated lexers for streams and limited scans" do
+    Dir.mktmpdir("flexr-shortest-") do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, <<~RUBY)
+        %x raw
+        %shortest raw
+        %%
+        a+  {
+          begin_state(:raw)
+          emit :A
+        }
+        <raw>b+  emit :B
+        %%
+        class ShortestStreamLexer < Flexr::Lexer
+        end
+      RUBY
+
+      %i[table direct].each do |backend|
+        source = Flexr::Generator.new(path, options: { backend: backend }).generate
+        lexer = Flexr::Source.load_ruby(source).const_get(:ShortestStreamLexer)
+        lexers = [lexer.new("aabb"), lexer.new("aabb", max_steps: 100), lexer.new(StringIO.new("aabb"), chunk_size: 1, retain_input: false)]
+        expect(lexers.map(&:tokens)).to all(eq([[:A, "aa"], [:B, "b"], [:B, "b"]])), backend.to_s
+      end
+    end
+  end
+
   it "keeps captures, trailers, parser requests and default states across scanners" do
     Dir.mktmpdir("flexr-shortest-") do |directory|
       source = File.join(directory, "lexer.flexr")
