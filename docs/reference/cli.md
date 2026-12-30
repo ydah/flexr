@@ -408,8 +408,11 @@ indices. Token values, arbitrary Ruby actions, EOF handlers, and later tokens
 are outside the comparison. If the source of a state's `<<EOF>>` action
 differs, the report adds a note that it was `added`, `removed`, or `changed`,
 and JSON adds `eof_action` with that word. The note does not affect the status
-of the state or the exit status. A reachable opaque action may make a state
-inconclusive. A state where a rule can call `reject!` is inconclusive because
+of the state or the exit status. Declarations that change tokens after a rule
+is selected, such as `%token_kind` and `%indentation`, are also outside the
+comparison, and the report has no note for them.
+
+A reachable opaque action may make a state inconclusive. A state where a rule can call `reject!` is inconclusive because
 the action can select a lower-ranked rule. A `reject!` call outside rule
 actions, or `option :reject`, makes every state inconclusive. A state can
 also be inconclusive if the encodings differ, the
