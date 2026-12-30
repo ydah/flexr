@@ -313,16 +313,45 @@ RSpec.describe "editor grammar export" do
       expect(JSON.parse(err.string).first.fetch("message")).to include("class")
     end
 
-    it "rejects lexical state operations" do
-      found = diagnostic("textmate", <<~'SPEC')
+    it "writes a lexer state as a region that ends with the rules that leave the state" do
+      grammar = exported("textmate", <<~'SPEC')
         %x quoted
         %%
-        \"  push :quoted; emit :DELIMITER
-        <quoted>\"  pop
+        \"  push :quoted; emit :STRING
+        <quoted>[^"\\\n]+  emit :WORD
+        <quoted>\"  pop; emit :STRING
+        <quoted>\n  pop; skip
       SPEC
 
-      expect(found.fetch("message")).to match(/state/)
-      expect(located_source(found)).to include("push :quoted")
+      string = { "0" => { "name" => "string.quoted" } }
+      expect(grammar.fetch("repository")).to eq(
+        "initial" => { "patterns" => [{ "begin" => '"', "beginCaptures" => string, "end" => '(")|(\\x{A})',
+                                        "endCaptures" => { "1" => string.fetch("0") }, "applyEndPatternLast" => 1,
+                                        "patterns" => [{ "include" => "#quoted" }] }] },
+        "quoted" => { "patterns" => [{ "match" => '[^\\x{A}"\\\\]+' }] }
+      )
+    end
+
+    it "tries the rules that leave a state last when they must lose ties" do
+      region = exported("textmate", "%x s\n%%\na  begin_state :s\n<s>b  emit :WORD\n<s>[a-c]  begin_state :initial")
+        .dig("repository", "initial", "patterns", 0)
+      expect(region).to eq("begin" => "a", "end" => "[a-c]", "applyEndPatternLast" => 1, "patterns" => [{ "include" => "#s" }])
+      expect(exported("textmate", "%x s\n%%\na  push :s\n<s>x  skip\n<s>[xy]  pop\n<s>z  skip").dig("repository", "initial", "patterns", 0))
+        .to include("end" => "[xy]", "applyEndPatternLast" => 1)
+      never = exported("textmate", "%x s\n%%\na  push :s\n<s>b  skip").dig("repository", "initial", "patterns", 0)
+      expect(never).to include("end" => "(?!)")
+
+      found = diagnostic("textmate", "%x s\n%%\na  push :s\n<s>b  pop\n<s>[bc]  emit :WORD\n<s>[a-c]  pop")
+      expect(found.fetch("message")).to include("leave a state together")
+    end
+
+    it "rejects state changes that do not return to the state before them" do
+      {
+        "%x a b\n%%\nx  begin_state :a\n<a>y  begin_state :b" => "from state :a to :b",
+        "%x a\n%%\nx  push :a\n<a>y  begin_state :initial" => "from state :a to :initial",
+        "%x a\n%%\nx  begin_state :a\n<a>y  push :initial" => "from state :initial to :a",
+        "%x a\n%%\nx  push :a; push :a\n<a>y  pop" => "only one state operation"
+      }.each { |body, message| expect(diagnostic("textmate", body).fetch("message")).to include(message) }
     end
 
     it "preserves an existing output when verification fails" do

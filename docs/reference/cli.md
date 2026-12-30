@@ -803,8 +803,17 @@ with a diagnostic. The exporters also check matches around line feeds.
 - Any other rule that can match past a line feed stops the export with the
   shortest such input.
 
-TextMate grammars have no state stack, so the TextMate exporter rejects state
-operations. Monarch maps `push` to `next`, `begin_state` to `switchTo`, and
+In TextMate, a lexer state becomes a region. It begins with the rule that enters
+the state and ends with the rules that leave it, and the patterns inside come
+from the state. Rules can enter a state with `push` and leave it with `pop`, at
+any depth. `begin_state` works as in flex files, from `:initial` to a state and
+back. Other changes, such as `begin_state` between two named states, stop the
+export, because a region always returns to the state before it. An action can
+have one state operation. An engine tries all rules that leave a state before
+or after its other rules, so the export stops if one rule must come between
+them.
+
+Monarch maps `push` to `next`, `begin_state` to `switchTo`, and
 `pop` to `@pop`. It rejects an action with two state operations, and a `pop`
 that can run while Flexr's state stack is empty. Monarch would throw where
 Flexr returns to the initial state.

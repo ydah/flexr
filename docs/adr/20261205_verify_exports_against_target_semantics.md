@@ -64,9 +64,10 @@ not the original source.
 
 ## Out of scope
 
-State stacks in TextMate grammars are out of scope. The TextMate exporter
-rejects state operations, and the owner of a begin/end translation of states
-is undecided. Embedded languages, `@rematch`, and Monarch `cases` are out of
+State stacks in TextMate grammars were out of scope at first. Since 2026-12-30,
+the TextMate exporter owns a begin/end translation. A state becomes a region
+when its rules return to the state that it was entered from. The `order` check still proves the rule selection in each state, and the exporter rejects
+other state changes. Embedded languages, `@rematch`, and Monarch `cases` are out of
 scope. The model compares visible characters after normalizing CRLF and bare
 CR to LF. Raw line-ending byte offsets and recovery on invalid or incomplete
 input are outside the contract.

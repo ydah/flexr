@@ -14,6 +14,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - Rules with a lazy quantifier, such as `\/\*(.|\n)*?\*\/`, and the same rules written as `\/\*((?!\*\/)(.|\n))*\*\/`, can be exported to all three targets.
 - Integers with separators, such as `[0-9]+(_[0-9]+)*`, work before a number rule with a fraction and an exponent.
 
+### Export lexer states to TextMate
+
+- `flexr export --to textmate` accepts `push`, `pop`, and `begin_state`. A state becomes a `begin`/`end` region, also for states inside each other, as in `"a#{b}"`. Before, any state operation stopped the export. A change that does not return to the state before it still does.
+- A block whose closing text has a backslash before a digit, such as `\1`, ends where Flexr ends it. The TextMate engine took the text for a back-reference.
+
 ### Find the name of a declaration
 
 - The error for an unknown directive, such as `%state` or `%backen`, lists the supported ones. For `%state a b`, the error was `expected one value for %state`, which did not tell the problem.
