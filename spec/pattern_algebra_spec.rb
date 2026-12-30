@@ -65,6 +65,14 @@ RSpec.describe "pattern algebra" do
     expect(dfa.accept?("<ab")).to be(false)
   end
 
+  it "rejects patterns without a value and regexp sources that are not one string" do
+    [-> { dsl.pattern }, -> { dsl.pattern(/a/, regexp: "b") }, -> { dsl.pattern(regexp: /b/) }].each do |build|
+      expect(&build).to raise_error(Flexr::CompileError, "pattern requires Regexp, String, or Pattern values") do |error|
+        expect(error.diagnostic.code).to eq("FLEXR-E018")
+      end
+    end
+  end
+
   it "requires upto matches to end on a scalar boundary in UTF-8" do
     value = dsl.upto(/\xC3/n)
     expect { Flexr.compile_pattern(value) }.to raise_error(Flexr::CompileError) do |error|

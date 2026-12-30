@@ -25,6 +25,22 @@ RSpec.describe "shortest-match states" do
     expect(scanner.tokens).to eq([[:A, "a"], [:REST, "bcde"]])
   end
 
+  it "accepts state names as strings and repeated declarations that agree" do
+    lexer = Class.new(Flexr::Lexer) do
+      state("raw", match: :shortest) { rule(/b+/, emit: :B) }
+      state(:raw, match: :shortest) { rule(/c+/, emit: :C) }
+      state(:initial, inclusive: true, match: :shortest) { rule(/a+/, emit: :A) }
+    end
+    scanner = lexer.new("bbcc")
+    scanner.begin_state(:raw)
+
+    expect(lexer.new("aa").tokens).to eq([[:A, "a"], [:A, "a"]])
+    expect(scanner.tokens).to eq([[:B, "b"], [:B, "b"], [:C, "c"], [:C, "c"]])
+    expect { lexer.state("raw", match: :longest) { nil } }.to raise_error(Flexr::FrozenSpecificationError)
+    expect { Class.new(Flexr::Lexer) { 2.times { |index| state(:initial, inclusive: true, match: %i[shortest longest][index]) { nil } } } }
+      .to raise_error(ArgumentError, "state :initial already declared with match: :shortest")
+  end
+
   it "ranks by priority and declaration order only at the selected body boundary" do
     lexer = Class.new(Flexr::Lexer) do
       state :initial, inclusive: true, match: :shortest do

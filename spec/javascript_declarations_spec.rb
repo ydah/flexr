@@ -90,6 +90,14 @@ RSpec.describe "TypeScript declarations" do
     expect(generate("--target", "js", "-o", path("a.mjs"), "--dts", path("a.mjs")).last).to include("must use different paths")
   end
 
+  it "does not overwrite the rule file with the module or its declarations" do
+    [["-o", @spec], ["-o", path("lexer.mjs"), "--dts", @spec]].each do |outputs|
+      expect(generate("--target", "js", *outputs)).to match([2, /refusing to overwrite input file/])
+      expect(File.read(@spec)).to eq(rules)
+      expect(File).not_to exist(path("lexer.mjs"))
+    end
+  end
+
   it "compiles uses of the lexer and rejects mistakes" do
     unless File.file?(compiler)
       raise "FLEXR_REQUIRE_TYPESCRIPT is set but TypeScript is not installed" if ENV["FLEXR_REQUIRE_TYPESCRIPT"]

@@ -296,6 +296,15 @@ RSpec.describe "profile-guided generation" do
     expect(File.binread(corpus)).to eq(contents)
   end
 
+  it "rejects a profile for rules that depend on the previous token" do
+    corpus = write_file("training.txt", "a" * 64)
+    filtered = write_file("filtered.flexr", source.sub("emit :BANG") { "[after_token: [:WORD]] emit :BANG" })
+    status, error = run_cli("generate", filtered, "--profile", corpus, "-o", output)
+
+    expect([status, error.lines.first]).to eq([2, "error: --profile does not support after_token: or not_after_token: rules\n"])
+    expect(File).not_to exist(output)
+  end
+
   [%w[--eval], %w[--backend firstmatch]].each do |flags|
     it "rejects a profile with #{flags.join(' ')}" do
       corpus = write_file("training.txt", "a" * 64)
