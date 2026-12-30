@@ -259,6 +259,21 @@ RSpec.describe "editor grammar export" do
 
       expect(found.fetch("message")).to match(/multiline rule/).and include('"\""')
       expect(located_source(found)).to eq(%(\\"  emit :QUOTE))
+      expect(found.fetch("note")).to include("--allow-unclosed")
+    end
+
+    it "accepts such a rule with --allow-unclosed, but still proves the choices for closed text" do
+      body = "\\/\\*(?~\\*\\/)\\*\\/  emit :COMMENT\n\\/  emit :OPERATOR"
+      expect(exported("textmate", body, "--allow-unclosed").dig("repository", "initial", "patterns"))
+        .to eq([{ "begin" => "/\\*", "end" => "\\*/", "name" => "comment" }, { "match" => "/", "name" => "keyword.operator" }])
+
+      status, _, errors = export("textmate", "#{body}\n\\/\\*a\\*\\/b?  emit :NAME", "--allow-unclosed")
+      expect([status, errors]).to match([1, include("rule selection differs")])
+    end
+
+    it "ends a block at the last closing text that overlaps the first one" do
+      patterns = exported("textmate", "\\\"\\\"\\\"(?~\\\"\\\"\\\")\\\"\\\"\\\"  emit :STRING").dig("repository", "initial", "patterns")
+      expect(patterns).to eq([{ "begin" => '"""', "end" => '"""(?:""|")?', "name" => "string.quoted" }])
     end
 
     it "reports a lexer class path that cannot name a scope" do

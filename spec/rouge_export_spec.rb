@@ -201,6 +201,25 @@ RSpec.describe "Rouge export" do
       .to eq([%w[Integer 00], %w[Integer 10], %w[Float 0.5], %w[Float 120.75]])
   end
 
+  it "highlights block comments and triple-quoted strings, and falls back where they are not closed" do
+    rules = "%%\n\\/\\*(?~\\*\\/)\\*\\/|\\/\\/.*  emit :COMMENT\n\\\"\\\"\\\"(?~\\\"\\\"\\\")\\\"\\\"\\\"  emit :STRING\n[\\/\\\"]  emit :OPERATOR\n[a-z\\n* ]+  emit :NAME"
+    status, output, errors = export(rules)
+    expect(status).to eq(0), errors
+
+    expect(highlights(output, "a/* b\n*/ /b//c\n\"\"\"a\"b\"\"\"\"\"\"\"/* c").map { |name, text| [name[/\w+\z/], text] })
+      .to eq([%w[Name a], ["Comment", "/* b\n*/"], ["Name", " "], %w[Operator /], %w[Name b], %w[Comment //c], ["Name", "\n"],
+              ["String", '"""a"b"""""'], ["Operator", '""/'], ["Name", "* c"]])
+  end
+
+  it "looks ahead only to the first longer match" do
+    integer = "[1-9](_?[0-9])*"
+    status, output, errors = export("%%\n#{integer}  emit :INTEGER\n#{integer}(\\.[0-9]+)?([eE][+-]?[0-9]+)?  emit :FLOAT\n[ ]  skip")
+    expect(status).to eq(0), errors
+
+    tokens = highlights(output, "1_000 1_0.5 1_0e+7").reject { |token| token.first == "Text" }
+    expect(tokens.map { |name, text| [name[/\w+\z/], text] }).to eq([%w[Integer 1_000], %w[Float 1_0.5], %w[Float 1_0e+7]])
+  end
+
   it "highlights the words of a keyword table" do
     status, output, errors = export(<<~SPEC)
       %keywords NAME "if" "in" "int" "été" "inf" => :INTEGER "x-y"

@@ -2,6 +2,7 @@
 
 require_relative "../source/semantic_diff"
 require_relative "guard"
+require_relative "lines"
 
 module Flexr
   module Export
@@ -47,7 +48,7 @@ module Flexr
       end
       private_constant :Blocked
 
-      def initialize(parsed, compiled:, backend:, token_map: {}, limit: 100_000, keyword_types: [])
+      def initialize(parsed, compiled:, backend:, token_map: {}, limit: 100_000, keyword_types: [], allow_unclosed: false)
         @parsed = parsed
         @compiled = compiled
         @backend = backend.to_sym
@@ -55,6 +56,7 @@ module Flexr
         @options = parsed.config.fetch(:options, {}).merge(max_dfa_states: limit)
         @token_map = validate_token_map(token_map)
         @keyword_types = keyword_types
+        @allow_unclosed = allow_unclosed
       end
 
       def name = raise NotImplementedError
@@ -239,7 +241,27 @@ module Flexr
         nil
       end
 
-      def rewritten(entry, ast) = entry.with(projection: ::Regexp.new(RegexpSource.new(:onigmo).render(ast)))
+      def onigmo = @onigmo ||= RegexpSource.new(:onigmo)
+
+      # A regexp with the region's language. The body excludes the delimiter, so leftmost-first and longest match agree.
+      def region_projection(region)
+        open = onigmo.literal(region.open)
+        close = region_close(region, onigmo)
+        if region.kind == :upto
+          "#{open}(?:(?!#{onigmo.literal(region.close)})#{onigmo.set(RegexpSource::ANY)})*#{close}"
+        elsif region.escape
+          "#{open}(?:#{onigmo.literal(region.escape)}#{onigmo.set(region.escaped)}|#{onigmo.set(region.body)})*#{close}"
+        else
+          "#{open}#{onigmo.set(region.body)}*#{close}"
+        end
+      end
+
+      def region_close(region, writer)
+        close = writer.literal(region.close)
+        region.tails.empty? ? close : "#{close}#{writer.group(region.tails.map { |tail| writer.literal(tail) }.join('|'))}?"
+      end
+
+      def rewritten(entry, ast) = entry.with(projection: ::Regexp.new(onigmo.render(ast)))
 
       def guard_shorter(state, result, entries, _moved)
         index, guard = next_guard(state, result, entries)
@@ -307,7 +329,7 @@ module Flexr
       def ordered_projection(entry)
         return entry.projection unless entry.guard || entry.line_start
 
-        source = entry.guard ? guarded(entry, RegexpSource.new(:onigmo)) : entry.projection.source
+        source = entry.guard ? guarded(entry, onigmo) : entry.projection.source
         ::Regexp.new(entry.anchored(source), entry.guard ? 0 : entry.projection.options)
       rescue RegexpSource::Unrenderable => e
         unsupported!("#{label} export cannot represent #{e.message} in this regexp", entry.rule.span)

@@ -126,6 +126,7 @@ module Flexr
       "--draft" => [%i[import], "import"],
       "--to" => [%i[export], "export"],
       "--token-map" => [%i[export], "export"],
+      "--allow-unclosed" => [%i[export], "export"],
       "--portable" => [%i[check], "check"],
       "--grammar" => [%i[check], "check"],
       "--lrama-grammar" => [%i[generate check explain stats], "generate, check, explain, or stats"],
@@ -232,6 +233,8 @@ module Flexr
           command_args[:export_target] = format
         when "--token-map"
           command_args[:token_map] = required_argument!(args, argument)
+        when "--allow-unclosed"
+          command_args[:allow_unclosed] = true
         when "--rule"
           rule_number = Integer(required_argument!(args, argument), 10)
           raise ArgumentError, "--rule must be non-negative" if rule_number.negative?
@@ -326,7 +329,8 @@ module Flexr
       when :bench
         run_benchmark(spec, options, benchmark_args, out)
       when :export
-        export_spec(spec, options, output, command_args.fetch(:export_target, "rouge"), command_args[:token_map], out)
+        export_spec(spec, options, output, command_args.fetch(:export_target, "rouge"), command_args[:token_map], out,
+                    allow_unclosed: command_args.fetch(:allow_unclosed, false))
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
@@ -356,7 +360,7 @@ module Flexr
       end
     end
 
-    def export_spec(spec, options, output, target_name, mapping_path, out)
+    def export_spec(spec, options, output, target_name, mapping_path, out, allow_unclosed:)
       target = Export.target(target_name)
       ArtifactWriter.ensure_distinct!(spec, output) if output
       ArtifactWriter.ensure_distinct!(mapping_path, output) if output && mapping_path
@@ -371,7 +375,7 @@ module Flexr
         compiled = compile(parsed, overrides: options.overrides)
       end
       source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states,
-                                  keyword_types: keyword_types || []).generate
+                                  keyword_types: keyword_types || [], allow_unclosed: allow_unclosed).generate
       if output
         ArtifactWriter.write!(output, source, source_path: spec)
       else
@@ -1046,6 +1050,7 @@ module Flexr
               --draft                 write an incomplete result; its untranslated actions raise (import only)
               --to TARGET             rouge | textmate | monarch (export only)
               --token-map PATH       JSON mapping of token kinds and channels (export only)
+              --allow-unclosed        let an editor color an unclosed block to the end of the file (export only)
       USAGE
       status
     end

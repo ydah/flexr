@@ -63,14 +63,14 @@ RSpec.describe "exported grammars in editor engines" do
 
   def source_for(body) = "%token_kind struct\n#{body}\n%%\nmodule Paint\n  class Lexer < Flexr::Lexer\n  end\nend\n"
 
-  def export(target, body, mapping)
+  def export(target, body, mapping, *options)
     path = File.join(@directory, "paint.flexr")
     File.binwrite(path, source_for(body))
     map = File.join(@directory, "tokens.json")
     File.binwrite(map, JSON.generate(tokens: mapping))
     out = StringIO.new
     err = StringIO.new
-    status = Flexr::CLI.run(["export", path, "--to", target, "--token-map", map], out: out, err: err)
+    status = Flexr::CLI.run(["export", path, "--to", target, "--token-map", map, *options], out: out, err: err)
     expect(status).to eq(0), err.string
     JSON.parse(out.string)
   end
@@ -165,6 +165,16 @@ RSpec.describe "exported grammars in editor engines" do
         mapping = scopes.fetch(target)
         grammar = export(target, body, mapping)
         document = "ab\n{c 'd\"\n e' \"f'\n\n\"\n00 10.5{-0.25\n x -7"
+
+        expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
+      end
+
+      it "ends closed blocks where Flexr does with --allow-unclosed" do
+        body = "%%\n\\/\\*(?~\\*\\/)\\*\\/  emit :COMMENT\n\\\"\\\"\\\"(?~\\\"\\\"\\\")\\\"\\\"\\\"  emit :STRING\n\\\"[^\\\"\\n]*\\\"  emit :CONTENTS\n" \
+          "[\\/*]  emit :OPERATOR\n[a-z]+  emit :IDENT\n[ \\n]  skip"
+        mapping = scopes.fetch(target)
+        grammar = export(target, body, mapping, "--allow-unclosed")
+        document = "a / b /* c\n / \"\"\" */ * \"\"\"\"d\"\" /*\n\"\"\"\"\" \"e\" \"\" /**/x\n\"\"\"\"\"\" f"
 
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
       end

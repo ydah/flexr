@@ -187,7 +187,14 @@ Both rules match `0`, so `INTEGER` must stay first, but an editor would then
 stop after `0` in `0-00-00`, because the rest is longer than four characters.
 The command exits with status 1 and writes no file. To export this
 specification, write the second rule so that it does not match integers, as in
-`[0-9]+-[0-9]{2}-[0-9]{2}`. The exporter also stops for rules that need context an
+`[0-9]+-[0-9]{2}-[0-9]{2}`.
+
+A language with `/* */` comments and a `/` operator stops the export too. An editor
+starts a comment at `/*`, but without a closing `*/` Flexr reads the operator. Add
+`--allow-unclosed` to accept that an editor colors an unclosed comment to the end
+of the file. The Rouge export does not need the option.
+
+The exporter also stops for rules that need context an
 editor does not track, such as trailing context, and for most rules that can
 match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)

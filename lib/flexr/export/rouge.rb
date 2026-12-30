@@ -35,15 +35,22 @@ module Flexr
         unsupported!("Rouge export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         line_start, ast = line_start(regexp_ast(regexp, rule))
-        unsupported!("Rouge export cannot represent this context-dependent regexp", rule.span) if Regexp::AST.absence?(ast)
+        return RegexpSource.choices(ast).map { |choice| choice_entry(rule, choice, effect, line_start) } if Regexp::AST.absence?(ast)
+
         # Ruby's /i can fold one character to several, but Flexr folds one to one. Explicit sets keep Flexr's meaning.
         # So do they for Unicode properties.
-        regexp = ::Regexp.new(RegexpSource.new(:onigmo).render(ast)) if
+        regexp = ::Regexp.new(onigmo.render(ast)) if
           line_start || regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
           Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
         Entry.new(rule: rule, effect: effect, projection: regexp, source: nil, line_start: line_start)
       rescue RegexpSource::Unrenderable => e
         unsupported!("Rouge export cannot represent #{e.message} in this regexp", rule.span)
+      end
+
+      def choice_entry(rule, ast, effect, line_start)
+        region = Lines.regexp_region(ast) if Regexp::AST.absence?(ast)
+        projection = ::Regexp.new(region ? region_projection(region) : onigmo.render(ast))
+        Entry.new(rule: rule, effect: effect, projection: projection, source: nil, region: region, line_start: line_start)
       end
 
       def emit(entries)

@@ -10,12 +10,19 @@ module Flexr
     module Lines
       LINE_FEED = 0x0a
       # Region forms:
-      # - upto: `open(?~close)close` when close has no border. The token ends at the first close after open,
-      #   which is where an editor's end search stops.
+      # - upto: `open(?~close)close`. The token ends at the first close after open, which is where an editor's end
+      #   search stops, or at a later close that overlaps the first one. After `"""`, that is one or two more quotes.
       # - delimited: `D(?:E X|C)*D` with single code points D and E, and code point sets C and X where C
       #   excludes D and E. The token ends at the first D that is not part of an escape. E may be D when X is D, as
       #   in 'It''s'.
-      Region = Data.define(:kind, :open, :close, :escape, :escaped, :body)
+      Region = Data.define(:kind, :open, :close, :escape, :escaped, :body) do
+        # What can follow the first close so that the text ends with a close that overlaps it, longest first.
+        def tails
+          return [] unless kind == :upto
+
+          (1...close.length).select { |size| close.start_with?(close[size..]) }.reverse.map { |size| close[-size..] }
+        end
+      end
 
       module_function
 
@@ -112,7 +119,7 @@ module Flexr
         close = literal_nodes(children.drop(index + 1))
         inner = children.fetch(index).child
         inner = literal_nodes(inner.is_a?(Regexp::AST::Seq) ? inner.children : [inner])
-        return unless open && close && inner == close && line_literal?(open) && line_literal?(close) && !border?(close)
+        return unless open && close && inner == close && line_literal?(open) && line_literal?(close)
 
         Region.new(kind: :upto, open: open, close: close, escape: nil, escaped: nil, body: nil)
       end
@@ -158,10 +165,6 @@ module Flexr
 
       def line_literal?(text)
         text && !text.empty? && !text.include?("\n")
-      end
-
-      def border?(text)
-        (1...text.length).any? { |size| text.start_with?(text[-size..]) }
       end
 
       def shortest_paths(dfa, nonempty: false)

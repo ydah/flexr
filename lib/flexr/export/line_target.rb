@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require_relative "target"
-require_relative "lines"
 require_relative "regexp_source"
 
 module Flexr
@@ -22,8 +21,6 @@ module Flexr
       def check_end_of_document!(_dfa, _rule) = nil
 
       def renderer = @renderer ||= RegexpSource.new(dialect)
-
-      def onigmo = @onigmo ||= RegexpSource.new(:onigmo)
 
       def entry(rule, pattern, effect)
         unsupported!("#{label} export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
@@ -97,25 +94,12 @@ module Flexr
         Entry.new(rule: rule, effect: effect, projection: ::Regexp.new(region_projection(region)), source: nil, region: region, line_start: line_start)
       end
 
-      # A regexp with the region's language. The body excludes the delimiter, so leftmost-first and longest match agree.
-      def region_projection(region)
-        open = onigmo.literal(region.open)
-        close = onigmo.literal(region.close)
-        if region.kind == :upto
-          "#{open}(?:(?!#{close})#{onigmo.set(RegexpSource::ANY)})*#{close}"
-        elsif region.escape
-          "#{open}(?:#{onigmo.literal(region.escape)}#{onigmo.set(region.escaped)}|#{onigmo.set(region.body)})*#{close}"
-        else
-          "#{open}#{onigmo.set(region.body)}*#{close}"
-        end
-      end
-
       # Parts of a region in the target's regexp syntax.
       def region_parts(region, writer = renderer)
         stops = [region.close[0], region.escape].compact.map { |character| [character.ord, character.ord] }
         {
           open: writer.literal(region.open),
-          close: region.escape == region.close ? "#{writer.literal(region.close)}(?!#{writer.literal(region.close)})" : writer.literal(region.close),
+          close: region.escape == region.close ? "#{writer.literal(region.close)}(?!#{writer.literal(region.close)})" : region_close(region, writer),
           escape: region.escape && "#{writer.literal(region.escape)}#{writer.set(region.escaped)}",
           run: "#{writer.set(RegexpSource.complement(stops))}+",
           any: region.kind == :upto ? writer.set(RegexpSource::ANY) : nil
@@ -127,7 +111,7 @@ module Flexr
         emitted_states.each do |state|
           active = entries.select { |entry| active?(entry, state) }
           active.each_with_index do |entry, index|
-            verify_region_commit!(entry, active.drop(index + 1)) if entry.region
+            verify_region_commit!(entry, active.drop(index + 1)) if entry.region && !@allow_unclosed
             verify_run_resumes!(entry, active.first(index)) if entry.run
           end
         end
@@ -140,7 +124,8 @@ module Flexr
           next unless witness
 
           unsupported!("#{label} enters the multiline rule at #{entry.region.open.inspect} without trying later rules, " \
-                       "but this rule can also match at the start of #{witness.inspect}", later.rule.span)
+                       "but this rule can also match at the start of #{witness.inspect}", later.rule.span,
+                       note: "the choice differs only where the multiline rule is not closed; add --allow-unclosed to accept that")
         end
       end
 

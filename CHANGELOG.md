@@ -3,6 +3,15 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Export block comments and triple-quoted strings
+
+- `flexr export --to rouge` accepts blocks such as `\/\*(?~\*\/)\*\/`. Before, every rule with an absence group `(?~...)` stopped the export.
+- TextMate and Monarch accept a block whose closing text can overlap itself, such as `\"\"\"(?~\"\"\")\"\"\"`.
+- `flexr export --allow-unclosed` exports a language with both `/* */` comments and a `/` operator to TextMate and Monarch. An editor then colors an unclosed comment to the end of the file, where Flexr reads the operator. Without the option, such a language stops the export as before.
+- Integers with separators, such as `[0-9]+(_[0-9]+)*`, work before a number rule with a fraction and an exponent.
+
 ## [4.14.0](https://github.com/ydah/flexr/compare/v4.13.0...v4.14.0) - 2026-12-30
 
 ### Export keywords to editors

@@ -52,13 +52,15 @@ RSpec.describe Flexr::Export::Lines do
     end
   end
 
-  it "recognizes absence regions only when the closing text cannot overlap itself" do
+  it "recognizes absence regions, and what follows a closing text that overlaps itself" do
     {
-      "/\\*(?~\\*/)\\*/" => ["/*", "*/"], "<(?~>)>" => %w[< >], "a(?~ab)ab" => %w[a ab], "a(?~aa)aa" => nil, "a(?~aba)aba" => nil,
-      "a(?~abcab)abcab" => nil, "a(?~b)c" => nil, "(?~b)b" => nil, "a(?~b)" => nil, "\\n(?~b)b" => nil, "a(?~\\n)\\n" => nil,
+      "/\\*(?~\\*/)\\*/" => ["/*", "*/"], "<(?~>)>" => %w[< >], "a(?~ab)ab" => %w[a ab], "a(?~aa)aa" => %w[a aa a], "a(?~aba)aba" => %w[a aba ba],
+      "\"(?~\"\"\")\"\"\"" => ['"', '"""', '""', '"'], "a(?~abcab)abcab" => %w[a abcab cab],
+      "a(?~b)c" => nil, "(?~b)b" => nil, "a(?~b)" => nil, "\\n(?~b)b" => nil, "a(?~\\n)\\n" => nil,
       "[ab](?~c)c" => nil, "a(?~b)[bc]" => nil, "a(?~[bc])b" => nil, "ab" => nil, "a" => nil
-    }.each do |source, (open, close)|
+    }.each do |source, (open, close, *tails)|
       expect([source, region(source)]).to eq([source, open && { kind: :upto, open: open, close: close }])
+      expect(described_class.regexp_region(Flexr::Regexp::Parser.new(source).parse).tails).to eq(tails) if open
     end
   end
 

@@ -202,6 +202,7 @@ or `--format=json`.
 | `--draft` | Write an incomplete flex or Rexical import. Its untranslated actions raise, and the exit status stays 1 | Import |
 | `--to TARGET` | `rouge` (default), `textmate`, `monarch` | Export |
 | `--token-map PATH` | JSON mapping of token kinds and channels | Export |
+| `--allow-unclosed` | Let an editor color an unclosed block or string to the end of the file | TextMate and Monarch export |
 | `--parser PARSER` | `lrama` or `racc` | New project |
 
 The complete help output is kept as a checked snapshot:
@@ -255,6 +256,7 @@ Options:
       --draft                 write an incomplete result; its untranslated actions raise (import only)
       --to TARGET             rouge | textmate | monarch (export only)
       --token-map PATH       JSON mapping of token kinds and channels (export only)
+      --allow-unclosed        let an editor color an unclosed block to the end of the file (export only)
 <!-- flexr-help:end -->
 
 ## Generate with a profile
@@ -714,7 +716,9 @@ type that only keywords have, such as `IF`, uses the default name for keywords,
 which is `Keyword` in Rouge, unless the token map names it. The export stops if
 the base rule begins with `^`, or with `%backend firstmatch`.
 
-A regexp can begin with `^`. Other anchors stop the export.
+A regexp can begin with `^`. Other anchors stop the export. The exporter accepts
+an absence group in a block such as `\/\*(?~\*\/)\*\/`, where the text after the
+group is the text that the group excludes.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
@@ -778,7 +782,13 @@ with a diagnostic. The exporters also check matches around line feeds.
   `\"(?:\\.|[^"\\])*\"` or `'(?:''|[^'])*'` becomes a region. TextMate uses `begin` and `end`. Monarch pushes a
   `flexr_multiline_N` state that pops at the closing delimiter. An editor
   enters the region when the opening literal matches, so the export stops if a
-  later rule could also match at that position.
+  later rule could also match at that position, as `/` does before `/*`. Flexr
+  takes the later rule only where the block is not closed. With
+  `--allow-unclosed`, the export continues, and an editor colors an unclosed
+  block to the end of the file. The choices for closed blocks are still checked.
+- In a block whose closing text can overlap itself, such as
+  `\"\"\"(?~\"\"\")\"\"\"`, the region ends at the last closing text that
+  overlaps the first one, as in Flexr.
 - A character run such as `\s+` resumes on the next line. The export stops
   if an earlier rule could match at the start of the continued run or if the
   run changes the lexer state.

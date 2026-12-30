@@ -22,19 +22,20 @@ module Flexr
         guard.with(paths: [*guard.paths, path]) if path && !guard.paths.include?(path) && guard.paths.length < Guard::MAX_PATHS
       end
 
-      # Generalizes each character of the continuation to the characters that reach the same state. A line-based
-      # editor cannot look past a line feed.
+      # The shortest start of the continuation that already makes a longer match, with each character generalized to
+      # the characters that reach the same state. A line-based editor cannot look past a line feed.
       def self.path(dfa, state, continuation)
-        characters = continuation.dup.force_encoding(Encoding::UTF_8).chars
-        return unless state && characters.length.between?(2, Guard::MAX_PATH_LENGTH)
+        return unless state
 
-        states = characters.each_with_object([state]) do |character, reached|
-          reached << character.each_byte.reduce(reached.last) { |from, byte| from && dfa.transition(from, byte) }
+        states = [state]
+        continuation.dup.force_encoding(Encoding::UTF_8).each_char do |character|
+          states << character.each_byte.reduce(states.last) { |from, byte| from && dfa.transition(from, byte) }
+          break unless states.last && dfa.accepts.fetch(states.last).empty?
         end
-        return unless states.all?
+        return unless states.last && states.length.between?(3, Guard::MAX_PATH_LENGTH + 1)
 
-        path = states.each_cons(2).with_index(1).map do |(from, to), index|
-          last = index == characters.length
+        path = states.each_cons(2).with_index(2).map do |(from, to), index|
+          last = index == states.length
           RegexpSource.normalize(leads(dfa, from) { |reached| last ? !dfa.accepts.fetch(reached).empty? : reached == to })
         end
         path unless path.any? { |ranges| ranges.empty? || RegexpSource.include?(ranges, 0x0a) }
