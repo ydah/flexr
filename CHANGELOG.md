@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.14.0](https://github.com/ydah/flexr/compare/v4.13.0...v4.14.0) - 2026-12-30
 
 ### Export keywords to editors
 
