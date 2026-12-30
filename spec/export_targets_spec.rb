@@ -453,14 +453,15 @@ RSpec.describe "editor grammar export" do
       expect(located_source(found)).to include("push :space")
     end
 
-    it "rejects a pop that can run in the root state" do
-      found = diagnostic("monarch", "[a-z]+  emit :IDENT\n\\)  pop; emit :DELIMITER")
-
-      expect(found.fetch("message")).to match(/pop.*root/)
-      expect(located_source(found)).to include("pop")
-
-      found = diagnostic("monarch", "%x a b\n%%\nx  begin_state :a\n<a>y  begin_state :b\n<b>z  pop")
-      expect(found.fetch("message")).to include("cannot pop the root state", "in state :b")
+    it "returns to the root state where Flexr pops an empty stack" do
+      states = ->(body) { exported("monarch", body).fetch("tokenizer").transform_values { |rules| rules.map { |_, action| action.is_a?(Hash) ? action.except("token") : {} } } }
+      expect(states.call("[a-z]+  emit :IDENT\n\\)  pop; emit :DELIMITER")).to eq("root" => [{}, { "switchTo" => "@root" }])
+      expect(states.call("%x a b empty_b\n%%\nx  begin_state :a\ny  push :b\n<a>y  begin_state :b\n<b>z  pop\n<b>x  push :initial")).to eq(
+        "root" => [{ "switchTo" => "@empty_a" }, { "next" => "@flexr_b" }], "empty_a" => [{ "switchTo" => "@empty_b" }],
+        "empty_b" => [{ "switchTo" => "@root" }, { "next" => "@flexr_initial" }],
+        "flexr_initial" => [{ "switchTo" => "@flexr_a" }, { "next" => "@flexr_b" }], "flexr_a" => [{ "switchTo" => "@flexr_b" }],
+        "flexr_b" => [{ "next" => "@pop" }, { "next" => "@flexr_initial" }], "flexr_empty_b" => []
+      )
     end
 
     it "rejects an action with more than one state operation" do

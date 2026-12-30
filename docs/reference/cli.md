@@ -821,9 +821,11 @@ or after its other rules, so the export stops if one rule must come between
 them.
 
 Monarch maps `push` to `next`, `begin_state` to `switchTo`, and
-`pop` to `@pop`. It rejects an action with two state operations, and a `pop`
-that can run while Flexr's state stack is empty. Monarch would throw where
-Flexr returns to the initial state.
+`pop` to `@pop`. It rejects an action with two state operations. Monarch would
+throw for a `pop` on an empty state stack, where Flexr returns to the initial
+state. If a rule can do so, the exporter writes a second copy of each state for
+an empty stack, such as `empty_quoted` beside `flexr_quoted`, in which `pop`
+goes to `root`.
 
 Monarch runs ECMAScript regexps. The exporter rejects a repetition whose body
 can match the empty string, because ECMAScript and Onigmo end such loops at

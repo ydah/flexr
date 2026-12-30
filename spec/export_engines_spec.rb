@@ -222,38 +222,38 @@ RSpec.describe "exported grammars in editor engines" do
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(expected)
       end
 
-      if target == "textmate"
-        it "follows states that flex rules switch, and states inside each other" do
-          body = <<~'SPEC'
-            %x comment quoted
-            %%
-            [a-z]+  emit :IDENT
-            [ \n]  skip
-            "/*"  begin_state :comment; emit :DELIMITER
-            "/"  emit :OPERATOR
-            <comment>[^*]+|"*"  emit :COMMENT
-            <comment>"*/"  begin_state :initial; emit :DELIMITER
-          SPEC
-          nested = <<~'SPEC'
-            %x quoted
-            %%
-            [a-z]+  emit :IDENT
-            [ \n]  skip
-            [{]  push :initial; emit :DELIMITER
-            [}]  pop; emit :DELIMITER
-            \"  push :quoted; emit :STRING
-            <quoted>\"  pop; emit :STRING
-            <quoted>\\1  pop; skip
-            <quoted>[^"\\#]+|#|\\.  emit :CONTENTS
-            <quoted>"#{"  push :initial; emit :OPERATOR
-          SPEC
-          mapping = scopes.fetch(target)
-          { body => "a/b /* c\n**d*/e/* */ / f", nested => "}a \"b#c\n\#{d {\"e\"} \"\\1f}\\\"g\" h}\ni" }.each do |rules, document|
-            grammar = export(target, rules, mapping)
-            expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(rules, document, mapping), document))
-          end
+      it "follows states that flex rules switch, and states inside each other" do
+        body = <<~'SPEC'
+          %x comment quoted
+          %%
+          [a-z]+  emit :IDENT
+          [ \n]  skip
+          "/*"  begin_state :comment; emit :DELIMITER
+          "/"  emit :OPERATOR
+          <comment>[^*]+|"*"  emit :COMMENT
+          <comment>"*/"  begin_state :initial; emit :DELIMITER
+        SPEC
+        nested = <<~'SPEC'
+          %x quoted
+          %%
+          [a-z]+  emit :IDENT
+          [ \n]  skip
+          [{]  push :initial; emit :DELIMITER
+          [}]  pop; emit :DELIMITER
+          \"  push :quoted; emit :STRING
+          <quoted>\"  pop; emit :STRING
+          <quoted>\\1  pop; skip
+          <quoted>[^"\\#]+|#|\\.  emit :CONTENTS
+          <quoted>"#{"  push :initial; emit :OPERATOR
+        SPEC
+        mapping = scopes.fetch(target)
+        { body => "a/b /* c\n**d*/e/* */ / f", nested => "}a \"b#c\n\#{d {\"e\"} \"\\1f}\\\"g\" h}\ni" }.each do |rules, document|
+          grammar = export(target, rules, mapping)
+          expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(rules, document, mapping), document))
         end
+      end
 
+      if target == "textmate"
         it "reproduces visible highlighting caused by a synthetic final line feed" do
           mapping = scopes.fetch(target)
           body = "%%\nx  emit :IDENT"

@@ -64,21 +64,18 @@ module Flexr
         unsupported!("Monarch actions can perform only one state operation", rule.span)
       end
 
-      # Monarch throws when @pop would empty the stack, while Flexr returns to the initial state.
-      def check_entries!(entries)
+      # Monarch throws when @pop would empty the stack, while Flexr returns to the initial state. These are the states that
+      # can be current while the stack is empty, or none when no rule can pop there.
+      def bottom_states(entries)
         bottom = [:initial]
         bottom.each do |state|
           entries.each do |entry|
-            next unless active?(entry, state)
-
             operation, target = entry.effect.state_operations.first
-            bottom << target if operation == :begin_state && !bottom.include?(target)
-            next unless operation == :pop
-
-            unsupported!("Monarch cannot pop the root state, but this rule can pop in state #{state.inspect} " \
-                         "when Flexr's state stack is empty", entry.rule.span)
+            bottom << target if active?(entry, state) && operation == :begin_state && !bottom.include?(target)
           end
         end
+        pops = bottom.any? { |state| entries.any? { |entry| active?(entry, state) && entry.effect.state_operations.first == [:pop] } }
+        pops ? bottom : []
       end
 
       def verify_ecmascript!(entries)
@@ -153,10 +150,15 @@ module Flexr
       def emit(entries)
         tokenizer = {}
         regions = {}
-        taken = @parsed.states.keys.map { |state| state_name(state) }
-        @parsed.states.each_key do |state|
-          tokenizer[state_name(state)] = entries.select { |entry| active?(entry, state) }.map do |entry|
-            next plain_rule(entry) unless entry.region
+        bottom = bottom_states(entries)
+        # With such a pop, a state has one copy for an empty stack and one for the others.
+        copies = [*bottom.map { |state| [state, true] }, *@parsed.states.keys.map { |state| [state, false] }]
+        copies -= [[:initial, false]] if bottom.any? && entries.none? { |entry| entry.effect.state_operations.first == %i[push initial] }
+        taken = copies.map { |state, empty| state_name(state, empty: empty, split: bottom.any?) }
+        copies.each do |state, empty|
+          names = ->(target, pushed: false) { state_name(target, empty: empty && !pushed, split: bottom.any?) }
+          tokenizer[names.call(state)] = entries.select { |entry| active?(entry, state) }.map do |entry|
+            next plain_rule(entry, empty, names) unless entry.region
 
             region_state = regions[entry] ||= unique_name(taken, regions.length)
             [entry.anchored(region_parts(entry.region).fetch(:open)), { "token" => token(entry), "next" => "@#{region_state}" }]
@@ -167,12 +169,12 @@ module Flexr
         JSON.pretty_generate(language) << "\n"
       end
 
-      def plain_rule(entry)
+      def plain_rule(entry, empty, names)
         operation, target = entry.effect.state_operations.first
         action = case operation
-        when :push then { "token" => token(entry), "next" => "@#{state_name(target)}" }
-        when :pop then { "token" => token(entry), "next" => "@pop" }
-        when :begin_state then { "token" => token(entry), "switchTo" => "@#{state_name(target)}" }
+        when :push then { "token" => token(entry), "next" => "@#{names.call(target, pushed: true)}" }
+        when :pop then { "token" => token(entry), **(empty ? { "switchTo" => "@root" } : { "next" => "@pop" }) }
+        when :begin_state then { "token" => token(entry), "switchTo" => "@#{names.call(target)}" }
         else token(entry)
         end
         [source(entry), action]
@@ -196,8 +198,10 @@ module Flexr
 
       def token(entry) = mapped_token(entry.effect, DEFAULT_TOKENS, "")
 
-      def state_name(name)
-        name == :initial ? "root" : "flexr_#{name}"
+      def state_name(name, empty:, split:)
+        return "root" if name == :initial && (empty || !split)
+
+        "#{empty && split ? 'empty' : 'flexr'}_#{name}"
       end
     end
   end
