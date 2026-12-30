@@ -145,8 +145,26 @@ RSpec.describe "editor grammar export" do
     end
 
     it "reports the rules that no order or lookahead can express, not the ones it repaired" do
-      rules = "\"=\"  emit :ASSIGN\n\"==\"  emit :EQUAL\n0|[1-9][0-9]*  emit :INTEGER\n(0|[1-9][0-9]*)(\\.[0-9]+)?  emit :FLOAT"
-      expect(diagnostic("textmate", rules).fetch("message")).to include('"0.0"')
+      rules = "\"=\"  emit :ASSIGN\n\"==\"  emit :EQUAL\n[0-9]+  emit :INTEGER\n[0-9]+(-[0-9]{2}-[0-9]{2})?  emit :DATE"
+      expect(diagnostic("textmate", rules).fetch("message")).to include('"0-00-00"')
+    end
+
+    it "writes the choices of a rule as patterns when one lookahead is wrong for some of them" do
+      patterns = exported("textmate", "-?(0|[1-9][0-9]*)  emit :INTEGER\n-?(0|[1-9][0-9]*)(\\.[0-9]+)?  emit :FLOAT")
+      expect(patterns.dig("repository", "initial", "patterns").map { |pattern| pattern.fetch("match") })
+        .to eq(["(?:-?0)(?!\\.[0-9])", "(?:-?[1-9][0-9]*)(?![0-9]|\\.[0-9])", "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?"])
+    end
+
+    it "writes the choices of a rule as patterns when they cross line feeds in different ways" do
+      patterns = exported("textmate", "'[^']*'|\\\"[^\"]*\\\"  emit :STRING\n[^{'\"]+|\"{\"  emit :NAME").dig("repository", "initial", "patterns")
+      expect(patterns.map { |pattern| pattern.values_at("begin", "end", "name") })
+        .to eq([["'", "'", "string.quoted"], ["\"", "\"", "string.quoted"], [nil, nil, "variable.other"], [nil, nil, "variable.other"]])
+      expect(patterns.last.fetch("match")).to eq("\\{")
+    end
+
+    it "keeps a rule whole when one of its choices cannot be exported" do
+      found = diagnostic("textmate", "a\\nb|c  emit :NAME")
+      expect(found.fetch("message")).to include("one line at a time").and include('"a\nb"')
     end
 
     it "writes POSIX classes as code points" do

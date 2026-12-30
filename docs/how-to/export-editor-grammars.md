@@ -155,38 +155,39 @@ matters:
   `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name. Where one
   character does not tell, it forbids up to four: `[0-9]+` before
   `[0-9]+(\.[0-9]+)?` becomes `(?:[0-9]+)(?![0-9]|\.[0-9])`.
+- It writes the choices of a rule as separate patterns if they need different
+  lookaheads, or if only some of them can continue on the next line.
 
 The exporter reports an input where the choices still differ. Save this
-specification as `numbers.flexr` and export it:
+specification as `dates.flexr` and export it:
 
 ```lex
 %%
-0|[1-9][0-9]*  emit :INTEGER
-(0|[1-9][0-9]*)(\.[0-9]+)?  emit :NUMBER
+[0-9]+  emit :INTEGER
+[0-9]+(-[0-9]{2}-[0-9]{2})?  emit :DATE
 [ \n]+  skip
 %%
-class NumbersLexer < Flexr::Lexer
+class DatesLexer < Flexr::Lexer
 end
 ```
 
 ```sh
-flexr export numbers.flexr --to textmate -o numbers.tmLanguage.json
+flexr export dates.flexr --to textmate -o dates.tmLanguage.json
 ```
 
 ```text
-error[FLEXR-E036]: TextMate rule selection differs in state :initial for "0.0" at byte 0
-  --> numbers.flexr:3:1
+error[FLEXR-E036]: TextMate rule selection differs in state :initial for "0-00-00" at byte 0
+  --> dates.flexr:3:1
   |
-3 | (0|[1-9][0-9]*)(\.[0-9]+)?  emit :NUMBER
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+3 | [0-9]+(-[0-9]{2}-[0-9]{2})?  emit :DATE
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 Both rules match `0`, so `INTEGER` must stay first, but an editor would then
-stop after `0` in `0.0`. One lookahead cannot serve both choices of the integer
-rule: a digit after `10` belongs to the number, but a digit after `0` starts the
-next one. The command exits with status 1 and writes no file. To export this
+stop after `0` in `0-00-00`, because the rest is longer than four characters.
+The command exits with status 1 and writes no file. To export this
 specification, write the second rule so that it does not match integers, as in
-`(0|[1-9][0-9]*)\.[0-9]+`. The exporter also stops for rules that need context an
+`[0-9]+-[0-9]{2}-[0-9]{2}`. The exporter also stops for rules that need context an
 editor does not track, such as trailing context, and for most rules that can
 match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)

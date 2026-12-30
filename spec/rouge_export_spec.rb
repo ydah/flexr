@@ -191,6 +191,16 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "finds a lookahead for each choice of an integer rule" do
+    status, output, errors = export("%%\n0|[1-9][0-9]*  emit :INTEGER\n(0|[1-9][0-9]*)(\\.[0-9]+)?  emit :FLOAT\n[ ]  skip")
+    expect(status).to eq(0), errors
+
+    # Rouge joins neighbors with the same token.
+    tokens = highlights(output, "00 10 0.5 120.75").reject { |token| token.first == "Text" }
+    expect(tokens.map { |name, text| [name[/\w+\z/], text] })
+      .to eq([%w[Integer 00], %w[Integer 10], %w[Float 0.5], %w[Float 120.75]])
+  end
+
   it "highlights the words of a keyword table" do
     status, output, errors = export(<<~SPEC)
       %keywords NAME "if" "in" "int" "été" "inf" => :INTEGER "x-y"

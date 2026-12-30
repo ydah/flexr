@@ -108,6 +108,23 @@ module Flexr
         end
       end
 
+      # The regexps for the choices of the first alternation, which can stand between other parts. Together they match the
+      # same text, but an ordered engine can prefer another match after an optional part. The exporter proves the order.
+      def self.choices(node)
+        case node
+        when Regexp::AST::Alt then node.children
+        when Regexp::AST::NamedCapture then choices(node.child)
+        when Regexp::AST::Seq
+          index = node.children.index { |child| choices(child).length > 1 }
+          return [node] unless index
+
+          choices(node.children.fetch(index)).map do |choice|
+            Regexp::AST::Seq.new(children: [*node.children.first(index), choice, *node.children.drop(index + 1)], loc: node.loc)
+          end
+        else [node]
+        end
+      end
+
       # The shortest and longest match in characters.
       def self.lengths(node)
         case node

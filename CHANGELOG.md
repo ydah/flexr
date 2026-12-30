@@ -12,6 +12,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Export a number rule after an integer rule
 
 - `flexr export` accepts rules that need up to four characters to tell which one matches, such as `[0-9]+` before `[0-9]+(\.[0-9]+)?`, or a name such as `if-x` after the word `if`. Before, only one character was used, and these rules stopped the export.
+- Each choice of a rule can have its own lookahead, so an integer rule such as `0|[1-9][0-9]*` works too.
+- For TextMate and Monarch, a rule can join several texts that cross line feeds, as in `'[^']*'|\"[^"]*\"`. Before, each text had to be a rule of its own.
 - When the export stops because two rules cannot be put in order, the error shows an input for these rules. Before, it could show other rules, which were not the problem.
 
 ### Review changes of end-of-input actions

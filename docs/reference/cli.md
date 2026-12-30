@@ -782,6 +782,8 @@ with a diagnostic. The exporters also check matches around line feeds.
 - A character run such as `\s+` resumes on the next line. The export stops
   if an earlier rule could match at the start of the continued run or if the
   run changes the lexer state.
+- A rule with several choices, such as `'[^']*'|\"[^"]*\"`, is written as one
+  pattern for each choice, so that each can be a region or a run.
 - Any other rule that can match past a line feed stops the export with the
   shortest such input.
 

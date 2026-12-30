@@ -74,7 +74,7 @@ module Flexr
             effect = action_effect(rule)
             check_effect!(rule, effect)
             unsupported!("#{label} export cannot represent trailing context", rule.span) if rule.trailing
-            entries.concat(rule.patterns.map { |pattern| entry(rule, pattern, effect) })
+            entries.concat(rule.patterns.flat_map { |pattern| entry(rule, pattern, effect) })
           end
         end
         collect(found) { check_entries!(entries) } if found.empty?
@@ -186,7 +186,7 @@ module Flexr
         while (state, result = order_difference(entries))
           found << [state, result, entries]
           repairs = wins_tie?(state, result, entries) ? %i[sort_choices guard_shorter move_longer] : %i[move_longer guard_shorter]
-          entries = repairs.lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first ||
+          entries = [*repairs, :split_choices].lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first ||
                     report_difference!(*unrepaired(found))
         end
         @entries = entries.freeze
@@ -225,6 +225,20 @@ module Flexr
         nil
       end
 
+      # One lookahead can be wrong for some choices of a regexp, as in `0|[1-9][0-9]*` before `(0|[1-9][0-9]*)(\.[0-9]+)?`.
+      # Write each choice as a pattern of its own and find its lookahead again.
+      def split_choices(_state, result, entries, _moved)
+        rules = [result.left&.rule_index, result.right && entries.fetch(result.right.rule_index).rule.index]
+        position = entries.index { |entry| entry.guard && rules.include?(entry.rule.index) } or return
+        entry = entries.fetch(position)
+        choices = RegexpSource.choices(regexp_ast(entry.projection, entry.rule))
+        return if choices.one?
+
+        [*entries.first(position), *choices.map { |choice| rewritten(entry, choice).with(guard: nil) }, *entries.drop(position + 1)]
+      rescue RegexpSource::Unrenderable
+        nil
+      end
+
       def rewritten(entry, ast) = entry.with(projection: ::Regexp.new(RegexpSource.new(:onigmo).render(ast)))
 
       def guard_shorter(state, result, entries, _moved)
@@ -244,7 +258,7 @@ module Flexr
           next unless guardable?(entry) && active?(entry, state) && (word = literal(entry.projection))
           next unless Automaton::KeywordTables.full_acceptances(dfa, word).any? { |label| label.rule_index == result.left.rule_index }
 
-          guard = Guard.extend(entry.guard, dfa, context + word, context.bytesize, word.bytesize, continuation(result))
+          guard = extended_guard(entry, dfa, context + word, context.bytesize, word.bytesize, continuation(result))
           guards[position] = guard if guard
         end
       end
@@ -277,10 +291,12 @@ module Flexr
         return [position, guard.with(folds: true)] if guard && !guard.folds && Guard.fold?(matched.call(left))
         return unless right && right.length < left.length && guardable?(entries.fetch(right.rule_index))
 
-        guard = Guard.extend(entries.fetch(right.rule_index).guard, @compiled.machines.fetch(state).dfa, result.input, result.offset,
-                             right.length, continuation(result))
+        guard = extended_guard(entries.fetch(right.rule_index), @compiled.machines.fetch(state).dfa, result.input, result.offset,
+                               right.length, continuation(result))
         [right.rule_index, guard] if guard
       end
+
+      def extended_guard(entry, ...) = Guard.extend(entry.guard, ...)
 
       def continuation(result) = result.input.byteslice(result.offset, result.left.length).byteslice(result.right.length..).to_s
 

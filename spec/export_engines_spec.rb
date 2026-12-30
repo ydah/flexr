@@ -159,6 +159,16 @@ RSpec.describe "exported grammars in editor engines" do
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
       end
 
+      it "tries the choices of a rule on every line" do
+        body = "%%\n'[^']*'|\\\"[^\"]*\\\"  emit :STRING\n-?(0|[1-9][0-9]*)  emit :NUMBER\n-?(0|[1-9][0-9]*)(\\.[0-9]+)?  emit :FLOAT\n" \
+          "[^{'\"0-9-]+|\"{\"  emit :CONTENTS"
+        mapping = scopes.fetch(target)
+        grammar = export(target, body, mapping)
+        document = "ab\n{c 'd\"\n e' \"f'\n\n\"\n00 10.5{-0.25\n x -7"
+
+        expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
+      end
+
       it "resumes a character run on the next line" do
         body = "%%\n[ \\t\\n]+  emit :SPACE\n[a-z]+  emit :IDENT"
         mapping = scopes.fetch(target)

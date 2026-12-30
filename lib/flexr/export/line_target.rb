@@ -29,6 +29,24 @@ module Flexr
         unsupported!("#{label} export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
         regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
         line_start, ast = line_start(regexp_ast(regexp, rule))
+        begin
+          choice_entry(rule, ast, effect, line_start)
+        rescue Blocked
+          choices = RegexpSource.choices(ast)
+          raise if choices.one?
+
+          # An ordered engine tries the choices of a regexp in the same order as patterns.
+          split_entries(rule, choices, effect, line_start) || raise
+        end
+      end
+
+      def split_entries(rule, choices, effect, line_start)
+        choices.map { |choice| choice_entry(rule, choice, effect, line_start) }
+      rescue Blocked
+        nil
+      end
+
+      def choice_entry(rule, ast, effect, line_start)
         check_regexp!(ast, rule)
         region = Lines.regexp_region(ast)
         return region_entry(rule, effect, region, line_start: line_start) if region && Regexp::AST.absence?(ast)
@@ -57,9 +75,9 @@ module Flexr
       # An engine cannot look past a line feed, and TextMate adds one to the last line.
       def guardable?(entry) = super && !Lines.line_feed?(compile(entry.projection))
 
-      def next_guard(...)
-        index, guard = super
-        [index, guard] if guard && !RegexpSource.include?(guard.ranges, Lines::LINE_FEED)
+      def extended_guard(...)
+        guard = super
+        guard if guard && !RegexpSource.include?(guard.ranges, Lines::LINE_FEED)
       end
 
       def rewritten(entry, ast) = super.with(source: renderer.render(ast))
