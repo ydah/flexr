@@ -135,3 +135,6 @@ Keep the options and the specification path the same as when you generate, and
 run the command from the same directory. The output depends on them and on the
 Flexr version, so pin the version in `Gemfile.lock`. A file that Git checked
 out with CRLF line endings still matches.
+
+`flexr export` accepts `--check` too, for a committed
+[editor grammar](export-editor-grammars.md).

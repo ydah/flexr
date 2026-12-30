@@ -117,7 +117,7 @@ module Flexr
       "--target-ruby" => [%i[generate], "generation"],
       "--rbs" => [%i[generate], "generation"],
       "--dts" => [%i[generate], "generation"],
-      "--check" => [%i[generate], "generation"],
+      "--check" => [%i[generate export], "generation or export"],
       "--base" => [%i[diff], "diff"],
       "--target" => [%i[check generate], "check or generation"],
       "--targets" => [%i[skeleton], "the skeleton command"],
@@ -330,7 +330,7 @@ module Flexr
         run_benchmark(spec, options, benchmark_args, out)
       when :export
         export_spec(spec, options, output, command_args.fetch(:export_target, "rouge"), command_args[:token_map], out,
-                    allow_unclosed: command_args.fetch(:allow_unclosed, false))
+                    allow_unclosed: command_args.fetch(:allow_unclosed, false), check: command_args[:check], err: err)
       when :import
         result = Importer.import(spec, from: options.import_format)
         result.warnings.each { |warning| err.puts "warning: #{warning}" }
@@ -353,14 +353,20 @@ module Flexr
         end
         generator = Generator.new(spec, output: target, options: options.generator_options, check: command_args[:check])
         generator.generate
-        generator.stale_outputs.each do |path|
-          err.puts "error: #{path} #{File.exist?(path) ? 'is out of date' : 'does not exist'}; run the same command without --check"
-        end
-        generator.stale_outputs.empty? ? EXIT_OK : EXIT_FAILURE
+        report_stale(generator.stale_outputs, err)
       end
     end
 
-    def export_spec(spec, options, output, target_name, mapping_path, out, allow_unclosed:)
+    def report_stale(paths, err)
+      paths.each do |path|
+        err.puts "error: #{path} #{File.exist?(path) ? 'is out of date' : 'does not exist'}; run the same command without --check"
+      end
+      paths.empty? ? EXIT_OK : EXIT_FAILURE
+    end
+
+    def export_spec(spec, options, output, target_name, mapping_path, out, allow_unclosed:, check:, err:)
+      raise ArgumentError, "--check requires --output for export" if check && !output
+
       target = Export.target(target_name)
       ArtifactWriter.ensure_distinct!(spec, output) if output
       ArtifactWriter.ensure_distinct!(mapping_path, output) if output && mapping_path
@@ -376,6 +382,8 @@ module Flexr
       end
       source = target.new(parsed, compiled: compiled, backend: backend, token_map: token_map, limit: options.max_dfa_states,
                                   keyword_types: keyword_types || [], allow_unclosed: allow_unclosed).generate
+      return report_stale(ArtifactWriter.current?(output, source) ? [] : [output], err) if check
+
       if output
         ArtifactWriter.write!(output, source, source_path: spec)
       else
@@ -1034,7 +1042,7 @@ module Flexr
               --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
               --rbs PATH              write an RBS signature for the lexer (generate only)
               --dts PATH              write TypeScript declarations for a --target js lexer (generate only)
-              --check                 fail if a generated file is missing or out of date; write nothing (generate only)
+              --check                 fail if a generated file is missing or out of date; write nothing (generate and export)
               --grammar PATH          compare emits with grammar %token declarations (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input

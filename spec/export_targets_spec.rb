@@ -30,6 +30,21 @@ RSpec.describe "editor grammar export" do
     [status, out.string, err.string]
   end
 
+  it "checks an exported file without writing it" do
+    grammar = File.join(@directory, "paint.json")
+    check = ->(body) { export("textmate", body, "-o", grammar, "--check") }
+
+    expect(check.call("a  emit :A")).to eq([1, "", "error: #{grammar} does not exist; run the same command without --check\n"])
+    expect(File).not_to exist(grammar)
+    expect(export("textmate", "a  emit :A", "-o", grammar)).to eq([0, "", ""])
+    expect(check.call("a  emit :A")).to eq([0, "", ""])
+
+    before = File.binread(grammar)
+    expect(check.call("b  emit :A")).to eq([1, "", "error: #{grammar} is out of date; run the same command without --check\n"])
+    expect(File.binread(grammar)).to eq(before)
+    expect(export("textmate", "a  emit :A", "--check")).to match([2, anything, /\Aerror: --check requires --output for export\n/])
+  end
+
   def exported(target, body, *options)
     status, output, errors = export(target, body, *options)
     expect(status).to eq(0), errors

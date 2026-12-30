@@ -179,7 +179,7 @@ or `--format=json`.
 | `--racc-grammar PATH` | Racc grammar file. Use it instead of `--lrama-grammar`. | Static generation and static check |
 | `--rbs PATH` | Output path for an RBS signature of the lexer class | Static generation |
 | `--dts PATH` | Output path for [TypeScript declarations](../how-to/generate-a-javascript-lexer.md#use-the-module-in-typescript) | Static generation with `--target js` |
-| `--check` | [Compare the output files instead of writing them](../how-to/generate-a-lexer.md#check-committed-files-in-ci) | Generation |
+| `--check` | [Compare the output files instead of writing them](../how-to/generate-a-lexer.md#check-committed-files-in-ci) | Generation, and export with `--output` |
 | `--table-compression VALUE` | `none`, `rows`, `full` | Generation |
 | `--table-format VALUE` | `packed` (default), `literal` | Generation |
 | `--max-dfa-states N` | Positive integer | Compilation and comparison search. |
@@ -240,7 +240,7 @@ Options:
       --racc-grammar PATH     Same as --lrama-grammar for a Racc grammar
       --rbs PATH              write an RBS signature for the lexer (generate only)
       --dts PATH              write TypeScript declarations for a --target js lexer (generate only)
-      --check                 fail if a generated file is missing or out of date; write nothing (generate only)
+      --check                 fail if a generated file is missing or out of date; write nothing (generate and export)
       --grammar PATH          compare emits with grammar %token declarations (check only)
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input

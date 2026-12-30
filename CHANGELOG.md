@@ -28,6 +28,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr export` accepts actions that run other Ruby code, such as `@depth += 1; push :nested` or `emit :STRING, unescape(@buffer)`, and an `initialize` method that sets variables. The exporter reads the code, and stops if it can change the lexer in a way that the export cannot show, as in `pop if @depth.zero?`. The error names that part. Before, all such actions stopped the export.
 - An `<<EOF>>` rule no longer stops the export.
 
+### Check a committed editor grammar in CI
+
+- `flexr export SPEC.flexr --to textmate -o PATH --check` exits with status 1 if the file at `PATH` is missing or out of date, and writes nothing, as `flexr generate --check` does.
+
 ### Find the name of a declaration
 
 - The error for an unknown directive, such as `%state` or `%backen`, lists the supported ones. For `%state a b`, the error was `expected one value for %state`, which did not tell the problem.
