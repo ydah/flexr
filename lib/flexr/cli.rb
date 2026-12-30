@@ -317,7 +317,7 @@ module Flexr
                           capabilities: command_args[:capabilities] || options.lrama_grammar)
       when :trace
         if command_args.key?(:input) || command_args[:input_file]
-          print_input_trace(spec, options, command_args, out)
+          print_input_trace(spec, options, command_args, out, err)
         else
           print_trace(spec, options, out, residuals: command_args[:residuals])
         end
@@ -817,7 +817,7 @@ module Flexr
       end
     end
 
-    def print_input_trace(spec, options, trace_args, out)
+    def print_input_trace(spec, options, trace_args, out, err)
       require_relative "trace"
       parsed = read_spec(spec)
       source = trace_args[:generated] ? generate(spec, options) : parsed.source
@@ -838,8 +838,18 @@ module Flexr
       input = trace_args[:input_file] ? File.binread(trace_args[:input_file]) : trace_args.fetch(:input)
       input = input.dup.force_encoding(Encoding::UTF_8) if klass.__flexr_config.encoding == Encoding::UTF_8
       trace = Trace.new(klass.new(input, filename: trace_args[:input_file]), residuals: trace_args[:residuals])
-      trace.run
-      out.puts(options.format == :json ? JSON.pretty_generate(steps: trace.steps) : trace.render)
+      render = -> { out.puts(options.format == :json ? JSON.pretty_generate(steps: trace.steps) : trace.render) }
+      begin
+        trace.run
+      rescue StandardError => e
+        render.call unless trace.steps.empty?
+        raise unless e.is_a?(ArgumentError)
+
+        # The caller treats this class as wrong command options, but here an action raised it.
+        err.puts "error: #{e.class}: #{e.message}"
+        return EXIT_FAILURE
+      end
+      render.call
       EXIT_OK
     end
 

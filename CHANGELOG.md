@@ -9,9 +9,18 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr diff` adds a note when the `<<EOF>>` action of a state was added, removed, or changed, and JSON output has it as `eof_action`. Before, such a change gave only `no change`. The comparison still covers rules only, so the exit status is the same as before.
 
+### Trace the input before an error
+
+- `flexr trace` with an input prints the steps before a lexical error, or before an error in an action, and then the error. Before, it printed only the error.
+
 ### Find the values of an option
 
 - The error for an unsupported value, such as `%backend fast`, `option :trace`, or `--color blue`, lists the supported values.
+
+### Fixes
+
+- An `ArgumentError` in an action, such as one from `Integer(text)`, no longer makes `flexr trace` print its usage and exit with status 2. The command prints the error and exits with status 1, as for other errors.
+- `%keywords` or `keywords` without `emits` no longer gives the warning `FLEXR-W014` for every other token.
 
 ## [4.13.0](https://github.com/ydah/flexr/compare/v4.12.0...v4.13.0) - 2026-12-30
 

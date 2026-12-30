@@ -850,6 +850,9 @@ priority and preserves its regexp alternation behavior. `only_match` means
 there was one candidate. EOF actions appear with reason `eof`; recovered
 unmatched bytes appear with reason `unmatched` and no selected rule.
 
+If the lexer or an action raises an error, the command prints the steps before
+it to standard output, the error to standard error, and exits with status 1.
+
 `--format json` returns an object with a `steps` array. Each candidate contains
 `rule`, `patterns`, `length`, `trailing_length`, and `total_length`; lengths are
 bytes. Steps include `byte_begin`, `byte_end`, `next_byte`, `state`,

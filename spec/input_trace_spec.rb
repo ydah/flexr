@@ -346,6 +346,27 @@ RSpec.describe "input tracing" do
     end
   end
 
+  it "prints the steps before a lexical error, and only the error when there are none" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lexer.flexr")
+      File.write(path, "%%\na  emit :A\nb  { Integer(text) }\n%%\nclass FailedTraceLexer < Flexr::Lexer\nend\n")
+      [[], ["--generated"]].each do |mode|
+        run = lambda do |input, *options|
+          output = StringIO.new
+          errors = StringIO.new
+          [Flexr::CLI.run(["trace", path, "--input", input, *mode, *options], out: output, err: errors), output.string, errors.string]
+        end
+        status, output, errors = run.call("aa?")
+        expect([status, output.lines.map { |line| line[/\A@\d+ "a"/] }]).to eq([1, ['@0 "a"', '@1 "a"']])
+        expect(errors).to include('unexpected input "?"')
+        status, output, = run.call("a?", "--format", "json")
+        expect([status, JSON.parse(output).fetch("steps").map { |step| step.fetch("token") }]).to eq([1, ['[:A, "a"]']])
+        expect(run.call("?")).to match([1, "", include('unexpected input "?"')])
+        expect(run.call("ab")).to match([1, start_with('@0 "a"'), %(error: ArgumentError: invalid value for Integer(): "b"\n)])
+      end
+    end
+  end
+
   it "gives actions the text of a file in the lexer's encoding" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "lexer.flexr")
