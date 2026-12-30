@@ -7,36 +7,71 @@ module Flexr
     # Forbids the characters after a match where Flexr takes a longer match, as in `if(?![a-z])`. An ordered engine
     # would stop at the earlier, shorter rule. The exporter proves the result, so a guard may be a guess.
     # ranges: forbidden code points. folds: true when spellings with FOLDS have no guard, because /i adds them to a
-    # keyword but not to the name rule that continues it.
-    Guard = Data.define(:ranges, :folds) do
-      def self.after(dfa, input, offset, length)
+    # keyword but not to the name rule that continues it. paths: forbidden sequences of characters, each a list of
+    # ranges, where one character does not tell, as in `[0-9]+(?![0-9]|\.[0-9])` before `[0-9]+(\.[0-9]+)?`.
+    Guard = Data.define(:ranges, :folds, :paths) do
+      def initialize(folds: false, paths: [], **) = super
+
+      # Returns the guard with one more reason to reject the match that `continuation` makes longer, or nil.
+      def self.extend(guard, dfa, input, offset, length, continuation)
+        guard ||= new(ranges: [])
+        ranges = RegexpSource.normalize([*guard.ranges, *after(dfa, input, offset, length)])
+        return guard.with(ranges: ranges) unless ranges == guard.ranges
+
+        path = path(dfa, state_after(dfa, input, offset, length), continuation)
+        guard.with(paths: [*guard.paths, path]) if path && !guard.paths.include?(path) && guard.paths.length < Guard::MAX_PATHS
+      end
+
+      # Generalizes each character of the continuation to the characters that reach the same state. A line-based
+      # editor cannot look past a line feed.
+      def self.path(dfa, state, continuation)
+        characters = continuation.dup.force_encoding(Encoding::UTF_8).chars
+        return unless state && characters.length.between?(2, Guard::MAX_PATH_LENGTH)
+
+        states = characters.each_with_object([state]) do |character, reached|
+          reached << character.each_byte.reduce(reached.last) { |from, byte| from && dfa.transition(from, byte) }
+        end
+        return unless states.all?
+
+        path = states.each_cons(2).with_index(1).map do |(from, to), index|
+          last = index == characters.length
+          RegexpSource.normalize(leads(dfa, from) { |reached| last ? !dfa.accepts.fetch(reached).empty? : reached == to })
+        end
+        path unless path.any? { |ranges| ranges.empty? || RegexpSource.include?(ranges, 0x0a) }
+      end
+
+      def self.state_after(dfa, input, offset, length)
         start = dfa.start_at(input, offset, offset.zero? || input.getbyte(offset - 1) == 0x0a)
-        state = input.byteslice(offset, length).each_byte.reduce(start) { |from, byte| from && dfa.transition(from, byte) }
-        state ? RegexpSource.normalize(leads(dfa, state)) : []
+        input.byteslice(offset, length).each_byte.reduce(start) { |from, byte| from && dfa.transition(from, byte) }
+      end
+
+      def self.after(dfa, input, offset, length)
+        state = state_after(dfa, input, offset, length)
+        state ? RegexpSource.normalize(leads(dfa, state) { |reached| !dfa.accepts.fetch(reached).empty? }) : []
       end
 
       def self.fold?(text) = text.dup.force_encoding(Encoding::UTF_8).each_char.any? { |character| RegexpSource.include?(Guard::FOLDS, character.ord) }
 
-      def self.leads(dfa, state)
+      def self.leads(dfa, state, &)
         memo = {}
         (0..0xf4).flat_map do |byte|
           next [] if byte.between?(0x80, 0xc1) || !(target = dfa.transition(state, byte))
 
           count = [0xc0, 0xe0, 0xf0].count { |lead| byte >= lead }
           base = count.zero? ? byte : (byte & (0x3f >> count)) << (6 * count)
-          tails(dfa, target, count, memo).map { |lo, hi| [base + lo, base + hi] }
+          tails(dfa, target, count, memo, &).map { |lo, hi| [base + lo, base + hi] }
         end
       end
 
-      # Accepted UTF-8 endings of `count` continuation bytes, as merged ranges.
-      def self.tails(dfa, state, count, memo)
-        return dfa.accepts.fetch(state).empty? ? [] : [[0, 0]] if count.zero?
+      # UTF-8 endings of `count` continuation bytes that reach a wanted state, as merged ranges.
+      def self.tails(dfa, state, count, memo, &wanted)
+        return wanted.call(state) ? [[0, 0]] : [] if count.zero?
 
         memo[[state, count]] ||= (0x80..0xbf).each_with_object([]) do |byte, ranges|
           next unless (target = dfa.transition(state, byte))
 
           base = (byte & 0x3f) << (6 * (count - 1))
-          tails(dfa, target, count - 1, memo).each do |lo, hi|
+          tails(dfa, target, count - 1, memo, &wanted).each do |lo, hi|
             if ranges.any? && ranges.last.last + 1 == base + lo
               ranges[-1] = [ranges.last.first, base + hi]
             else
@@ -48,7 +83,8 @@ module Flexr
       private_class_method :leads, :tails
 
       def render(ast, writer)
-        forbidden = "(?!#{writer.set(ranges)})"
+        sequences = paths.map { |path| path.map { |set| writer.set(set) }.join }
+        forbidden = "(?!#{[*(writer.set(ranges) unless ranges.empty?), *sequences].join('|')})"
         return "(?:#{writer.render(ast)})#{forbidden}" unless folds
 
         plain = without_folds(ast)
@@ -98,6 +134,8 @@ module Flexr
       end
     end
     # The characters outside ASCII that /i matches with one ASCII letter: long s and the Kelvin sign.
+    Guard::MAX_PATHS = 8
+    Guard::MAX_PATH_LENGTH = 4
     Guard::FOLDS = [[0x17f, 0x17f], [0x212a, 0x212a]].freeze
   end
 end

@@ -181,15 +181,23 @@ module Flexr
       # Where an ordered engine takes a shorter match than Flexr, try the longer rule first, or guard the shorter rule
       # when it must stay first because it wins ties. Prove the order again after each step.
       def verify_order!(entries)
-        first = nil
+        found = []
         moved = {}
         while (state, result = order_difference(entries))
-          first ||= [state, result, entries]
+          found << [state, result, entries]
           repairs = wins_tie?(state, result, entries) ? %i[sort_choices guard_shorter move_longer] : %i[move_longer guard_shorter]
           entries = repairs.lazy.filter_map { |repair| send(repair, state, result, entries, moved) }.first ||
-                    report_difference!(*first)
+                    report_difference!(*unrepaired(found))
         end
         @entries = entries.freeze
+      end
+
+      # The first input that shows the two rules of the last difference, before any repair changed what it shows.
+      def unrepaired(found)
+        pairs = found.map do |_state, result, entries|
+          [result.left&.rule_index, result.right && entries.fetch(result.right.rule_index).rule.index].compact.sort
+        end
+        found.fetch(pairs.index(pairs.last))
       end
 
       # Whether the rule that the ordered engine takes also matches a whole string that the longer rule matches.
@@ -233,11 +241,11 @@ module Flexr
         context = result.input.byteslice(0, result.offset)
         last = entries.index { |entry| entry.rule.index == result.left.rule_index }
         entries.first(last).each_with_index.with_object({}) do |(entry, position), guards|
-          next unless !entry.guard && guardable?(entry) && active?(entry, state) && (word = literal(entry.projection))
+          next unless guardable?(entry) && active?(entry, state) && (word = literal(entry.projection))
           next unless Automaton::KeywordTables.full_acceptances(dfa, word).any? { |label| label.rule_index == result.left.rule_index }
 
-          ranges = Guard.after(dfa, context + word, context.bytesize, word.bytesize)
-          guards[position] = Guard.new(ranges: ranges, folds: false) unless ranges.empty?
+          guard = Guard.extend(entry.guard, dfa, context + word, context.bytesize, word.bytesize, continuation(result))
+          guards[position] = guard if guard
         end
       end
 
@@ -269,11 +277,12 @@ module Flexr
         return [position, guard.with(folds: true)] if guard && !guard.folds && Guard.fold?(matched.call(left))
         return unless right && right.length < left.length && guardable?(entries.fetch(right.rule_index))
 
-        guard = entries.fetch(right.rule_index).guard
-        ranges = Guard.after(@compiled.machines.fetch(state).dfa, result.input, result.offset, right.length)
-        ranges = RegexpSource.normalize([*guard&.ranges, *ranges])
-        [right.rule_index, Guard.new(ranges: ranges, folds: guard ? guard.folds : false)] unless ranges == guard&.ranges.to_a
+        guard = Guard.extend(entries.fetch(right.rule_index).guard, @compiled.machines.fetch(state).dfa, result.input, result.offset,
+                             right.length, continuation(result))
+        [right.rule_index, guard] if guard
       end
+
+      def continuation(result) = result.input.byteslice(result.offset, result.left.length).byteslice(result.right.length..).to_s
 
       def guardable?(entry) = !entry.region && !entry.run
 

@@ -704,7 +704,8 @@ selection and match lengths against the original specification. Flexr takes the
 longest match, but Rouge takes the first rule that matches. The exporter writes
 a longer rule first, as for `[0-9]+` before `[0-9]+\.[0-9]+`, and the longest
 choice of a regexp first, as for `<|<=`. An earlier rule that wins ties, such as
-`if` before a name rule, stays first and gets a negative lookahead. When Rouge's
+`if` before a name rule, stays first and gets a negative lookahead of up to four
+characters. When Rouge's
 ordered rules would still choose a different match, the diagnostic includes a
 witness input and the relevant rule location.
 

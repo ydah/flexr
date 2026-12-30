@@ -138,10 +138,15 @@ RSpec.describe "editor grammar export" do
     end
 
     it "reports the shortest input where ordered patterns select a different rule" do
-      found = diagnostic("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]+)?"))
+      found = diagnostic("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]{4,})?"))
 
       expect(found.fetch("code")).to eq("FLEXR-E036")
-      expect(found.fetch("message")).to include("TextMate").and include('"0.0"')
+      expect(found.fetch("message")).to include("TextMate").and include('"0.0000"')
+    end
+
+    it "reports the rules that no order or lookahead can express, not the ones it repaired" do
+      rules = "\"=\"  emit :ASSIGN\n\"==\"  emit :EQUAL\n0|[1-9][0-9]*  emit :INTEGER\n(0|[1-9][0-9]*)(\\.[0-9]+)?  emit :FLOAT"
+      expect(diagnostic("textmate", rules).fetch("message")).to include('"0.0"')
     end
 
     it "writes POSIX classes as code points" do
@@ -261,11 +266,11 @@ RSpec.describe "editor grammar export" do
 
     it "preserves an existing output when verification fails" do
       path = write_file("paint.tmLanguage.json", "existing\n")
-      status, output, errors = export("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]+)?"), "-o", path)
+      status, output, errors = export("textmate", numbers.sub("\\.[0-9]+", "(\\.[0-9]{4,})?"), "-o", path)
 
       expect(status).not_to eq(0)
       expect(output).to be_empty
-      expect(errors).to include('"0.0"')
+      expect(errors).to include('"0.0000"')
       expect(File.binread(path)).to eq("existing\n")
     end
   end

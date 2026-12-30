@@ -171,6 +171,26 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "looks a few characters ahead where an earlier rule wins ties" do
+    status, output, errors = export(<<~'SPEC')
+      %keywords NAME "if" "in"
+      %%
+      [0-9]+  emit :INTEGER
+      [0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?  emit :FLOAT
+      [a-z]+(-[a-zé]+)*  emit :NAME
+      [-.+]  emit :OPERATOR
+      [ ]+  skip
+    SPEC
+    expect(status).to eq(0), errors
+
+    tokens = highlights(output, "12 12.5 1. 3e+10 4e 5e- if-é in- 10.25").reject { |token| token.first == "Text" }
+    integer, float = %w[Integer Float].map { |name| "Literal.Number.#{name}" }
+    expect(tokens).to eq([
+      [integer, "12"], [float, "12.5"], [integer, "1"], %w[Operator .], [float, "3e+10"], [integer, "4"], %w[Name e], [integer, "5"],
+      %w[Name e], %w[Operator -], %w[Name if-é], %w[Keyword in], %w[Operator -], [float, "10.25"]
+    ])
+  end
+
   it "highlights the words of a keyword table" do
     status, output, errors = export(<<~SPEC)
       %keywords NAME "if" "in" "int" "été" "inf" => :INTEGER "x-y"
@@ -250,7 +270,7 @@ RSpec.describe "Rouge export" do
     body = <<~SPEC
       %%
       a  emit :SHORT
-      a(bc)?  emit :LONG
+      a(bcbcb)?  emit :LONG
       [bc]  emit :TAIL
     SPEC
     path = write_file("highlight.rb", "existing\n")
@@ -259,7 +279,7 @@ RSpec.describe "Rouge export" do
     expect(status).not_to eq(0)
     expect(output).to be_empty
     expect(errors).to match(/witness|differ|counterexample/i)
-    expect(errors).to include('"abc"')
+    expect(errors).to include('"abcbcb"')
     expect(errors).to match(/paint\.flexr:3:\d+/)
     expect(File.binread(path)).to eq("existing\n")
   end

@@ -9,6 +9,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr export` accepts a rule file with `%keywords`, for Rouge, TextMate, and Monarch. The words are highlighted as keywords unless the token map gives their type another name. Before, a keyword table stopped the export.
 
+### Export a number rule after an integer rule
+
+- `flexr export` accepts rules that need up to four characters to tell which one matches, such as `[0-9]+` before `[0-9]+(\.[0-9]+)?`, or a name such as `if-x` after the word `if`. Before, only one character was used, and these rules stopped the export.
+- When the export stops because two rules cannot be put in order, the error shows an input for these rules. Before, it could show other rules, which were not the problem.
+
 ### Review changes of end-of-input actions
 
 - `flexr diff` adds a note when the `<<EOF>>` action of a state was added, removed, or changed, and JSON output has it as `eof_action`. Before, such a change gave only `no change`. The comparison still covers rules only, so the exit status is the same as before.

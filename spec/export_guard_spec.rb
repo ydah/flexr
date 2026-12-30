@@ -25,6 +25,27 @@ RSpec.describe Flexr::Export::Guard do
     expect(described_class.after(dfa(/a(?:bc|d)?/), "a", 0, 1)).to eq([[0x64, 0x64]])
   end
 
+  it "forbids a longer continuation where one character does not tell" do
+    digits = [[0x30, 0x39]]
+    automaton = dfa(/[0-9]+/, /[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/)
+    guard = described_class.extend(nil, automaton, "1.5", 0, 1, ".5")
+    expect(guard).to have_attributes(ranges: digits, paths: [])
+    guard = described_class.extend(guard, automaton, "1.5", 0, 1, ".5")
+    expect(guard.paths).to eq([[[[0x2e, 0x2e]], digits]])
+    expect(described_class.extend(guard, automaton, "1.5", 0, 1, ".5")).to be_nil
+    guard = described_class.extend(guard, automaton, "1e+5", 0, 1, "e+5")
+    expect(guard.paths.last).to eq([[[0x45, 0x45], [0x65, 0x65]], [[0x2b, 0x2b], [0x2d, 0x2d]], digits])
+  end
+
+  it "does not look past a line feed or more than four characters ahead" do
+    ["a(?:\nb)?", "a(?:bcdef)?"].each do |pattern|
+      automaton = dfa(/a/, Regexp.new(pattern))
+      continuation = pattern.include?("\n") ? "\nb" : "bcdef"
+      expect(described_class.extend(nil, automaton, "a#{continuation}", 0, 1, continuation)).to be_nil
+    end
+    expect(described_class.extend(nil, dfa(/a/, /a(?:bcde)?/), "abcde", 0, 1, "bcde").paths.first.length).to eq(4)
+  end
+
   it "reads the automaton of the start of a line only there" do
     automaton = dfa(/(?<=^|b)#[0-9]?/, /#x?/)
     digits = [[0x30, 0x39], [0x78, 0x78]]

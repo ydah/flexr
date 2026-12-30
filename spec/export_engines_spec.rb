@@ -149,6 +149,16 @@ RSpec.describe "exported grammars in editor engines" do
         end
       end
 
+      it "looks a few characters ahead where an earlier rule wins ties" do
+        body = "%keywords IDENT \"if\" => :KEYWORD\n%%\n[0-9]+  emit :NUMBER\n[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?  emit :FLOAT\n" \
+          "[a-z]+(-[a-z\u00e9]+)*  emit :IDENT\n[-.+]  emit :OPERATOR\n[ \\n]  skip"
+        mapping = scopes.fetch(target)
+        grammar = export(target, body, mapping)
+        document = "12 12.5 1. 3e+10 4e 5e- if-\u00e9 if- 10.25\n7."
+
+        expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
+      end
+
       it "resumes a character run on the next line" do
         body = "%%\n[ \\t\\n]+  emit :SPACE\n[a-z]+  emit :IDENT"
         mapping = scopes.fetch(target)

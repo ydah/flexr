@@ -152,15 +152,17 @@ matters:
 - It writes the longest choice of a regexp first, as in `<=|<` for `<|<=`.
 - An earlier rule that wins ties stays first, and the exporter forbids the
   characters that continue it. It writes `if` before a name rule as
-  `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name.
+  `(?:if)(?![0-9A-Z_a-z])`, so an editor reads `iffy` as one name. Where one
+  character does not tell, it forbids up to four: `[0-9]+` before
+  `[0-9]+(\.[0-9]+)?` becomes `(?:[0-9]+)(?![0-9]|\.[0-9])`.
 
 The exporter reports an input where the choices still differ. Save this
 specification as `numbers.flexr` and export it:
 
 ```lex
 %%
-[0-9]+  emit :INTEGER
-[0-9]+(\.[0-9]+)?  emit :NUMBER
+0|[1-9][0-9]*  emit :INTEGER
+(0|[1-9][0-9]*)(\.[0-9]+)?  emit :NUMBER
 [ \n]+  skip
 %%
 class NumbersLexer < Flexr::Lexer
@@ -175,14 +177,17 @@ flexr export numbers.flexr --to textmate -o numbers.tmLanguage.json
 error[FLEXR-E036]: TextMate rule selection differs in state :initial for "0.0" at byte 0
   --> numbers.flexr:3:1
   |
-3 | [0-9]+(\.[0-9]+)?  emit :NUMBER
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+3 | (0|[1-9][0-9]*)(\.[0-9]+)?  emit :NUMBER
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 Both rules match `0`, so `INTEGER` must stay first, but an editor would then
-stop after `0` in `0.0`. The command exits with status 1 and writes no file. To
-export this specification, write the second rule so that it does not match
-integers, as in `[0-9]+\.[0-9]+`. The exporter also stops for
-rules that need context an editor does not track, such as lookahead, and for most rules that can match across a line feed. See
+stop after `0` in `0.0`. One lookahead cannot serve both choices of the integer
+rule: a digit after `10` belongs to the number, but a digit after `0` starts the
+next one. The command exits with status 1 and writes no file. To export this
+specification, write the second rule so that it does not match integers, as in
+`(0|[1-9][0-9]*)\.[0-9]+`. The exporter also stops for rules that need context an
+editor does not track, such as trailing context, and for most rules that can
+match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)
 for the complete rules.
