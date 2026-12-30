@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.13.0](https://github.com/ydah/flexr/compare/v4.12.0...v4.13.0) - 2026-12-30
 
 ### Read the conditions of accepting states in diagrams
 
@@ -26,7 +26,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
-- `on_eof` in `all_states` or in a `state` block with several names applies to every state of the block, as `rule` does. Before, only the last state got the action, and the others ended without it.
+- `on_eof` in `all_states` or in a `state` block with several names applies to every state of the block, as `rule` does. Before, only the last state got the action, and the others ended without it. In nested `state` blocks, the action now applies to the outer states too.
 - A `firstmatch` rule with a class such as `[[:alpha:]]` matches in `BINARY` input. Before, it matched nothing if a byte above `0x7F` came later in the input.
 - `captures` works in a `firstmatch` rule such as `/(?<suffix>st)/i` when the rule matches a ligature such as `ﬆ`. Before, it raised `NoMethodError`.
 - A `firstmatch` rule no longer matches part of a character. With `error_mode: :token`, a character that no rule matches gives one error token for each byte. Before, a rule such as `/[^é]/` matched the second byte of `é` in a String, as an invalid piece of text.
