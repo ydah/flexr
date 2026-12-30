@@ -170,6 +170,7 @@ module Flexr
           ![Encoding::US_ASCII, @encoding].include?(regexp.encoding) || regexp.options.anybits?(::Regexp::NOENCODING)
         ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding, unicode: @options[:unicode] == true,
                                  **@options.slice(:max_backreference_expansion)).parse
+        ast = onigmo.first_ending(ast)
         unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
           Regexp::AST.contextual?(ast) || Regexp::AST.anchors(line_start(ast).last).any?
         ast
@@ -199,7 +200,7 @@ module Flexr
         pairs = found.map do |_state, result, entries|
           [result.left&.rule_index, result.right && entries.fetch(result.right.rule_index).rule.index].compact.sort
         end
-        found.fetch(pairs.index(pairs.last))
+        found.fetch(pairs.index { |pair| (pairs.last - pair).empty? })
       end
 
       # Whether the rule that the ordered engine takes also matches a whole string that the longer rule matches.
@@ -223,7 +224,7 @@ module Flexr
         ast = regexp_ast(entry.projection, entry.rule)
         sorted = RegexpSource.longest_first(ast)
         entries.each_with_index.map { |other, index| index == position ? rewritten(entry, sorted) : other } unless sorted == ast
-      rescue RegexpSource::Unrenderable
+      rescue RegexpSource::Unrenderable, Blocked
         nil
       end
 
@@ -237,7 +238,7 @@ module Flexr
         return if choices.one?
 
         [*entries.first(position), *choices.map { |choice| rewritten(entry, choice).with(guard: nil) }, *entries.drop(position + 1)]
-      rescue RegexpSource::Unrenderable
+      rescue RegexpSource::Unrenderable, Blocked
         nil
       end
 
@@ -247,13 +248,11 @@ module Flexr
       def region_projection(region)
         open = onigmo.literal(region.open)
         close = region_close(region, onigmo)
-        if region.kind == :upto
-          "#{open}(?:(?!#{onigmo.literal(region.close)})#{onigmo.set(RegexpSource::ANY)})*#{close}"
-        elsif region.escape
-          "#{open}(?:#{onigmo.literal(region.escape)}#{onigmo.set(region.escaped)}|#{onigmo.set(region.body)})*#{close}"
-        else
-          "#{open}#{onigmo.set(region.body)}*#{close}"
-        end
+        escape = region.escape && "#{onigmo.literal(region.escape)}#{onigmo.set(region.escaped)}|"
+        return "#{open}(?:#{escape}#{onigmo.set(region.body)})*#{close}" if region.body
+
+        others = region.escape ? RegexpSource.complement([[region.escape.ord, region.escape.ord]]) : RegexpSource::ANY
+        "#{open}(?:#{escape}(?!#{onigmo.literal(region.close)})#{onigmo.set(others)})*#{close}"
       end
 
       def region_close(region, writer)

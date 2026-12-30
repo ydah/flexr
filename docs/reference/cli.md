@@ -718,7 +718,9 @@ the base rule begins with `^`, or with `%backend firstmatch`.
 
 A regexp can begin with `^`. Other anchors stop the export. The exporter accepts
 an absence group in a block such as `\/\*(?~\*\/)\*\/`, where the text after the
-group is the text that the group excludes.
+group is the text that the group excludes. It also accepts a lazy quantifier,
+as in `\/\*(.|\n)*?\*\/`, and the same rule written with a negative lookahead,
+as in `\/\*((?!\*\/)(.|\n))*\*\/`. Other lookaheads stop the export.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
@@ -780,10 +782,14 @@ with a diagnostic. The exporters also check matches around line feeds.
   visible text and the line feed separately.
 - A block such as `\/\*(?~\*\/)\*\/`, or a delimited string such as
   `\"(?:\\.|[^"\\])*\"` or `'(?:''|[^'])*'` becomes a region. TextMate uses `begin` and `end`. Monarch pushes a
-  `flexr_multiline_N` state that pops at the closing delimiter. An editor
+  `flexr_multiline_N` state that pops at the closing delimiter. The spelling
+  does not matter: `\/\*([^*]|\*+[^*\/])*\*+\/` becomes the same region, because
+  the exporter compares the text that the rule matches with a region from the
+  opening text to the first closing text, with or without backslash escapes. An editor
   enters the region when the opening literal matches, so the export stops if a
   later rule could also match at that position, as `/` does before `/*`. Flexr
-  takes the later rule only where the block is not closed. With
+  takes the later rule only where the block is not closed, or has an escape
+  that its rule does not accept. With
   `--allow-unclosed`, the export continues, and an editor colors an unclosed
   block to the end of the file. The choices for closed blocks are still checked.
 - In a block whose closing text can overlap itself, such as

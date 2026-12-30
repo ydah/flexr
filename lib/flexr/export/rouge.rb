@@ -40,7 +40,7 @@ module Flexr
         # Ruby's /i can fold one character to several, but Flexr folds one to one. Explicit sets keep Flexr's meaning.
         # So do they for Unicode properties.
         regexp = ::Regexp.new(onigmo.render(ast)) if
-          line_start || regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
+          line_start || Regexp::AST.lazy_lowering(ast) || regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
           Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
         Entry.new(rule: rule, effect: effect, projection: regexp, source: nil, line_start: line_start)
       rescue RegexpSource::Unrenderable => e

@@ -10,6 +10,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr export --to rouge` accepts blocks such as `\/\*(?~\*\/)\*\/`. Before, every rule with an absence group `(?~...)` stopped the export.
 - TextMate and Monarch accept a block whose closing text can overlap itself, such as `\"\"\"(?~\"\"\")\"\"\"`.
 - `flexr export --allow-unclosed` exports a language with both `/* */` comments and a `/` operator to TextMate and Monarch. An editor then colors an unclosed comment to the end of the file, where Flexr reads the operator. Without the option, such a language stops the export as before.
+- TextMate and Monarch accept blocks and strings in any spelling that ends at the first closing text, such as `\/\*([^*]|\*+[^*\/])*\*+\/` for a comment, or a triple-quoted string with escapes. Before, only `\/\*(?~\*\/)\*\/` and `\"(?:\\.|[^"\\])*\"` could cross a line feed.
+- Rules with a lazy quantifier, such as `\/\*(.|\n)*?\*\/`, and the same rules written as `\/\*((?!\*\/)(.|\n))*\*\/`, can be exported to all three targets.
 - Integers with separators, such as `[0-9]+(_[0-9]+)*`, work before a number rule with a fraction and an exponent.
 
 ### Find the name of a declaration

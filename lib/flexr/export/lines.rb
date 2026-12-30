@@ -12,6 +12,7 @@ module Flexr
       # Region forms:
       # - upto: `open(?~close)close`. The token ends at the first close after open, which is where an editor's end
       #   search stops, or at a later close that overlaps the first one. After `"""`, that is one or two more quotes.
+      # - first: the same, but the token always ends at the first close. In both forms, E X can hide a close.
       # - delimited: `D(?:E X|C)*D` with single code points D and E, and code point sets C and X where C
       #   excludes D and E. The token ends at the first D that is not part of an escape. E may be D when X is D, as
       #   in 'It''s'.
@@ -70,6 +71,51 @@ module Flexr
         end
         completion = shortest_completion(dfa, state, live, nonempty: false)
         (prefix.b + completion).force_encoding(Encoding::UTF_8) if completion
+      end
+
+      # The region with the language of `dfa`, however its regexp is written. With nothing between them, the opening and
+      # the closing literal are the shortest text. The block gives the DFA of a region.
+      def equivalent_region(dfa)
+        text = shortest_completion(dfa, dfa.start, live_states(dfa), nonempty: true).force_encoding(Encoding::UTF_8)
+        (1...text.length).each do |size|
+          open = text[0, size]
+          close = text[size..]
+          next unless line_literal?(open) && line_literal?(close) && accept?(dfa, "#{open}a#{close}")
+
+          escape = "\\" unless close.include?("\\") || accept?(dfa, "#{open}\\#{close}")
+          escaped = accept?(dfa, "#{open}\\\n#{close}") ? RegexpSource::ANY : RegexpSource.complement([[LINE_FEED, LINE_FEED]]) if escape
+          %i[first upto].each do |kind|
+            region = Region.new(kind: kind, open: open, close: close, escape: escape, escaped: escaped, body: nil)
+            return region if same_language?(dfa, yield(region))
+          end
+        end
+        nil
+      end
+
+      def accept?(dfa, text)
+        state = text.each_byte.inject(dfa.start) { |current, byte| step(dfa, current, byte) || (return false) }
+        accepting?(dfa, state)
+      end
+
+      def same_language?(left, right)
+        lives = [left, right].map { |dfa| live_states(dfa) }
+        seen = { [left.start, right.start] => true }
+        queue = seen.keys
+        until queue.empty?
+          pair = queue.shift
+          return false unless accepting?(left, pair[0]) == accepting?(right, pair[1])
+
+          256.times do |byte|
+            following = [step(left, pair[0], byte), step(right, pair[1], byte)]
+            alive = following.zip(lives).map { |state, live| live.include?(state) }
+            return false unless alive[0] == alive[1]
+            next if !alive.first || seen[following]
+
+            seen[following] = true
+            queue << following
+          end
+        end
+        true
       end
 
       # A string accepted by `dfa` whose first character is accepted by `first`, a one-character DFA.

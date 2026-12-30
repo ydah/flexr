@@ -211,6 +211,14 @@ RSpec.describe "Rouge export" do
               ["String", '"""a"b"""""'], ["Operator", '""/'], ["Name", "* c"]])
   end
 
+  it "highlights text that a lazy quantifier ends" do
+    status, output, errors = export("%%\n\\/\\*(.|\\n)*?\\*\\/  emit :COMMENT\n\\\".*?\\\"  emit :STRING\n[a-z]+  emit :NAME\n[\\/\\\" \\n]  emit :OPERATOR")
+    expect(status).to eq(0), errors
+
+    expect(highlights(output, "a/*b\n**/\"c\"d\"\ne/").map { |name, text| [name[/\w+\z/], text] })
+      .to eq([%w[Name a], ["Comment", "/*b\n**/"], ["String", '"c"'], %w[Name d], ["Operator", "\"\n"], %w[Name e], %w[Operator /]])
+  end
+
   it "looks ahead only to the first longer match" do
     integer = "[1-9](_?[0-9])*"
     status, output, errors = export("%%\n#{integer}  emit :INTEGER\n#{integer}(\\.[0-9]+)?([eE][+-]?[0-9]+)?  emit :FLOAT\n[ ]  skip")

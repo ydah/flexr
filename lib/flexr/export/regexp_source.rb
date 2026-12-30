@@ -35,8 +35,31 @@ module Flexr
         when Regexp::AST::Alt then node.children.map { |child| render(child) }.join("|")
         when Regexp::AST::Repeat then "#{atom(node.child)}#{quantifier(node)}"
         when Regexp::AST::NamedCapture then group(render(node.child))
+        when Regexp::AST::FirstEnding
+          # `X*?T` reads X only where T does not start.
+          repeat, *rest = node.child.children
+          terminator = render(sequence(rest))
+          "(?:(?!#{terminator})#{atom(repeat.child)})*#{terminator}"
         else raise Unrenderable, node.class.name.split("::").last
         end
+      end
+
+      # The parser's form of `X*?T` for a regexp that ends with `(?:(?!T)X)*T`.
+      def first_ending(node)
+        return node unless node.is_a?(Regexp::AST::Seq)
+
+        node.children.each_with_index do |child, index|
+          next unless child in Regexp::AST::Repeat[minimum: 0, maximum: nil, child: Regexp::AST::Seq[children: [Regexp::AST::Lookahead[negative: true] => ahead, *body]]]
+
+          rest = node.children.drop(index + 1)
+          next unless render(sequence([ahead.child])) == render(sequence(rest))
+
+          tail = sequence([child.dup.tap { |copy| copy.child = body.one? ? body.first : sequence(body) }, *rest])
+          return sequence([*node.children.first(index), Regexp::AST::FirstEnding.new(tail)])
+        end
+        node
+      rescue Unrenderable
+        node
       end
 
       def literal(text) = text.each_char.map { |character| character_source(character.ord, in_class: false) }.join
@@ -144,6 +167,8 @@ module Flexr
       def self.include?(ranges, codepoint) = ranges.any? { |lo, hi| codepoint.between?(lo, hi) }
 
       private
+
+      def sequence(children) = Regexp::AST::Seq.new(children: children)
 
       def atom(node)
         single = node.is_a?(Regexp::AST::CharClass) || node.is_a?(Regexp::AST::CodepointRange)

@@ -65,6 +65,9 @@ module Flexr
           return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), line_start: line_start, run: run)
         end
 
+        region = Lines.equivalent_region(dfa) { |candidate| compile(::Regexp.new(region_projection(candidate))) }
+        return region_entry(rule, effect, region, line_start: line_start) if region
+
         unsupported!("#{label} matches one line at a time, but this rule can match #{witness.inspect} across a line feed", rule.span,
                      note: 'write a block as \/\*(?~\*\/)\*\/ or a delimited string as \"(?:\\\\.|[^"\\\\])*\"')
       end
@@ -102,7 +105,7 @@ module Flexr
           close: region.escape == region.close ? "#{writer.literal(region.close)}(?!#{writer.literal(region.close)})" : region_close(region, writer),
           escape: region.escape && "#{writer.literal(region.escape)}#{writer.set(region.escaped)}",
           run: "#{writer.set(RegexpSource.complement(stops))}+",
-          any: region.kind == :upto ? writer.set(RegexpSource::ANY) : nil
+          any: region.body ? nil : writer.set(RegexpSource::ANY)
         }
       end
 

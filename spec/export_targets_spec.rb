@@ -98,7 +98,7 @@ RSpec.describe "editor grammar export" do
       %w[rouge textmate monarch].each do |target|
         expect(diagnostic(target, "(?<=[=(]\\s*)x  emit :IDENT").fetch("message")).to include("lookbehind with variable length")
       end
-      note = diagnostic("textmate", "a[^b]*b  emit :IDENT").fetch("note")
+      note = diagnostic("textmate", "a[^b]+b  emit :IDENT").fetch("note")
       block, string = note.scan(/(\\\S+)/).flatten
       expect([block, string]).to eq(["\\/\\*(?~\\*\\/)\\*\\/", '\\"(?:\\\\.|[^"\\\\])*\\"'])
       expect(exported("textmate", "#{block}  emit :COMMENT\n#{string}  emit :STRING").to_s.scan('"begin"').length).to eq(2)
@@ -274,6 +274,34 @@ RSpec.describe "editor grammar export" do
     it "ends a block at the last closing text that overlaps the first one" do
       patterns = exported("textmate", "\\\"\\\"\\\"(?~\\\"\\\"\\\")\\\"\\\"\\\"  emit :STRING").dig("repository", "initial", "patterns")
       expect(patterns).to eq([{ "begin" => '"""', "end" => '"""(?:""|")?', "name" => "string.quoted" }])
+    end
+
+    it "recognizes blocks and strings by their language, however the rule is written" do
+      comment = { "begin" => "/\\*", "end" => "\\*/" }
+      any = "[\\x{0}-\\x{D7FF}\\x{E000}-\\x{10FFFF}]"
+      escaped = ->(quotes, set) { { "begin" => quotes, "end" => quotes, "patterns" => [{ "match" => "\\\\#{set}" }] } }
+      {
+        '\/\*([^*]|\*+[^*\/])*\*+\/' => comment, '\/\*(.|\n)*?\*\/' => comment, '\/\*((?!\*\/)(.|\n))*\*\/' => comment,
+        '<!--([^-]|-+[^->]|->|-?>)*--+>' => { "begin" => "<!--", "end" => "-->" }, '«(?m:.*?)»' => { "begin" => "\\x{AB}", "end" => "\\x{BB}" },
+        '\"([^"\\\\]+|\\\\(.|\n))*\"' => escaped.call('"', any), '\"[^"\\\\]*(\\\\.[^"\\\\]*)*\"' => escaped.call('"', "[^\\x{A}]"),
+        '\"\"\"([^"\\\\]|\\\\(.|\n)|\"{1,2}([^"\\\\]|\\\\(.|\n)))*\"\"\"' => escaped.call('"""', any),
+        '\"\"\"(\\\\.|[^\\\\])*?\"\"\"' => escaped.call('"""', "[^\\x{A}]"), '\"\"\"(.|\n)*?\"\"\"\"{0,2}' => nil,
+        '\/\*([^*]|\*[^\/])*\*\/' => nil, '<!--([^-]|-[^-])*-->' => nil, '\/\*([^*x]|\*+[^*\/x])*\*+\/' => nil, '<[ab\n]*>' => nil
+      }.each do |rule, expected|
+        status, output, errors = export("textmate", "#{rule}  emit :WORD")
+        patterns = JSON.parse(output).dig("repository", "initial", "patterns") if status.zero?
+        expect([rule, patterns&.first]).to eq([rule, expected])
+        expect(errors).to match(/one line at a time|lazy quantifier/) unless expected
+      end
+    end
+
+    it "keeps a lazy string within one line as one pattern" do
+      patterns = exported("textmate", "\\\".*?\\\"  emit :STRING\n'((?!x').)*x'  emit :NAME").dig("repository", "initial", "patterns")
+      expect(patterns.map { |pattern| pattern.fetch("match") }).to eq(['"(?:(?!")[^\\x{A}])*"', "'(?:(?!x')[^\\x{A}])*x'"])
+    end
+
+    it "shows a difference between two rules as the rules are written, not after a lookahead was added" do
+      expect(diagnostic("textmate", "x.*?end  emit :STRING\n[a-z]+  emit :IDENT").fetch("message")).to include('"xenda"')
     end
 
     it "reports a lexer class path that cannot name a scope" do

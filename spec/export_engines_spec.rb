@@ -179,6 +179,17 @@ RSpec.describe "exported grammars in editor engines" do
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
       end
 
+      it "ends blocks and strings where Flexr does, however the rule is written" do
+        body = "%%\n\\/\\*(.|\\n)*?\\*\\/  emit :COMMENT\n" \
+          "\\\"\\\"\\\"([^\"\\\\]|\\\\(.|\\n)|\\\"{1,2}([^\"\\\\]|\\\\(.|\\n)))*\\\"\\\"\\\"  emit :STRING\n" \
+          "'[^'\\\\]*(\\\\(.|\\n)[^'\\\\]*)*'  emit :CONTENTS\n[a-z]+  emit :IDENT\n[ \\n]  skip"
+        mapping = scopes.fetch(target)
+        grammar = export(target, body, mapping)
+        document = "a /* b\n **/ c \"\"\"d\"\" \\\"\"\"\\\n\"\"\"e 'f\\'\n\\\n'g\"\"\"\\\\\"\"\"/**/ ''h"
+
+        expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
+      end
+
       it "resumes a character run on the next line" do
         body = "%%\n[ \\t\\n]+  emit :SPACE\n[a-z]+  emit :IDENT"
         mapping = scopes.fetch(target)
