@@ -3,10 +3,10 @@
 require "stringio"
 
 RSpec.describe "what flexr export rejects" do
-  def export(source, to: "rouge", map: nil)
+  def export(source, to: "rouge", map: nil, body: "")
     Dir.mktmpdir do |directory|
       path = File.join(directory, "lexer.flexr")
-      File.binwrite(path, "#{source}\n%%\nclass RejectedLexer < Flexr::Lexer\nend\n")
+      File.binwrite(path, "#{source}\n%%\nclass RejectedLexer < Flexr::Lexer\n#{body}end\n")
       args = ["export", path, "--to", to]
       if map
         File.write(File.join(directory, "map.json"), JSON.generate(map))
@@ -29,7 +29,7 @@ RSpec.describe "what flexr export rejects" do
       "%option allow_empty_match\n%%\na*  emit :A" => "cannot represent allow_empty_match",
       "%option input_stack\n%%\na  emit :A" => "cannot represent input_stack",
       "%%\na  { scan_until(\"b\"); emit :A }" => "cannot represent an opaque rule action",
-      "%%\na  emit :A\n<<EOF>>  emit :E" => "cannot represent EOF actions",
+      "%%\na  emit :A\n<<EOF>>  push_input(\"a\")" => "cannot represent pushed input",
       "%%\na  push :gone" => "cannot enter unknown state :gone",
       "%%\na  { foo }" => "cannot represent an opaque rule action",
       "%%\na/b  emit :A" => "cannot represent trailing context",
@@ -37,6 +37,50 @@ RSpec.describe "what flexr export rejects" do
     }.each do |source, reason|
       expect([source, blockers(source)]).to match([source, include("Rouge export #{reason}")])
     end
+  end
+
+  it "follows Ruby code in actions that does not reach the lexer" do
+    lexer = ->(action) { "%x s\n%%\na  #{action}\n<s>b  pop\n<<EOF>>  { raise \"open\" if @depth > 0 }" }
+    body = <<-RUBY
+  def initialize(*, **)
+    super
+    @depth = 0
+  end
+
+  def number(value)
+    return 0 if value.empty?
+
+    Integer(value)
+  end
+
+  def enter = begin_state(:s)
+
+  def enter_twice = [number("1"), enter]
+
+  def again = number("2") && again
+    RUBY
+    {
+      '{ @depth += 1; @list << text; push :s; emit :A, @list.map { |item| item.upcase } }' => ["Name", "push :flexr_s"],
+      '{ emit :A, number(text); again }' => ["Name", nil], '{ raise "bad" + text }' => ["Text", nil],
+      '{ value = @buffered; self.state = :s; emit :A, value, location: 1 }' => ["Name", "goto :flexr_s"]
+    }.each do |action, effect|
+      status, output, errors = export(lexer.call(action), body: body, map: { tokens: { A: "Name" } })
+      expect([action, status, errors]).to eq([action, 0, ""])
+      expect([action, [output[/Token\["(\w+)"\]/, 1], output[/(?:push|goto) :\w+/]]]).to eq([action, effect])
+    end
+
+    {
+      "{ pop if @depth.zero?; skip }" => "pop", "{ text == \"if\" ? emit(:IF) : emit(:A) }" => "emit(:IF)", "{ next if @depth; emit :A }" => "next",
+      "{ @state = :s; emit :A }" => "@state = :s", "{ x, @state = 1, 2 }" => "@state", "{ @other.go(self); emit :A }" => "self",
+      "{ emit(@type) }" => "emit(@type)", "{ push @state_name }" => "push @state_name", "{ unknown(text); emit :A }" => "unknown(text)",
+      "{ enter; emit :A }" => "begin_state(:s)", "{ enter_twice; emit :A }" => "begin_state(:s)", "{ self.depth += 1 }" => "self.depth += 1",
+      "{ number(text) { pop }; emit :A }" => "pop", "{ more; skip }" => "more", "{ def go = 1 }" => "def go = 1"
+    }.each do |action, obstacle|
+      _, _, errors = export(lexer.call(action), body: body)
+      expect([action, errors]).to match([action, include("opaque rule action").and(include("cannot follow #{obstacle.inspect};"))])
+    end
+    expect(blockers("%%\na  emit :A", body: "  def initialize(*, **)\n    super\n    push :initial\n  end\n"))
+      .to include("Rouge export cannot represent the overridden initialize method")
   end
 
   it "accepts the other options and a map of tokens and channels" do

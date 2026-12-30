@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../source/semantic_diff"
+require_relative "action_code"
 require_relative "guard"
 require_relative "lines"
 
@@ -51,6 +52,7 @@ module Flexr
       def initialize(parsed, compiled:, backend:, token_map: {}, limit: 100_000, keyword_types: [], allow_unclosed: false)
         @parsed = parsed
         @compiled = compiled
+        @action_code = ActionCode.new(parsed)
         @backend = backend.to_sym
         @encoding = parsed.config.fetch(:encoding)
         @options = parsed.config.fetch(:options, {}).merge(max_dfa_states: limit)
@@ -132,11 +134,14 @@ module Flexr
         if (option = UNSUPPORTED_OPTIONS.find { |name| @options[name] })
           unsupported!("#{label} export cannot represent #{option}")
         end
-        unsupported!("#{label} export cannot represent EOF actions") unless @parsed.config.fetch(:eof_rules, {}).empty?
+        # At the end of the input, there is no text to highlight unless an action adds input.
+        unsupported!("#{label} export cannot represent pushed input") if @parsed.uses_input_stack
       end
 
       def reject_runtime_overrides!
         @parsed.rule_file.overrides.each do |name, span|
+          next if name == :initialize && @action_code.plain_initializer?
+
           unsupported!("#{label} export cannot represent the overridden #{name} method", span)
         end
       end
@@ -147,8 +152,12 @@ module Flexr
       end
 
       def action_effect(rule)
-        effect = Source::ActionEffects.for_rule(rule, values: false)
-        unsupported!("#{label} export cannot represent an opaque rule action", rule.span) unless effect
+        effect = @action_code.effect(rule)
+        unless effect
+          unsupported!("#{label} export cannot represent an opaque rule action", rule.span,
+                       note: "the exporter cannot follow #{@action_code.obstacle(rule)[/.*/].inspect}; " \
+                             "write emit, skip, and state changes as statements of their own")
+        end
         targets = effect.state_operations.filter_map { |operation| operation[1] }
         target = targets.find { |name| !@parsed.states.key?(name) }
         unsupported!("#{label} export cannot enter unknown state #{target.inspect}", rule.span) if target
@@ -346,7 +355,8 @@ module Flexr
         spec = IR::Spec.new(class_name: @parsed.class_name, backend: :firstmatch, token_kind: :array, encoding: @encoding,
                             options: projected_options, declared_tokens: [], states: states, rules: rules, eof_rules: {})
         projected = Automaton::Compiler.new(spec, retain_firstmatch_order: true).compile(lazy: true)
-        left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend, values: false)
+        left = Source::SemanticDiff::Input.from_source(parsed: @parsed, compiled: @compiled, backend: @backend,
+                                                     effects: @parsed.rules.to_h { |rule| [rule.index, @action_code.effect(rule)] })
         right = Source::SemanticDiff::Input.new(compiled: projected, backend: :firstmatch, encoding: @encoding, options: projected_options,
                                                inclusive_states: left.inclusive_states,
                                                effects: rules.to_h { |rule| [rule.index, entries.fetch(rule.index).effect] })

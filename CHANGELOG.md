@@ -19,6 +19,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - `flexr export --to textmate` accepts `push`, `pop`, and `begin_state`. A state becomes a `begin`/`end` region, also for states inside each other, as in `"a#{b}"`. Before, any state operation stopped the export. A change that does not return to the state before it still does.
 - A block whose closing text has a backslash before a digit, such as `\1`, ends where Flexr ends it. The TextMate engine took the text for a back-reference.
 
+### Export lexers with Ruby code in actions
+
+- `flexr export` accepts actions that run other Ruby code, such as `@depth += 1; push :nested` or `emit :STRING, unescape(@buffer)`, and an `initialize` method that sets variables. The exporter reads the code, and stops if it can change the lexer in a way that the export cannot show, as in `pop if @depth.zero?`. The error names that part. Before, all such actions stopped the export.
+- An `<<EOF>>` rule no longer stops the export.
+
 ### Find the name of a declaration
 
 - The error for an unknown directive, such as `%state` or `%backen`, lists the supported ones. For `%state a b`, the error was `expected one value for %state`, which did not tell the problem.

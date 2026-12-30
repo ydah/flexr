@@ -725,12 +725,19 @@ as in `\/\*((?!\*\/)(.|\n))*\*\/`. Other lookaheads stop the export.
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
 
-Highlighting does not use token values, so an action can emit a literal or a
-plain conversion, as in `emit :NUMBER, text.to_i`.
+Highlighting does not use token values, so an action can emit any value, as in
+`emit :STRING, @buffer`. An action can also run other Ruby code, such as
+`@depth += 1; push :nested`. The exporter reads the code to find the token type
+and the state change, so `emit`, `skip`, and state operations must be statements
+of their own, with symbols for names. The other code can use variables, call
+methods of other objects, and call methods in the class body that follow the same
+rules. If the code can reach the lexer in another way, as in
+`pop if @depth.zero?`, the export stops and shows that part. EOF actions do not
+affect the export unless the file uses `push_input`.
 
 The check covers the statically parsed rules and state actions. Constructs such
 as pattern algebra, lookbehind, `after_token:` and `not_after_token:`,
-arbitrary Ruby actions, and lexer method overrides produce diagnostics at
+actions that the exporter cannot follow, and lexer method overrides produce diagnostics at
 their source locations.
 
 ## Lexer capabilities

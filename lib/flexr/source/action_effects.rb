@@ -88,9 +88,7 @@ module Flexr
           steps = values ? rule.action_steps : value_steps(rule)
           return unless steps
 
-          emission = steps.reverse_each.find { |step| %i[emit skip].include?(step.first) }
-          operations = steps.reject { |step| %i[emit skip].include?(step.first) }
-          effect(emission || [:skip], rule.channel, operations)
+          combine(steps, rule.channel)
         elsif rule.action == :skip
           effect([:skip], nil, [])
         elsif rule.action.is_a?(Array)
@@ -98,6 +96,12 @@ module Flexr
         else
           effect([:emit, nil], rule.channel, [])
         end
+      end
+
+      def combine(steps, channel)
+        emission = steps.reverse_each.find { |step| %i[emit skip].include?(step.first) }
+        operations = steps.reject { |step| %i[emit skip].include?(step.first) }
+        effect(emission || [:skip], channel, operations)
       end
 
       def effect(emission, channel, operations)

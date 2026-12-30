@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "action_code"
+
 module Flexr
   module Export
     # Editors have no keyword tables. A rule for each keyword just before the rule of its base token selects the same
@@ -9,9 +11,10 @@ module Flexr
 
       # The types that only keywords have. A type such as NUMBER for "inf" keeps the look of its other rules.
       def types(parsed)
+        actions = ActionCode.new(parsed)
         tables = parsed.config.fetch(:options).fetch(:keyword_tables)
         tables.each_value.flat_map { |table| table.each_value.map(&:first) } -
-          parsed.rules.filter_map { |rule| Source::ActionEffects.for_rule(rule, values: false)&.token }
+          parsed.rules.filter_map { |rule| actions.effect(rule)&.token }
       end
 
       # Returns the specification unchanged if a base rule accepts a keyword only next to a line boundary.
