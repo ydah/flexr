@@ -9,6 +9,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr diff` adds a note when the `<<EOF>>` action of a state was added, removed, or changed, and JSON output has it as `eof_action`. Before, such a change gave only `no change`. The comparison still covers rules only, so the exit status is the same as before.
 
+### Find the values of an option
+
+- The error for an unsupported value, such as `%backend tabel`, `option :unicod`, or `--color blue`, lists the supported values.
+
 ## [4.13.0](https://github.com/ydah/flexr/compare/v4.12.0...v4.13.0) - 2026-12-30
 
 ### Read the conditions of accepting states in diagrams

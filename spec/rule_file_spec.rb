@@ -291,7 +291,7 @@ RSpec.describe "lex-style rule files" do
 
   {
     "%option unicdoe" => "unsupported option: :unicdoe",
-    "%backend tabel" => "unsupported backend: :tabel",
+    "%backend tabel" => "unsupported backend: :tabel (supported: table, direct, firstmatch, auto)",
     "%encoding nope" => "unknown encoding name - nope",
     "%encoding EUC-JP" => "flexr supports UTF-8 and BINARY only",
     "%option max_backreference_expansion: 0" => "max_backreference_expansion must be an Integer"

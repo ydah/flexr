@@ -67,12 +67,10 @@ module Flexr
     end
 
     def validated_symbol!(value, allowed, name)
-      symbol = value.to_sym
+      symbol = value.to_sym if value.respond_to?(:to_sym)
       return symbol if allowed.include?(symbol)
 
-      raise ArgumentError, "unsupported #{name}: #{value.inspect}"
-    rescue NoMethodError
-      raise ArgumentError, "unsupported #{name}: #{value.inspect}"
+      raise ArgumentError, "unsupported #{name}: #{value.inspect} (supported: #{allowed.join(', ')})"
     end
   end
 end

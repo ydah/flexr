@@ -47,7 +47,7 @@ module Flexr
     def validate_value!(value, allowed, name)
       return if allowed.include?(value)
 
-      raise ArgumentError, "unsupported #{name}: #{value.inspect}"
+      raise ArgumentError, "unsupported #{name}: #{value.inspect} (supported: #{allowed.join(', ')})"
     end
   end
 end

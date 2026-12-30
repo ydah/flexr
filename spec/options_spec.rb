@@ -28,7 +28,8 @@ RSpec.describe Flexr::Options do
       label = { import_format: "import format" }.fetch(name, name)
       [unsupported, "1"].each do |value|
         options = described_class.default.tap { |copy| copy[name] = value }
-        expect { options.validate! }.to raise_error(ArgumentError, "unsupported #{label}: #{value.inspect}")
+        supported = " (supported: #{allowed.join(', ')})" unless %i[import_format target max_dfa_states].include?(name)
+        expect { options.validate! }.to raise_error(ArgumentError, "unsupported #{label}: #{value.inspect}#{supported}")
       end
     end
   end
