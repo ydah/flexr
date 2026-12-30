@@ -390,14 +390,15 @@ module Flexr
       current = read_spec(path)
       right = diff_input(current, options)
       states = Source::SemanticDiff.new(left, right, limit: options.max_dfa_states).states
+      eof_changes = diff_eof_actions(previous, current)
       if options.format == :json
-        out.puts JSON.generate(states: states.map { |entry| diff_state_json(entry) })
+        out.puts JSON.generate(states: states.map { |entry| diff_state_json(entry).merge({ eof_action: eof_changes[entry.state] }.compact) })
       elsif options.format == :markdown
         require "stringio"
         out.puts "### Lexer behavior", ""
         states.each do |entry|
           report = StringIO.new
-          print_diff_state(entry, report)
+          print_diff_state(entry, report, eof_changes)
           result = entry.result
           [[result.left, previous, "left"], [result.right, current, "right"]].each do |match, spec, side|
             next unless match
@@ -410,12 +411,21 @@ module Flexr
           report.string.each_line { |line| out.print "    ", line }
         end
       else
-        states.each { |entry| print_diff_state(entry, out) }
+        states.each { |entry| print_diff_state(entry, out, eof_changes) }
       end
       diff_exit_status(states)
     rescue Flexr::Error, Errno::ENOENT, Errno::EACCES, SyntaxError => e
       err.puts render_error(e, options: options, path: path)
       EXIT_USAGE
+    end
+
+    # The comparison covers rules only, so it reports a change in the source of these actions apart from the result.
+    def diff_eof_actions(previous, current)
+      left, right = [previous, current].map { |parsed| parsed.eof_action_sources.transform_values(&:first) }
+      (left.keys | right.keys).reject { |state| left[state] == right[state] }.to_h do |state|
+        change = left.key?(state) ? :changed : :added
+        [state, right.key?(state) ? change : :removed]
+      end
     end
 
     def diff_exit_status(states)
@@ -469,7 +479,7 @@ module Flexr
       text.bytes
     end
 
-    def print_diff_state(entry, out)
+    def print_diff_state(entry, out, eof_changes)
       result = entry.result
       name = entry.state.to_s
       name = name.inspect unless name.ascii_only? && /\A[a-zA-Z0-9_]+\z/.match?(name)
@@ -488,6 +498,8 @@ module Flexr
       else
         out.puts "  no change"
       end
+      change = eof_changes[entry.state]
+      out.puts "  note: <<EOF>> action #{change}, which is outside this comparison" if change
     end
 
     def diff_match_description(match, result)

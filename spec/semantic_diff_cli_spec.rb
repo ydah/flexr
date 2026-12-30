@@ -34,6 +34,30 @@ RSpec.describe "flexr diff" do
     Flexr::CLI.diff_state_json(change)
   end
 
+  it "notes changed end-of-input actions without changing the result" do
+    rules = "%x one\n%x two\n%%\na  emit :A\n"
+    left = "#{rules}<<EOF>>  emit :END\n<one><<EOF>>  emit :OLD\n<two>b  emit :B"
+    right = "#{rules}<<EOF>>  emit :END\n<one><<EOF>>  emit :NEW\n<two>b  emit :B\n<two><<EOF>>  emit :TWO"
+    note = "  note: <<EOF>> action %s, which is outside this comparison\n"
+
+    expect(compare(left, right)).to eq([0, <<~TEXT, ""])
+      state initial:
+        no change
+      state one:
+        no change
+      #{format(note, 'changed').chomp}
+      state two:
+        no change
+      #{format(note, 'added').chomp}
+    TEXT
+    expect(compare(right, left).fetch(1)).to end_with(format(note, "removed"))
+    expect(compare(left, right, "--format", "markdown").fetch(1)).to include("    #{format(note, 'changed')}")
+    status, states = compare_json(left, right)
+    expect([status, states.map { |state| state.values_at(:state, :status, :eof_action) }])
+      .to eq([0, [["initial", "equal", nil], %w[one equal changed], %w[two equal added]]])
+    expect(states.first).not_to have_key(:eof_action)
+  end
+
   it "compares a working file against its Git revision without evaluating either source" do
     Dir.mktmpdir("flexr-diff-git-") do |repo|
       path = File.join(repo, "space in name.flexr")

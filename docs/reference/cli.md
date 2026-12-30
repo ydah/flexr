@@ -405,7 +405,10 @@ with `kind` set to `start`, `token`, or `other`; a `token` kind also gives
 
 The command compares declarations and accepts equal rules at different source
 indices. Token values, arbitrary Ruby actions, EOF handlers, and later tokens
-are outside the comparison. A reachable opaque action may make a state
+are outside the comparison. If the source of a state's `<<EOF>>` action
+differs, the report adds a note that it was `added`, `removed`, or `changed`,
+and JSON adds `eof_action` with that word. The note does not affect the status
+of the state or the exit status. A reachable opaque action may make a state
 inconclusive. A state where a rule can call `reject!` is inconclusive because
 the action can select a lower-ranked rule. A `reject!` call outside rule
 actions, or `option :reject`, makes every state inconclusive. A state can

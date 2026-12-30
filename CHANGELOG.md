@@ -3,6 +3,12 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
+## Unreleased
+
+### Review changes of end-of-input actions
+
+- `flexr diff` adds a note when the `<<EOF>>` action of a state was added, removed, or changed, and JSON output has it as `eof_action`. Before, such a change gave only `no change`. The comparison still covers rules only, so the exit status is the same as before.
+
 ## [4.13.0](https://github.com/ydah/flexr/compare/v4.12.0...v4.13.0) - 2026-12-30
 
 ### Read the conditions of accepting states in diagrams
