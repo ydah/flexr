@@ -25,7 +25,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Export lexers with Ruby code in actions
 
-- `flexr export` accepts actions that run other Ruby code, such as `@depth += 1; push :nested` or `emit :STRING, unescape(@buffer)`, and an `initialize` method that sets variables. The exporter reads the code, and stops if it can change the lexer in a way that the export cannot show, as in `pop if @depth.zero?`. The error names that part. Before, all such actions stopped the export.
+- `flexr export` accepts actions that run other Ruby code, such as `@depth += 1; push :nested` or `emit :STRING, unescape(@string)`, and an `initialize` method that sets variables. The exporter reads the code, and stops if it can change the lexer in a way that the export cannot show, as in `pop if @depth.zero?`. The error names that part. Before, all such actions stopped the export.
 - An `<<EOF>>` rule no longer stops the export.
 
 ### Check a committed editor grammar in CI
@@ -35,6 +35,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Find the name of a declaration
 
 - The error for an unknown directive, such as `%state` or `%backen`, lists the supported ones. For `%state a b`, the error was `expected one value for %state`, which did not tell the problem.
+
+### Find a variable that breaks the lexer
+
+- `flexr check` reports `FLEXR-W032` if an action or a method assigns an instance variable that the runtime uses, such as `@buffer`, `@line`, or `@state`. Before, `@buffer = +""` in an action passed the check, and the lexer then stopped with an unrelated error.
 
 ### Performance
 

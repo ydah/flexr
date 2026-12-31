@@ -540,7 +540,7 @@ module Flexr
         rule.pattern_conditions = compiled_rule.pattern_conditions
       end
       compiled.diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.action_diagnostics(parsed) +
-                             (parsed.rule_file&.body_diagnostics || [])
+                             (parsed.rule_file&.then { |file| file.body_diagnostics + file.variable_diagnostics } || [])
       compiled
     end
 

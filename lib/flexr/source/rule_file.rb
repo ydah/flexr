@@ -133,6 +133,13 @@ module Flexr
         end
       end
 
+      def variable_diagnostics
+        return [] unless @ruby.match?(/@[a-z]/)
+
+        require_relative "runtime_variables"
+        RuntimeVariables.diagnostics(@ruby)
+      end
+
       # Compiles the actions and the Ruby section without running them. Only CRuby can do this without a parser gem.
       def syntax_diagnostics
         return [] unless defined?(RubyVM::InstructionSequence)

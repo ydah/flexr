@@ -88,6 +88,32 @@ RSpec.describe "state diagnostic locations" do
     expect(check("--warn-as-error").first).to eq(1)
   end
 
+  it "locates assignments to the variables of the runtime" do
+    invalid = ['b  @buffer = +""; skip', "c  { @mine, @line = 1, 2; skip }", "<<EOF>>  { @pending ||= []; nil }"]
+    File.binwrite(@path, @source = <<~SPEC)
+      %%
+      a  @mine = @state; emit :A
+      @line=  emit :AT
+      #{invalid.join("\n")}
+      %%
+      class Other
+        def initialize = @line = 1
+      end
+      class VariableLexer < Flexr::Lexer
+        @line = 1
+        def self.make = @line = 1
+        def reset = @steps += 1
+      end
+    SPEC
+
+    status, diagnostics = check
+    warnings = diagnostics.select { |item| item.fetch("code") == "FLEXR-W032" }
+    expect(status).to eq(0)
+    expect(warnings.map { |item| [item["message"][/@\w+/], item["location"]] })
+      .to eq(%w[@buffer @line @pending].zip(invalid.map { |rule| span(rule) }) + [["@steps", span("@steps")]])
+    expect(check("--warn-as-error").first).to eq(1)
+  end
+
   it "locates actions that name a token without emit" do
     invalid = ["a  :A", "b  { :B }", "<<EOF>>  :E"]
     File.binwrite(@path, @source = "%%\nc  emit :C\nd  { emit :D, :d }\ne  { x = :E; emit x }\n#{invalid.join("\n")}\n%%\nclass BareLexer < Flexr::Lexer\nend\n")

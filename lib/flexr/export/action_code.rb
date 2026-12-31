@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../source/action_effects"
+require_relative "../source/runtime_variables"
 
 module Flexr
   module Export
@@ -69,7 +70,7 @@ module Flexr
 
       def check(node, in_method: false)
         throw(:obstacle, node.slice) if REJECTED.any? { |type| node.is_a?(type) } || (!in_method && JUMPS.any? { |type| node.is_a?(type) }) ||
-                                        (node.respond_to?(:name) && runtime_variables.include?(node.name))
+                                        (node.respond_to?(:name) && Source::RuntimeVariables.names.include?(node.name))
         if node.respond_to?(:receiver) && (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
           throw(:obstacle, node.slice) unless node.is_a?(Prism::CallNode) && allowed?(node.name)
           node.compact_child_nodes.each { |child| check(child, in_method: in_method) unless child.equal?(node.receiver) }
@@ -112,8 +113,6 @@ module Flexr
           found.group_by(&:name)
         end
       end
-
-      def runtime_variables = @runtime_variables ||= Class.new(Lexer).new("").instance_variables
     end
   end
 end

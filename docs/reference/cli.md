@@ -726,7 +726,7 @@ Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
 
 Highlighting does not use token values, so an action can emit any value, as in
-`emit :STRING, @buffer`. An action can also run other Ruby code, such as
+`emit :STRING, @string`. An action can also run other Ruby code, such as
 `@depth += 1; push :nested`. The exporter reads the code to find the token type
 and the state change, so `emit`, `skip`, and state operations must be statements
 of their own, with symbols for names. The other code can use variables, call
