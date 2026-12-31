@@ -35,6 +35,7 @@ module Flexr
           @signatures.each_index.select { |index| @signatures.fetch(index).utf8.odd? }
         end
 
+        # Equal keys of +bytes+ are one object.
         def build(bytes, limit)
           symbols = bytes.map(&:last).uniq
           ids = { @signatures.first => 0 }
@@ -61,7 +62,7 @@ module Flexr
                 @signatures << current
                 @signatures.length - 1
               end
-              inverse = @inverse[head] ||= {}
+              inverse = @inverse[head] ||= {}.compare_by_identity
               (inverse[key] ||= []) << id
             end
           end

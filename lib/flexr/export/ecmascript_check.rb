@@ -29,13 +29,14 @@ module Flexr
           try { regexps.push(new RegExp(`^(?:${source})`, "u")); }
           catch (error) { process.stdout.write(JSON.stringify({ rejected: index, message: error.message })); process.exit(0); }
         }
-        const lengths = regexps.map((regexp) => request.inputs.map((input) => {
+        const suffixes = request.inputs.map((input) => {
           const characters = Array.from(input);
-          return characters.map((_, offset) => {
-            const match = regexp.exec(characters.slice(offset).join(""));
-            return match ? Array.from(match[0]).length : null;
-          });
-        }));
+          return characters.map((_, offset) => characters.slice(offset).join(""));
+        });
+        const lengths = regexps.map((regexp) => suffixes.map((texts) => texts.map((text) => {
+          const match = regexp.exec(text);
+          return match ? Array.from(match[0]).length : null;
+        })));
         process.stdout.write(JSON.stringify({ lengths }));
       JS
       private_constant :SCRIPT
@@ -49,12 +50,12 @@ module Flexr
         return if pairs.empty? || inputs.empty?
 
         lengths = node_lengths(pairs.map(&:ecmascript), inputs)
+        suffixes = inputs.map { |input| Array.new(input.length) { |offset| input[offset..] } }
         pairs.each_with_index do |pair, pair_index|
           regexp = ::Regexp.new("\\A(?:#{pair.onigmo})")
           inputs.each_with_index do |input, input_index|
-            characters = input.chars
-            characters.each_index do |offset|
-              match = regexp.match(characters.drop(offset).join)
+            suffixes.fetch(input_index).each_with_index do |suffix, offset|
+              match = regexp.match(suffix)
               onigmo = match && match[0].length
               ecmascript = lengths.fetch(pair_index).fetch(input_index).fetch(offset)
               next if onigmo == ecmascript

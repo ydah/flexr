@@ -139,7 +139,7 @@ module Flexr
           left = [LeftContext::SOURCE_START, *Array.new(@graphs.length, 0)] if @left_sensitive
           frontier = []
           pos = Position.new(right: nil, utf8: 0, left: left, keyword: nil, bol: nil, scans: nil)
-          enqueue(Path.new(position: pos, parent: nil, byte: nil, length: 0, offset: nil), frontier)
+          enqueue(Path.new(position: pos, parent: nil, byte: nil, length: 0, offset: nil), [nil], frontier)
 
           opaque = false
           until frontier.empty?
@@ -208,8 +208,9 @@ module Flexr
         end
 
         def alphabet(dfas)
+          keys = {}
           byte_classes = dfas.map(&:ec) + @graphs.map(&:ec) + @ordered.compact.flat_map(&:byte_classes)
-          BYTE_ORDER.map { |byte| [byte, @right.byte_key(byte)] }.uniq do |byte, key|
+          BYTE_ORDER.map { |byte| [byte, keys[key = @right.byte_key(byte)] ||= key] }.uniq do |byte, key|
             [*byte_classes.map { |row| row.fetch(byte) }, key,
              @left_sensitive && byte == 0x0a, (byte if @keyword_bytes[byte])]
           end
@@ -235,10 +236,7 @@ module Flexr
           return if @scan_roots[start]
 
           @scan_roots[start] = true
-          @initial_rights.each do |right|
-            root = Path.new(position: start.with(right: right), parent: id, byte: nil, length: path.length, offset: path.length)
-            enqueue(root, frontier)
-          end
+          enqueue(Path.new(position: start, parent: id, byte: nil, length: path.length, offset: path.length), @initial_rights, frontier)
         end
 
         def advance(path, id, bytes, following)
@@ -274,11 +272,9 @@ module Flexr
               state, pending = targets[index]
               Scan.new(state: state, pending: pending, winner: scan.winner)
             end
-            tails.each do |right|
-              reached[right] = true
-              current = pos.with(right: right, utf8: utf8, scans: next_scans, keyword: keyword, left: left)
-              enqueue(Path.new(position: current, parent: id, byte: byte, length: path.length + 1, offset: path.offset), following)
-            end
+            tails.each { |right| reached[right] = true }
+            current = pos.with(right: nil, utf8: utf8, scans: next_scans, keyword: keyword, left: left)
+            enqueue(Path.new(position: current, parent: id, byte: byte, length: path.length + 1, offset: path.offset), tails, following)
           end
         end
 
@@ -408,14 +404,17 @@ module Flexr
           pending[key] = candidate unless previous && previous.end_pos >= candidate.end_pos
         end
 
-        def enqueue(path, frontier)
-          key = position_key(path)
-          return if @visited[key]
-          raise SearchLimit if @paths.length >= @limit
+        # Positions that differ only in the rest of the input share a key.
+        def enqueue(path, rights, frontier)
+          visited = @visited[position_key(path)] ||= {}
+          rights.each do |right|
+            next if visited[right]
+            raise SearchLimit if @paths.length >= @limit
 
-          @visited[key] = true
-          frontier << @paths.length
-          @paths << path
+            visited[right] = true
+            frontier << @paths.length
+            @paths << path.with(position: path.position.with(right: right))
+          end
         end
 
         def position_key(path)
