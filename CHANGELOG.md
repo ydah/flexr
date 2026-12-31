@@ -3,7 +3,7 @@
 Notable changes to flexr, newest first. Release dates use Japan Standard Time
 (UTC+09:00).
 
-## Unreleased
+## [4.15.0](https://github.com/ydah/flexr/compare/v4.14.0...v4.15.0) - 2027-01-01
 
 ### Export block comments and triple-quoted strings
 
@@ -44,7 +44,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr export` takes about 15% to 25% less time for a lexer with 500 keywords.
 
-## [4.14.0](https://github.com/ydah/flexr/compare/v4.13.0...v4.14.0) - 2026-12-30
+## [4.14.0](https://github.com/ydah/flexr/compare/v4.13.0...v4.14.0) - 2026-12-31
 
 ### Export keywords to editors
 
