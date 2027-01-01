@@ -114,8 +114,8 @@ RSpec.describe "Rouge export" do
   end
 
   it "maps a String type by its name, and exports the matched text or nil as plain text" do
-    File.write("map.json", JSON.generate("tokens" => { "+" => "Operator" }))
-    status, output, errors = export("%%\na  emit \"+\"\nb  emit text\nc  emit nil, text\nd  emit(text, 1)\ne  emit \"-\"", "--token-map", "map.json")
+    mapping = write_file("map.json", JSON.generate("tokens" => { "+" => "Operator" }))
+    status, output, errors = export("%%\na  emit \"+\"\nb  emit text\nc  emit nil, text\nd  emit(text, 1)\ne  emit \"-\"", "--token-map", mapping)
     expect(status).to eq(0), errors
     expect(output.scan(/^ +rule .*?Token\["(\w+)"\]/).flatten).to eq(%w[Operator Text Text Text Text])
     expect(export("%%\na  emit text.upcase")).to match([1, "", include("opaque rule action")])
