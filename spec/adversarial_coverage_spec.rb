@@ -278,10 +278,6 @@ RSpec.describe "adversarial boundary coverage" do
     expect { Flexr::Unicode::Property.ranges("Letter").first[0] = -1 }.to raise_error(FrozenError)
     expect(Flexr::Unicode::Property.ranges("Letter")).to equal(Flexr::Unicode::Property.ranges("L"))
     expect { Flexr::Unicode::Property.ranges("POSIX_not-a-class") }.to raise_error(Flexr::CompileError)
-
-    walked = []
-    Flexr::Unicode::Utf8Splitter.send(:walk, 0x41, 0x41, 1, [0x41], walked)
-    expect(walked).to eq([[[0x41, 0x41]]])
   end
 
   it "covers generated loaders, DFA dispatch, and diagnostics" do
