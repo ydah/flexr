@@ -10,7 +10,7 @@ Compile-time failures raise `Flexr::CompileError` or its
 ## Input errors
 
 `Flexr::LexError` records the message, filename, byte position, line, matched
-text, and optional diagnostic. The message names the unmatched byte. For a
+text, and a diagnostic with the position. The message names the unmatched byte. For a
 UTF-8 character outside ASCII, it also names the character, as in
 `unexpected byte "\xC3" of "é" (U+00E9)`. `Flexr::Runtime::TokenTooLargeError` is a
 `LexError` with code `FLEXR-E012`. Other runtime guard failures use stable codes
@@ -86,6 +86,10 @@ with the character, it names the lexer state instead. An LSP server can map
 edit range and replacement can be represented in the editor's encoding.
 The Ruby LSP add-on analyzes runtime lexer classes. An input language server
 can get these diagnostics by running its own lexer.
+
+An error without this data, such as one from `error!`, from a wrong indentation,
+or from a `firstmatch` scan, has an `FLEXR-E000` diagnostic with its message at
+`byte_pos`.
 
 `LexError#byte_pos` and `#text` still identify the byte used by recovery.
 `continuation` can be `nil` when the search reaches its work limit or the

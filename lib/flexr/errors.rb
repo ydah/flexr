@@ -36,7 +36,9 @@ module Flexr
 
     def continuation = @continuation || @details&.call&.first
 
-    def diagnostic = super || @details&.call&.last
+    def diagnostic
+      super || @details&.call&.last || (Diagnostics.error("FLEXR-E000", message, location: [byte_pos, byte_pos]) if byte_pos)
+    end
   end
 
   class CompileError < Error; end

@@ -213,8 +213,8 @@ RSpec.describe "generated artifact safety" do
           Flexr::Generator.new("lexer.flexr", output: output, options: { standalone: true }).generate
         end
 
-        # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 11 KiB for the generated next_token and tokens loops, 256 bytes for the expectation and location caches, 1 KiB for loading an IO and finding character boundaries in invalid UTF-8, and 512 bytes for the width of characters in a terminal.
-        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (33 * 1024) + 256 + 1024 + 512
+        # Reserve 16 KiB for error reporting, 4 KiB for push support, 1 KiB for rule context, artifact metadata, and lazy loading, 1 KiB for allocation-free line tracking, 11 KiB for the generated next_token and tokens loops, 256 bytes for the expectation and location caches, 1 KiB for loading an IO and finding character boundaries in invalid UTF-8, 512 bytes for the width of characters in a terminal, and 128 bytes for the location of errors that no scan raises.
+        expect(generated.bytesize - incremental_bytes - parallel_bytes - tape_bytes).to be < 100_000 + (33 * 1024) + 256 + 1024 + 512 + 128
         expect(incremental_bytes).to be < 14 * 1024
         expect(parallel_bytes).to be < 18 * 1024
         expect(tape_bytes).to be < 12 * 1024

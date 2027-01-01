@@ -23,13 +23,40 @@ lexer.racc_next_token # => [:INTEGER, "12"]
 ```
 
 At EOF the method returns `[false, "$end"]`. Keep the names in `%emits` aligned
-with the grammar's `%token` declarations. `flexr tokens SPEC.flexr` prints
-the declared names for a build-time comparison.
+with the `token` declarations of the grammar. Compare the names with
+`flexr check lexer.flexr --grammar parser.y`.
 
 A parser adapter that already knows which terminals are valid at its current
 position can pass their Symbols to `lexer.racc_next_token(expect: terminals)`.
 The adapter needs to provide this array for each request. See
 [parser-driven lexing](parser-driven-lexing.md) for examples.
+
+## Show where a syntax error is
+
+Racc gives `on_error` only the value of the token. Write `%token_kind struct`
+before the first `%%` line of the rule file, and keep the last token in the
+parser to get its location.
+
+```ruby
+---- inner
+
+def parse(lexer)
+  @lexer = lexer
+  do_parse
+end
+
+def next_token
+  @token = @lexer.next_token
+  @token ? [@token.type, @token.value] : [false, "$end"]
+end
+
+def on_error(_id, _value, _stack)
+  raise Racc::ParseError, "unexpected end of input" unless @token
+
+  location = @token.location
+  raise Racc::ParseError, "#{location.line_begin}:#{location.column_begin}: unexpected #{@token.value.inspect}"
+end
+```
 
 ## Use parser state contexts
 

@@ -43,6 +43,28 @@ RSpec.describe "Flexr runtime error recovery" do
     expect(lexer.tokens).to eq([[:error, "?"], [:A, "a"]])
   end
 
+  it "gives the position of errors that no scan raises" do
+    action = Class.new(Flexr::Lexer) { rule("x") { error!("no x") } }
+    firstmatch = Class.new(Flexr::Lexer) do
+      backend :firstmatch
+      rule("a") { emit :A }
+    end
+    layout = Class.new(Flexr::Lexer) do
+      indentation newline: :NEWLINE, indent: :INDENT, dedent: :DEDENT
+      rule(/\n */) { emit :NEWLINE }
+      rule("a") { emit :A }
+    end
+    {
+      [action, "x"] => ["no x", 0], [firstmatch, "aa?"] => ['unexpected byte "?"', 2],
+      [layout, "a\n  a\n a"] => ["indentation width 1 does not match any earlier indentation level", 7]
+    }.each do |(lexer, input), (message, position)|
+      expect { lexer.new(input).tokens }.to raise_error(Flexr::LexError) { |error|
+        expect(error.diagnostic.to_h).to include(code: "FLEXR-E000", message: message, location: [position, position])
+      }
+    end
+    expect(Flexr::LexError.new("elsewhere").diagnostic).to be_nil
+  end
+
   it "keeps error_mode :token recovery without a callback" do
     expect(lexer_class.new("?a", error_mode: :token).tokens)
       .to eq([[:error, "?"], [:A, "a"]])

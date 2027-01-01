@@ -33,6 +33,26 @@ To continue after errors, use `:token`, `:panic`, or `on_error`. They take time
 in proportion to the input. If you rescue `LexError` and call `next_token`
 again instead, each unfinished literal can read the rest of the input once more.
 
+## Show where an error is
+
+`LexError` has the position, and its diagnostic shows the line of the input. Pass
+`filename:` to the lexer to get the name of the file.
+
+```ruby
+input = "x = 1 ? 2"
+begin
+  Lexer.new(input, filename: "a.mini").tokens
+rescue Flexr::LexError => e
+  warn "#{e.filename}:#{e.line}: #{e.message}"
+  warn (Flexr::DiagnosticSet.new << e.diagnostic).render(source: input, path: e.filename)
+end
+```
+
+To show the position of a syntax error in Racc, see
+[Show where a syntax error is](integrate-with-racc.md#show-where-a-syntax-error-is).
+
+## Report errors and limits from the lexer
+
 `error!` creates the same error from an action. `max_token_size` protects the
 runtime from unexpectedly large tokens and raises `FLEXR-E012` before the
 action runs. Lookahead, buffer, step, state-stack, cancellation, and progress
