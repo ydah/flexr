@@ -224,7 +224,7 @@ module Flexr
           ![Encoding::US_ASCII, @encoding].include?(regexp.encoding) || regexp.options.anybits?(::Regexp::NOENCODING)
         ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding, unicode: @options[:unicode] == true,
                                  **@options.slice(:max_backreference_expansion)).parse
-        onigmo.first_ending(ast)
+        RegexpSource.end_lookaheads(onigmo.first_ending(ast))
       end
 
       def active?(entry, state)

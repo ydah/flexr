@@ -76,14 +76,15 @@ RSpec.describe Flexr::Export::RegexpSource do
   it "splits the context after a match from a regexp" do
     writer = described_class.new(:onigmo)
     split = lambda do |source|
-      body, ahead = described_class.split_ahead(parse(source))
+      body, ahead = described_class.split_ahead(described_class.end_lookaheads(parse(source)))
       [(writer.render(body) if ahead.any?), ahead.map { |node| writer.lookahead(node).sub(/\[0-9A-Z_a-z.*\]/, "WORD") }.join]
     end
     {
       "a$" => ["a", "(?![^\\u{A}])"], "a\\z" => ["a", "(?![\\u{0}-\\u{D7FF}\\u{E000}-\\u{10FFFF}])"], "ab(?=c)(?!d|e)$" => ["ab", "(?=c)(?!d|e)(?![^\\u{A}])"],
       "(a|bc)\\b" => ["a|bc", "(?!WORD)"], "a\\B" => ["a", "(?=WORD)"], "-+\\b" => ["-+", "(?=WORD)"], "-\\B" => ["-", "(?!WORD)"],
       "a-?\\b" => [nil, ""], "[-a]\\b" => [nil, ""], "[-a]\\b(?!c)" => [nil, ""], "-a?\\b" => [nil, ""], "a1?\\b" => ["a1?", "(?!WORD)"], "a*\\b" => [nil, ""],
-      "(?<n>a)\\b" => ["a", "(?!WORD)"], "b|a$" => [nil, ""], "a\\Z" => [nil, ""], "\\ba" => [nil, ""], "a" => [nil, ""]
+      "(?<n>a)\\b" => ["a", "(?!WORD)"], "b|a$" => [nil, ""], "a\\Z" => [nil, ""], "\\ba" => [nil, ""], "a" => [nil, ""],
+      "a(?=[bc]*$)" => ["a", "(?=[bc]*(?![^\\u{A}]))"], "(?<n>a$|b)+(?!c)" => ["(?:a(?![^\\u{A}])|b)+", "(?!c)"]
     }.each { |source, parts| expect([source, split.call(source)]).to eq([source, parts]) }
   end
 

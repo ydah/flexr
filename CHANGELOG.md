@@ -8,7 +8,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Export rules that depend on the text after a match
 
 - `flexr export` accepts `$`, `\z`, `\b`, `\B`, and lookaheads at the end of a regexp, as in `(if|else)\b` or `[a-z]+(?=\()`, and trailing context, as in `[a-z]+/":"`. Before, all of them stopped the export. For TextMate and Monarch, that text must be on the same line.
-- Lookaheads can also stand inside a regexp, as in `([^"#\n]|#(?!\{))+` for the text of a string with interpolation, or `(?!end)[a-z]+`.
+- Lookaheads can also stand inside a regexp, as in `([^"#\n]|#(?!\{))+` for the text of a string with interpolation, or `(?!end)[a-z]+`. `$` and `\z` can stand in any place, as in `[0-9]+(?=[ ]*$)`.
 
 ### Emit the matched text as the token type outside Ruby
 

@@ -107,18 +107,26 @@ module Flexr
         end
       end
 
-      def self.right_context?(node)
+      # The regexp with each `$` and `\z` as a lookahead, which can stand in any place.
+      def self.end_lookaheads(node)
         case node
-        when Regexp::AST::Lookahead, Regexp::AST::WordBoundary then true
-        when Regexp::AST::Anchor then %i[eol line_end eof].include?(node.kind)
+        when Regexp::AST::Anchor
+          return node unless %i[eol line_end eof].include?(node.kind)
+
+          Regexp::AST::Lookahead.new(child: character(node.kind == :eof ? ANY : complement([[0x0a, 0x0a]])), negative: true)
+        when Regexp::AST::Seq, Regexp::AST::Alt
+          node.class.new(children: node.children.map { |child| end_lookaheads(child) }, loc: node.loc)
+        when Regexp::AST::Repeat, Regexp::AST::NamedCapture, Regexp::AST::Lookahead
+          node.dup.tap { |copy| copy.child = end_lookaheads(node.child) }
+        else node
         end
       end
+
+      def self.right_context?(node) = node.is_a?(Regexp::AST::Lookahead) || node.is_a?(Regexp::AST::WordBoundary)
 
       def self.ahead(node, body)
         case node
         when Regexp::AST::Lookahead then node
-        when Regexp::AST::Anchor
-          Regexp::AST::Lookahead.new(child: character(node.kind == :eof ? ANY : complement([[0x0a, 0x0a]])), negative: true)
         when Regexp::AST::WordBoundary
           word = Unicode::Property.boundary_word_ranges(binary: node.binary)
           last = last_characters(body)

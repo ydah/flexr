@@ -726,7 +726,8 @@ context, as in `[a-z]+/":"`, works too. The exporter writes each as a lookahead,
 and `\b` as the set of all Unicode word characters, which makes the exported file
 about 14 KB longer for each such rule. One regexp for all keywords, such as
 `(if|else)\b`, needs the set only once. Lookaheads can also stand inside a regexp, as
-in `([^"#\n]|#(?!\{))+` for the text of a string with interpolation. Other context in
+in `([^"#\n]|#(?!\{))+` for the text of a string with interpolation, and `$` and `\z`
+can stand in any place, as in `[0-9]+(?=[ ]*$)`. Other context in
 other places, such as a leading `\b`, stops the export, and so does a `\b` after a
 character that can be both a word character and another one.
 

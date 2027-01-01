@@ -258,7 +258,9 @@ RSpec.describe "editor grammar export" do
         found = diagnostic(target, "#{rule}  emit :IDENT")
         expect([rule, target, found.fetch("message")]).to match([rule, target, /one line at a time, but this rule depends on the text after a line feed/])
         expect(located_source(found)).to include(rule)
+        expect(found["note"].to_s).to rule.match?(/\(\?=\\n|\\z/) ? include("write $ for the end of a line") : eq("")
       end
+      expect(exported("monarch", "(?:x$|y)+(?=[ ]*$)  emit :IDENT").dig("tokenizer", "root", 0, 0)).to eq("(?:(?:x(?![^\\x0A])|y)+)(?= *(?![^\\x0A]))")
       expect(exported("monarch", "x(?=\\n)  emit :IDENT").dig("tokenizer", "root", 0, 0)).to eq("(?:x)(?=\\x0A)")
     end
 

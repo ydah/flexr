@@ -41,10 +41,11 @@ module Flexr
       # An engine sees nothing after the line feed of a line.
       def check_ahead!(entry, lookaheads)
         dfas = lookaheads.map { |node| compile(::Regexp.new(render(node.child, entry.rule))) }
-        return unless entry.region || Lines.line_feed?(compile(entry.projection)) ||
-          dfas.any? { |dfa| Lines.crossing_witness(dfa) || (final_line_feed? && Lines.line_feed?(dfa)) }
+        later = entry.region || Lines.line_feed?(compile(entry.projection)) || dfas.any? { |dfa| Lines.crossing_witness(dfa) }
+        return unless later || (final_line_feed? && dfas.any? { |dfa| Lines.line_feed?(dfa) })
 
-        unsupported!("#{label} matches one line at a time, but this rule depends on the text after a line feed", entry.rule.span)
+        unsupported!("#{label} matches one line at a time, but this rule depends on the text after a line feed", entry.rule.span,
+                     note: ("write $ for the end of a line, as in (?=[ ]|$) for (?=[ \\n])" unless later))
       end
 
       # Whether the engine adds a line feed to the last line.
@@ -160,8 +161,9 @@ module Flexr
         end
       end
 
+      # The text of a lookahead can be empty, as in `(?=[ ]*$)`.
       def compile(regexp)
-        Flexr.compile_pattern(regexp, options: { unicode: @options[:unicode] == true }, encoding: @encoding)
+        Flexr.compile_pattern(regexp, options: { unicode: @options[:unicode] == true, allow_empty_match: true }, encoding: @encoding)
       end
 
       def scope_names

@@ -182,10 +182,10 @@ RSpec.describe "exported grammars in editor engines" do
 
       it "looks at the text after a match on the same line" do
         body = "%%\n(if|end)\\b  emit :KEYWORD\n[a-z]+(?=[ ]*\\()  emit :FLOAT\n[a-z]+/\":\"  emit :STRING\n[a-z]+$  emit :CONTENTS\n" \
-          "[a-z\u00e9]+  emit :IDENT\n-(?!-)  emit :OPERATOR\n-{2}[^\\n]*$  emit :COMMENT\n[(: ]  emit :DELIMITER\n\\n  skip"
+          "[0-9]+(?=[ ]*$)  emit :NUMBER\n[0-9]+(?=[a-z]|$)  emit :HEX\n[0-9]  emit :KEYWORD\n[a-z\u00e9]+  emit :IDENT\n-(?!-)  emit :OPERATOR\n-{2}[^\\n]*$  emit :COMMENT\n[(: ]  emit :DELIMITER\n\\n  skip"
         mapping = scopes.fetch(target)
         grammar = export(target, body, mapping)
-        document = "if iffy if\u00e9 f (end g(\na:b c\n\n-a -- d: e\nif\nlast"
+        document = "if iffy if\u00e9 f (end g(\na:b c\n\n-a -- d: e\nif\n12  \n34a 5\n67"
 
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
       end
