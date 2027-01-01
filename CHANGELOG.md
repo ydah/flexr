@@ -25,6 +25,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
+- `flexr check --grammar` reads the `token` section of a Racc grammar. Before, it reported every token as not declared. Without that section, it compares the names in the rules.
 - When `flexr export` reaches the search limit, the error says so and names `--max-dfa-states`. Before, it could show an input that was not the problem.
 - When no rule accepts a keyword, the error says that an action with a value, such as `emit :NAME, text`, does not count.
 - When a rule can match an empty string, the error says how to change the state before a character.

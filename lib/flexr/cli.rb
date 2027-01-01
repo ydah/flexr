@@ -1044,7 +1044,7 @@ module Flexr
               --rbs PATH              write an RBS signature for the lexer (generate only)
               --dts PATH              write TypeScript declarations for a --target js lexer (generate only)
               --check                 fail if a generated file is missing or out of date; write nothing (generate and export)
-              --grammar PATH          compare emits with grammar %token declarations (check only)
+              --grammar PATH          compare emits with the tokens of a yacc or Racc grammar (check only)
               --input STRING          trace input (executes SPEC actions)
               --input-file PATH       trace or benchmark input
               --generated             trace generated scanner

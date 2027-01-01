@@ -190,7 +190,7 @@ or `--format=json`.
 | `--warn-as-error` | Flag | Check and generation |
 | `--color WHEN` | `auto`, `always`, `never` | Human diagnostics |
 | `--format FMT` | `human`, `json`, `github`, `lrama`, `markdown` | `github` is for check, `lrama` is for tokens, and `markdown` is for diff |
-| `--grammar PATH` | Grammar path | Compare `%token` names with `emits` during check |
+| `--grammar PATH` | Grammar path | Compare the token names of a Lrama, Bison, or Racc grammar with `emits` during check |
 | `--target VERSION` | `3.0` | Check the [v3 migration requirements](../migration-v3.md) |
 | `--target js` | ECMAScript module | Generation |
 | `--targets ruby,js` | Verification targets | Skeleton verification |
@@ -244,7 +244,7 @@ Options:
       --rbs PATH              write an RBS signature for the lexer (generate only)
       --dts PATH              write TypeScript declarations for a --target js lexer (generate only)
       --check                 fail if a generated file is missing or out of date; write nothing (generate and export)
-      --grammar PATH          compare emits with grammar %token declarations (check only)
+      --grammar PATH          compare emits with the tokens of a yacc or Racc grammar (check only)
       --input STRING          trace input (executes SPEC actions)
       --input-file PATH       trace or benchmark input
       --generated             trace generated scanner
@@ -964,7 +964,7 @@ in the report and leave the exit status unchanged.
 
 ## Exit statuses
 
-Compare a lexer with Lrama/Bison-style declarations:
+Compare a lexer with the declarations of a Lrama, Bison, or Racc grammar:
 
 ```sh
 flexr check lexer.flexr --grammar parse.y --warn-as-error
@@ -973,7 +973,8 @@ flexr tokens lexer.flexr --format lrama
 
 The check compares named `%token` declarations before the grammar's first `%%`
 with `emits`. It handles multiline declarations, numeric token IDs, type tags,
-aliases, and comments. Literal character tokens are excluded. This checks token
+aliases, and comments. In a Racc grammar it reads the `token` section, or the names in
+the rules if there is no such section. Literal character tokens are excluded. This checks token
 names, not grammar validity or whether every action actually emits its declared
 token. Exported names must be identifiers; numeric IDs and aliases remain the
 grammar author's responsibility.

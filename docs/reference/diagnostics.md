@@ -329,7 +329,7 @@ of the intended byte. See
 | `FLEXR-W014` | Emitted token is not declared, in a lexer that uses `emits` | Add it to `emits` or accept the warning |
 | `FLEXR-W016` | DFA construction took more than 0.5 seconds | Use generated mode for startup |
 | `FLEXR-W017` | Grammar token is missing from `emits` | Declare and emit it, or remove it from the grammar |
-| `FLEXR-W018` | Token in `emits` is missing from the grammar | Add a `%token` declaration or remove it from `emits` |
+| `FLEXR-W018` | Token in `emits` is missing from the grammar | Add a `%token` declaration, or `token` in Racc, or remove it from `emits` |
 | `FLEXR-W022` | A competing rule shadows a spelling in a keyword table | Remove the redundant spelling or change the competing rule |
 | `FLEXR-W023` | A lexical state has unbounded DFA backup | Inspect the example and eliminate the nonaccepting cycle where practical |
 | `FLEXR-W024` | Two Lrama terminals tie at the winning match length | Inspect the example input and parser path |
