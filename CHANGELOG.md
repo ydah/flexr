@@ -9,6 +9,14 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr export` accepts `$`, `\z`, `\b`, `\B`, and lookaheads at the end of a regexp, as in `(if|else)\b` or `[a-z]+(?=\()`, and trailing context, as in `[a-z]+/":"`. Before, all of them stopped the export. For TextMate and Monarch, that text must be on the same line.
 
+### Performance
+
+- `flexr export` takes about 20% less time for a lexer with Unicode names such as `\p{L}+` and keywords.
+
+### Fixes
+
+- When `flexr export` reaches the search limit, the error says so and names `--max-dfa-states`. Before, it could show an input that was not the problem.
+
 ## [4.15.0](https://github.com/ydah/flexr/compare/v4.14.0...v4.15.0) - 2027-01-01
 
 ### Export block comments and triple-quoted strings

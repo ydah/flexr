@@ -240,6 +240,8 @@ module Flexr
 
       # The first input that shows the two rules of the last difference, before any repair changed what it shows.
       def unrepaired(found)
+        return found.last unless found.last[1].input
+
         pairs = found.map do |_state, result, entries|
           [result.left&.rule_index, result.right && entries.fetch(result.right.rule_index).rule.index].compact.sort
         end
@@ -411,7 +413,7 @@ module Flexr
         end
 
         unsupported!("#{label} rule selection could not be verified in state #{state.inspect}", @parsed.states.fetch(state).fetch(:location),
-                     note: result.reason)
+                     note: result.reason == "search limit reached" ? "#{result.reason}; raise --max-dfa-states" : result.reason)
       end
 
       def class_names

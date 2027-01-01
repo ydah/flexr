@@ -733,6 +733,9 @@ as in `\/\*((?!\*\/)(.|\n))*\*\/`.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
+With several such rules, the check of rule selection can reach its search limit.
+The error then says `search limit reached`. Raise the limit with
+`--max-dfa-states 1000000`. The check takes more time and memory.
 
 Highlighting does not use token values, so an action can emit any value, as in
 `emit :STRING, @string`. An action can also run other Ruby code, such as

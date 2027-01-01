@@ -323,6 +323,17 @@ RSpec.describe "Rouge export" do
     expect(errors.scan("opaque rule action").length).to eq(2)
   end
 
+  it "names the search limit when it stops the proof after a repair" do
+    body = "%%\nif  emit :KEYWORD\n[a-z]+  emit :NAME\n[0-9]+  emit :INTEGER"
+    failures = (10..100).step(10).filter_map do |limit|
+      status, _output, errors = export(body, "--max-dfa-states", limit.to_s)
+      errors unless status.zero?
+    end
+
+    expect(failures.length).to be_between(1, 9)
+    expect(failures).to all(include("could not be verified in state :initial").and(include("note: search limit reached; raise --max-dfa-states")))
+  end
+
   it "reports the shortest rule-selection witness and preserves an existing output on failure" do
     body = <<~SPEC
       %%
