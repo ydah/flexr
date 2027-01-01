@@ -44,7 +44,7 @@ RSpec.describe Flexr::Export::RegexpSource do
     { "a*" => "a*", "a{0,}" => "a*", "a+" => "a+", "a{1,}" => "a+", "a?" => "a?", "a{0,1}" => "a?", "a{2,}" => "a{2,}", "a{3}" => "a{3}",
       "a{1,2}" => "a{1,2}", "a{0,2}" => "a{0,2}", "(?:ab)+" => "(?:ab)+", "[ab]+" => "[ab]+", "(?:a|b)c" => "(?:a|b)c", "(?<n>a|b)c" => "(?:a|b)c"
     }.each { |source, rendered| expect([source, render(source)]).to eq([source, rendered]) }
-    expect { render("(?=a)b") }.to raise_error(described_class::Unrenderable, "Lookahead")
+    expect { render("\\ba") }.to raise_error(described_class::Unrenderable, "WordBoundary")
   end
 
   it "matches the same texts as the parsed regexp" do
@@ -66,7 +66,7 @@ RSpec.describe Flexr::Export::RegexpSource do
 
   it "tries the longest choice first and keeps the order of equal ones" do
     {
-      "a|ab" => "ab|a", "ab|ac|a" => "ab|ac|a", "|a" => "a|", "a|b?c" => "b?c|a", "ab|c+" => "c+|ab", "ab|c{0}d" => "ab|c{0}d",
+      "a|ab" => "ab|a", "a(?=bcd)|ab" => "ab|a(?=bcd)", "ab|ac|a" => "ab|ac|a", "|a" => "a|", "a|b?c" => "b?c|a", "ab|c+" => "c+|ab", "ab|c{0}d" => "ab|c{0}d",
       "ab|c{3}" => "c{3}|ab", "abc|d{1,2}|e{2,3}" => "abc|e{2,3}|d{1,2}", "a{2}|b{1,2}|cd" => "a{2}|cd|b{1,2}",
       "(?:a|ab)c" => "(?:ab|a)c", "(?:a|ab)+" => "(?:ab|a)+", "x(?<n>a|ab)" => "x(?:ab|a)", "ab|(?<n>cde)" => "cde|ab",
       "ab|(?:c{0})*" => "ab|(?:c{0})*", "a|(?:b|cd)(?:e|f)" => "(?:cd|b)(?:e|f)|a", "a{2,3}|(?:b|cde)" => "a{2,3}|cde|b"

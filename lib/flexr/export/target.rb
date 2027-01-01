@@ -108,7 +108,7 @@ module Flexr
       def entry(_rule, _ast, _effect, _regexp) = raise NotImplementedError
       def emit(_entries) = raise NotImplementedError
       def check_effect!(_rule, _effect) = nil
-      def check_ahead!(_entry) = nil
+      def check_ahead!(_entry, _lookaheads) = nil
       def check_entries!(_entries) = nil
 
       def collect(found)
@@ -174,9 +174,10 @@ module Flexr
         regexp = plain_regexp(pattern, rule)
         parts = contexts(regexp_ast(regexp, rule), rule)
         parts.flat_map do |line_start, ast, ahead|
+          lookaheads = RegexpSource.lookaheads(ast, *ahead)
           whole = parts.one? && !line_start && ahead.empty?
           [*entry(rule, ast, effect, (regexp if whole))].map do |entry|
-            entry.with(line_start: line_start, ahead: ahead).tap { |complete| check_ahead!(complete) if ahead.any? }
+            entry.with(line_start: line_start, ahead: ahead).tap { |complete| check_ahead!(complete, lookaheads) if lookaheads.any? }
           end
         end
       end
@@ -189,7 +190,7 @@ module Flexr
       # Splits a leading `^` and the lookaheads after the match from a parsed regexp, or from each of its choices.
       def contexts(ast, rule)
         trailing = Regexp::AST::Lookahead.new(child: regexp_ast(plain_regexp(rule.trailing, rule), rule), negative: false) if rule.trailing
-        choices = ast.is_a?(Regexp::AST::Alt) && context?(ast) ? ast.children : [ast]
+        choices = ast.is_a?(Regexp::AST::Alt) && (context?(ast) || RegexpSource.lookaheads(ast).any?) ? ast.children : [ast]
         choices.map do |choice|
           line_start, rest = line_start(choice)
           body, ahead = RegexpSource.split_ahead(rest)
@@ -200,7 +201,14 @@ module Flexr
         end
       end
 
-      def context?(node) = Regexp::AST.contextual?(node) || Regexp::AST.anchors(node).any?
+      # Whether the regexp has context other than lookaheads, which every engine can match inside a regexp.
+      def context?(node)
+        case node
+        when Regexp::AST::Seq, Regexp::AST::Alt then node.children.any? { |child| context?(child) }
+        when Regexp::AST::Repeat, Regexp::AST::NamedCapture, Regexp::AST::Lookahead then context?(node.child)
+        else Regexp::AST.contextual?(node) || Regexp::AST.anchors(node).any?
+        end
+      end
 
       # Splits a leading `^` from a parsed regexp.
       def line_start(ast)

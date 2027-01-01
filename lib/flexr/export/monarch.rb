@@ -53,7 +53,7 @@ module Flexr
         case node
         when Regexp::AST::Repeat then Regexp::AST.nullable?(node.child) || nullable_repetition?(node.child)
         when Regexp::AST::Seq, Regexp::AST::Alt then node.children.any? { |child| nullable_repetition?(child) }
-        when Regexp::AST::NamedCapture, Regexp::AST::Absence then nullable_repetition?(node.child)
+        when Regexp::AST::NamedCapture, Regexp::AST::Absence, Regexp::AST::Lookahead then nullable_repetition?(node.child)
         else false
         end
       end

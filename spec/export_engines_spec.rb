@@ -159,6 +159,27 @@ RSpec.describe "exported grammars in editor engines" do
         expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
       end
 
+      it "looks at the text after a part of a match" do
+        body = <<~'SPEC'
+          %x str
+          %%
+          \"  push :str; emit :DELIMITER
+          (?!end)[a-z]+  emit :IDENT
+          end  emit :KEYWORD
+          [-}]  emit :OPERATOR
+          [ \n]  skip
+          <str>(?:[^"#\n]|#(?!\{))+  emit :CONTENTS
+          <str>\n  skip
+          <str>"#{"  emit :OPERATOR
+          <str>\"  pop; emit :DELIMITER
+        SPEC
+        mapping = scopes.fetch(target)
+        grammar = export(target, body, mapping)
+        document = "ab \"x#y#\n#\#{z#\" end\nen - \"#\""
+
+        expect(runs(engine_scopes(engine, script, grammar, document), document)).to eq(runs(expected_scopes(body, document, mapping), document))
+      end
+
       it "looks at the text after a match on the same line" do
         body = "%%\n(if|end)\\b  emit :KEYWORD\n[a-z]+(?=[ ]*\\()  emit :FLOAT\n[a-z]+/\":\"  emit :STRING\n[a-z]+$  emit :CONTENTS\n" \
           "[a-z\u00e9]+  emit :IDENT\n-(?!-)  emit :OPERATOR\n-{2}[^\\n]*$  emit :COMMENT\n[(: ]  emit :DELIMITER\n\\n  skip"

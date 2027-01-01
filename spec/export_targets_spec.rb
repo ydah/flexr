@@ -254,7 +254,7 @@ RSpec.describe "editor grammar export" do
     end
 
     it "rejects a rule that depends on the text after a line feed" do
-      ["x(?=\\s*y)", "\\n(?=y)", "\\s+(?=y)", "\\/\\*(?~\\*\\/)\\*\\/(?!y)", "x/\\ny"].product(%w[textmate monarch]).push(["x(?=\\n)", "textmate"], ["x\\z", "textmate"]).each do |rule, target|
+      ["x(?=\\s*y)", "\\n(?=y)", "\\s+(?=y)", "\\/\\*(?~\\*\\/)\\*\\/(?!y)", "x/\\ny", "(?:x(?=\\s*y)|z)+", "(?!y)\\n", "(?:x(?=y(?!\\n*z))|z)+"].product(%w[textmate monarch]).push(["x(?=\\n)", "textmate"], ["x\\z", "textmate"]).each do |rule, target|
         found = diagnostic(target, "#{rule}  emit :IDENT")
         expect([rule, target, found.fetch("message")]).to match([rule, target, /one line at a time, but this rule depends on the text after a line feed/])
         expect(located_source(found)).to include(rule)
@@ -516,6 +516,7 @@ RSpec.describe "editor grammar export" do
 
       expect(found.fetch("message")).to match(/repetition.*empty string/)
       expect(located_source(found)).to include("(?:ab|a?)*")
+      expect(diagnostic("monarch", "(?:a(?=(?:b?)*c)|d)+  emit :IDENT").fetch("message")).to eq(found.fetch("message"))
     end
 
     it "reports where ECMAScript and Onigmo would match different lengths" do

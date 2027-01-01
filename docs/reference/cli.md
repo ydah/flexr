@@ -722,9 +722,10 @@ match: `$`, `\z`, `\b`, `\B`, or lookaheads such as `(?=\()` and `(?!=)`. Traili
 context, as in `[a-z]+/":"`, works too. The exporter writes each as a lookahead,
 and `\b` as the set of all Unicode word characters, which makes the exported file
 about 14 KB longer for each such rule. One regexp for all keywords, such as
-`(if|else)\b`, needs the set only once. Context in other places, such as a leading
-`\b`, stops the export, and so does a `\b` after a character that can be both a
-word character and another one.
+`(if|else)\b`, needs the set only once. Lookaheads can also stand inside a regexp, as
+in `([^"#\n]|#(?!\{))+` for the text of a string with interpolation. Other context in
+other places, such as a leading `\b`, stops the export, and so does a `\b` after a
+character that can be both a word character and another one.
 
 The exporter accepts an absence group in a block such as
 `\/\*(?~\*\/)\*\/`, where the text after the group is the text that the group

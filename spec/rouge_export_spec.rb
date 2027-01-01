@@ -113,6 +113,22 @@ RSpec.describe "Rouge export" do
     expect(output.scan(/Regexp\.new\("(.*?)", /).flatten).to eq(["x", "(?:y)(?![^\\\\u{A}])", "(?:z)(?=a)", "(?:v)(?=w)"])
   end
 
+  it "keeps lookaheads inside a regexp and proves the order with them" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      (?:[^"#]|#(?!\{))+  emit :STRING
+      \"                  emit :OPERATOR
+      \#\{                emit :KEYWORD
+      \#                  emit :COMMENT
+    SPEC
+    expect(status).to eq(0), errors
+    expect(highlights(output, "a\n#b\#{\"#")).to eq([["Literal.String", "a\n#b"], ["Keyword", "\#{"], ["Operator", "\""], ["Literal.String", "#"]])
+
+    status, output, errors = export("%%\n(?:a|ab(?!c))c?  emit :NAME\n[bc]  emit :IDENT")
+    expect(status).to eq(0), errors
+    expect(output).to include('"(?:ab(?!c)|a)c?"')
+  end
+
   it "maps a String type by its name, and exports the matched text or nil as plain text" do
     mapping = write_file("map.json", JSON.generate("tokens" => { "+" => "Operator" }))
     status, output, errors = export("%%\na  emit \"+\"\nb  emit text\nc  emit nil, text\nd  emit(text, 1)\ne  emit \"-\"", "--token-map", mapping)

@@ -39,8 +39,8 @@ module Flexr
       end
 
       # An engine sees nothing after the line feed of a line.
-      def check_ahead!(entry)
-        dfas = entry.ahead.map { |node| compile(::Regexp.new(render(node.child, entry.rule))) }
+      def check_ahead!(entry, lookaheads)
+        dfas = lookaheads.map { |node| compile(::Regexp.new(render(node.child, entry.rule))) }
         return unless entry.region || Lines.line_feed?(compile(entry.projection)) ||
           dfas.any? { |dfa| Lines.crossing_witness(dfa) || (final_line_feed? && Lines.line_feed?(dfa)) }
 

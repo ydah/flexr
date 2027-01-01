@@ -35,6 +35,7 @@ module Flexr
         when Regexp::AST::Alt then node.children.map { |child| render(child) }.join("|")
         when Regexp::AST::Repeat then "#{atom(node.child)}#{quantifier(node)}"
         when Regexp::AST::NamedCapture then group(render(node.child))
+        when Regexp::AST::Lookahead then lookahead(node)
         when Regexp::AST::FirstEnding
           # `X*?T` reads X only where T does not start.
           repeat, *rest = node.child.children
@@ -92,6 +93,18 @@ module Flexr
         body = rest.one? ? rest.first : Regexp::AST::Seq.new(children: rest, loc: node.loc)
         ahead = children.last(size).map { |child| ahead(child, body) }
         ahead.all? ? [body, ahead] : [node, []]
+      end
+
+      # The lookaheads in parsed regexps, also those inside other lookaheads.
+      def self.lookaheads(*nodes)
+        nodes.flat_map do |node|
+          case node
+          when Regexp::AST::Lookahead then [node, *lookaheads(node.child)]
+          when Regexp::AST::Seq, Regexp::AST::Alt then lookaheads(*node.children)
+          when Regexp::AST::Repeat, Regexp::AST::NamedCapture then lookaheads(node.child)
+          else []
+          end
+        end
       end
 
       def self.right_context?(node)
@@ -206,7 +219,7 @@ module Flexr
       # The shortest and longest match in characters.
       def self.lengths(node)
         case node
-        when Regexp::AST::Empty then [0, 0]
+        when Regexp::AST::Empty, Regexp::AST::Lookahead then [0, 0]
         when Regexp::AST::CodepointRange, Regexp::AST::CharClass then [1, 1]
         when Regexp::AST::Seq then node.children.map { |child| lengths(child) }.transpose.map(&:sum)
         when Regexp::AST::Alt then node.children.map { |child| lengths(child) }.transpose.then { |least, most| [least.min, most.max] }
