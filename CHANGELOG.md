@@ -15,6 +15,10 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - The JavaScript target accepts `emit text`, `emit "+"`, and `echo`. In TypeScript, a lexer with `emit text` has the token type `string`.
 - `flexr export` accepts `emit text`, `emit "+"`, and `emit nil`. A token map can name a type such as `"+"`. Tokens of `emit text` and `emit nil` become plain text. Before, each of these actions stopped the export.
 
+### Find rules that are comments
+
+- `flexr check` reports `FLEXR-W033` for a line such as `#.*  skip`. It is a comment in a rule file, so comments of the language were not skipped. Write `\#.*  skip`.
+
 ### Performance
 
 - `flexr export` takes about 20% less time for a lexer with Unicode names such as `\p{L}+` and keywords.

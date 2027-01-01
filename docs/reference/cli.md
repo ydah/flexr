@@ -49,6 +49,9 @@ in an action with `begin_state :NAME`, and prefix its rules with `<NAME>`.
 Use `<NAME><<EOF>>` for its end-of-input action. Flexr applies its usual
 longest-match policy and breaks ties by priority, then rule order.
 
+A line that starts with `#` is a comment. To match that character at the start of
+a pattern, write `\#` or `"#"`, as in `\#.*  skip`.
+
 To write an action on several lines, end the rule line with `{`. The action
 ends at a `}` on its own line with the same indentation as the rule. Braces
 at any other indentation belong to the Ruby code. An action of `|` uses the

@@ -35,7 +35,9 @@ module Flexr
       SUPERCLASS = /^([ \t]*)class[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*<[ \t]*((?:::)?Flexr::Lexer)\b/
 
       BODY_SETTING = /(?:(rule|use|state|all_states|on_eof)|emits|keywords|indentation|backend|token_kind|encoding|option|accel)(?=[ \t(]+[^\s=.|&])/
-      private_constant :BODY_SETTING
+      # Without its #, such a line is a rule that matches the empty string, so it is not a rule that someone turned off.
+      COMMENT_RULE = /\A#(?:\.|\[\^(?:\\.|[^\]\\])+\])\*\S*[ \t]+\S/
+      private_constant :BODY_SETTING, :COMMENT_RULE
 
       attr_reader :source, :directive_locations
 
@@ -68,6 +70,7 @@ module Flexr
         @edits = []
         @eof = {}
         @eof_lines = {}
+        @comments = []
         @capabilities = {}
       end
 
@@ -133,6 +136,13 @@ module Flexr
         end
       end
 
+      def comment_diagnostics
+        @comments.map do |line|
+          Diagnostics.warning("FLEXR-W033", "a line that starts with # is a comment, not a rule", location: line_span(line),
+                                                                                                 help: 'write \# or "#" to match the character')
+        end
+      end
+
       def variable_diagnostics
         return [] unless @ruby.match?(/@[a-z]/)
 
@@ -171,7 +181,8 @@ module Flexr
       end
 
       def original_diagnostic(diagnostic)
-        return diagnostic unless diagnostic.location in [Integer, Integer]
+        # The generated Ruby has no place for a comment, so its location is already in the rule file.
+        return diagnostic if diagnostic.code == "FLEXR-W033" || !(diagnostic.location in [Integer, Integer])
 
         diagnostic.dup.tap { |item| item.location = original_span(item.location) }
       end
@@ -227,6 +238,7 @@ module Flexr
           line = text.strip
           return if line == "%%"
           @indent = text[/\A[ \t]*/]
+          @comments << @line if line.match?(COMMENT_RULE)
           yield line unless line.empty? || line.start_with?("#")
         end
         fail_at("expected %% section separator")
@@ -703,10 +715,13 @@ module Flexr
       end
 
       def fail_at(message, line = @line, help: nil)
+        raise CompileError.new("#{@path}:#{line}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: line_span(line), help: help))
+      end
+
+      def line_span(line)
         first = @offsets.fetch(line - 1, @offsets.last)
         last = @offsets.fetch(line, first + 1) - 1
-        span = [file_offset(first), file_offset([first, last].max)]
-        raise CompileError.new("#{@path}:#{line}: #{message}", diagnostic: Diagnostics.error("FLEXR-E010", message, location: span, help: help))
+        [file_offset(first), file_offset([first, last].max)]
       end
     end
   end

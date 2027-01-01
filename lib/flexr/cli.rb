@@ -546,7 +546,7 @@ module Flexr
       compiled = compile(parsed, overrides: options.overrides, retain_firstmatch_order: firstmatch)
       diagnostics = Array(compiled.diagnostics) + Source::ActionEffects.action_diagnostics(parsed) +
                     Source::ActionEffects.unentered_state_diagnostics(parsed) + parsed.rule_file.body_diagnostics +
-                    parsed.rule_file.variable_diagnostics
+                    parsed.rule_file.variable_diagnostics + parsed.rule_file.comment_diagnostics
       if options.grammar
         require_relative "grammar"
         diagnostics.concat(Grammar.diagnostics(parsed, options.grammar))

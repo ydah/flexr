@@ -340,6 +340,7 @@ of the intended byte. See
 | `FLEXR-W030` | A rule-file action uses `return` | Write `emit :TOKEN`, or `next` to leave the action |
 | `FLEXR-W031` | A rule-file action is only a Symbol, such as `:ID`, so its text is skipped | Write `emit :ID`, or `skip` |
 | `FLEXR-W032` | An action or a method assigns an instance variable that the runtime uses, such as `@buffer`, `@line`, or `@state` | Use another name |
+| `FLEXR-W033` | A line such as `#.*  skip` in a rule file is a comment, not a rule | Write `\#.*` or `"#".*` |
 
 `FLEXR-W028` reads `push_state`, `push`, `begin_state`, and `self.state =` with
 a literal state name at the start of a statement in rule and `<<EOF>>` actions.
@@ -357,6 +358,9 @@ An action is a Ruby block, so `return` raises `LocalJumpError` when it runs.
 
 `FLEXR-W032` reads assignments in the actions and in the instance methods of
 the lexer class. It does not follow `instance_variable_set` or included modules.
+
+`FLEXR-W033` reports only a `#` before a regexp that can match the empty string,
+because a rule that is turned off with `#` can have any other form.
 
 `FLEXR-E018` also rejects a rule that uses both `after_token:` and
 `not_after_token:`. If the class declares `emits` or `keywords`, it rejects a

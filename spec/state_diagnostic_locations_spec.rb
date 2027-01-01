@@ -114,6 +114,17 @@ RSpec.describe "state diagnostic locations" do
     expect(check("--warn-as-error").first).to eq(1)
   end
 
+  it "locates comments that look like rules" do
+    comments = ["#.*  skip", "#[^\\n\\]]*$  emit :NOTE"]
+    others = ["# .*  skip", "#[a-z]+  emit :HASH", "#.*", "##", "#+  skip"]
+    File.binwrite(@path, @source = "%%\r\na  emit :A\r\n#{[*others, *comments].join("\r\n")}\r\n\\#.*  skip\r\n%%\r\n#.*  skip\r\nclass NoteLexer < Flexr::Lexer\r\nend\r\n")
+
+    status, diagnostics = check
+    expect(status).to eq(0)
+    expect(diagnostics.map { |item| item.values_at("code", "location") }).to eq(comments.map { |line| ["FLEXR-W033", span(line)] })
+    expect(check("--warn-as-error").first).to eq(1)
+  end
+
   it "locates actions that name a token without emit" do
     invalid = ["a  :A", "b  { :B }", "<<EOF>>  :E"]
     File.binwrite(@path, @source = "%%\nc  emit :C\nd  { emit :D, :d }\ne  { x = :E; emit x }\n#{invalid.join("\n")}\n%%\nclass BareLexer < Flexr::Lexer\nend\n")
