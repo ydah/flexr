@@ -31,26 +31,23 @@ module Flexr
 
       def valid_token_name?(token) = TOKEN_NAME.match?(token)
 
-      def entry(rule, pattern, effect)
-        unsupported!("Rouge export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
-        regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
-        line_start, ast = line_start(regexp_ast(regexp, rule))
-        return RegexpSource.choices(ast).map { |choice| choice_entry(rule, choice, effect, line_start) } if Regexp::AST.absence?(ast)
+      def entry(rule, ast, effect, regexp)
+        return RegexpSource.choices(ast).map { |choice| choice_entry(rule, choice, effect) } if Regexp::AST.absence?(ast)
 
         # Ruby's /i can fold one character to several, but Flexr folds one to one. Explicit sets keep Flexr's meaning.
         # So do they for Unicode properties.
         regexp = ::Regexp.new(onigmo.render(ast)) if
-          line_start || Regexp::AST.lazy_lowering(ast) || regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
+          regexp.nil? || Regexp::AST.lazy_lowering(ast) || regexp.casefold? || regexp.source.match?(/\(\?[mx]*i/) ||
           Regexp::Matcher.reference?(regexp, encoding: @encoding, unicode: @options[:unicode] == true)
-        Entry.new(rule: rule, effect: effect, projection: regexp, source: nil, line_start: line_start)
+        Entry.new(rule: rule, effect: effect, projection: regexp, source: nil)
       rescue RegexpSource::Unrenderable => e
         unsupported!("Rouge export cannot represent #{e.message} in this regexp", rule.span)
       end
 
-      def choice_entry(rule, ast, effect, line_start)
+      def choice_entry(rule, ast, effect)
         region = Lines.regexp_region(ast) if Regexp::AST.absence?(ast)
         projection = ::Regexp.new(region ? region_projection(region) : onigmo.render(ast))
-        Entry.new(rule: rule, effect: effect, projection: projection, source: nil, region: region, line_start: line_start)
+        Entry.new(rule: rule, effect: effect, projection: projection, source: nil, region: region)
       end
 
       def emit(entries)

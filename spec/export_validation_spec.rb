@@ -32,7 +32,8 @@ RSpec.describe "what flexr export rejects" do
       "%%\na  emit :A\n<<EOF>>  push_input(\"a\")" => "cannot represent pushed input",
       "%%\na  push :gone" => "cannot enter unknown state :gone",
       "%%\na  { foo }" => "cannot represent an opaque rule action",
-      "%%\na/b  emit :A" => "cannot represent trailing context",
+      "%%\n\\ba  emit :A" => "cannot represent this context-dependent regexp",
+      "%%\na(?=b\\b)  emit :A" => "cannot represent this context-dependent regexp",
       "%%\na  [after_token: [:B]] emit :A\nb  emit :B" => "cannot represent previous-token filters (after_token: or not_after_token:)"
     }.each do |source, reason|
       expect([source, blockers(source)]).to match([source, include("Rouge export #{reason}")])

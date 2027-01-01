@@ -79,6 +79,61 @@ module Flexr
 
       def group(source) = "(?:#{source})"
 
+      def lookahead(node) = "(?#{node.negative ? '!' : '='}#{render(node.child)})"
+
+      # Splits the context after the match from a parsed regexp, as lookaheads. Leaves it in the regexp if there is no
+      # lookahead with its meaning.
+      def self.split_ahead(node)
+        children = node.is_a?(Regexp::AST::Seq) ? node.children : [node]
+        size = children.reverse.take_while { |child| right_context?(child) }.length
+        return [node, []] if size.zero?
+
+        rest = children[0...-size]
+        body = rest.one? ? rest.first : Regexp::AST::Seq.new(children: rest, loc: node.loc)
+        ahead = children.last(size).map { |child| ahead(child, body) }
+        ahead.all? ? [body, ahead] : [node, []]
+      end
+
+      def self.right_context?(node)
+        case node
+        when Regexp::AST::Lookahead, Regexp::AST::WordBoundary then true
+        when Regexp::AST::Anchor then %i[eol line_end eof].include?(node.kind)
+        end
+      end
+
+      def self.ahead(node, body)
+        case node
+        when Regexp::AST::Lookahead then node
+        when Regexp::AST::Anchor
+          Regexp::AST::Lookahead.new(child: character(node.kind == :eof ? ANY : complement([[0x0a, 0x0a]])), negative: true)
+        when Regexp::AST::WordBoundary
+          word = Unicode::Property.boundary_word_ranges(binary: node.binary)
+          last = last_characters(body)
+          return if last.nil? || last.empty?
+
+          inside = normalize(word + last) == normalize(word)
+          Regexp::AST::Lookahead.new(child: character(word), negative: inside ^ node.negative) if inside || normalize(complement(word) + last) == complement(word)
+        end
+      end
+
+      def self.character(ranges) = Regexp::AST::CharClass.new(ranges: ranges, negated: false)
+
+      # The characters that can end a match, or nil if the match can be empty or its end is unknown.
+      def self.last_characters(node)
+        case node
+        when Regexp::AST::CodepointRange, Regexp::AST::CharClass then ranges(node)
+        when Regexp::AST::Alt then node.children.map { |child| last_characters(child) || (return nil) }.flatten(1)
+        when Regexp::AST::NamedCapture then last_characters(node.child)
+        when Regexp::AST::Repeat then last_characters(node.child) if node.minimum.positive?
+        when Regexp::AST::Seq
+          index = node.children.rindex { |child| !Regexp::AST.nullable?(child) } or return
+          node.children.drop(index).flat_map do |child|
+            last_characters(child.is_a?(Regexp::AST::Repeat) ? child.child : child) || (return nil)
+          end
+        end
+      end
+      private_class_method :right_context?, :ahead, :character, :last_characters
+
       def self.ranges(node)
         case node
         when Regexp::AST::CodepointRange then normalize([[node.lo, node.hi]])

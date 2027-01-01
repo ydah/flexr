@@ -118,7 +118,7 @@ module Flexr
             [region.open + region.close, region.open + body.first(4).map { |codepoint| codepoint.chr(Encoding::UTF_8) }.join + region.close]
           else
             ast = Regexp::Parser.new(entry.projection.source, encoding: @encoding).parse
-            Array.new(8) { |index| sample(ast, random, index) }
+            Array.new(8) { |index| [ast, *entry.ahead.map(&:child)].map { |node| sample(node, random, index) }.join }
           end
         end
         probes = PROBES.map { |codepoint| codepoint.chr(Encoding::UTF_8) }

@@ -33,6 +33,8 @@ module Flexr
 
       def dialect = :oniguruma
 
+      def final_line_feed? = true
+
       def valid_token_name?(token) = SCOPE_NAME.match?(token)
 
       def check_end_of_document!(dfa, rule)

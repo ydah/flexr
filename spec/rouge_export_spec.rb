@@ -87,6 +87,26 @@ RSpec.describe "Rouge export" do
     expect(highlights(output, "ab")).to eq([%w[Keyword a], %w[Punctuation b]])
   end
 
+  it "looks at the text after a match" do
+    status, output, errors = export(<<~'SPEC')
+      %%
+      (if|end)\b  emit :KEYWORD
+      ^x|y$  emit :DELIMITER
+      [0-9]+\z  emit :INTEGER
+      [0-9]+/"px"  emit :NUMBER
+      [a-z]+(?=[ ]*\()  emit :OPERATOR
+      [a-z\u00e9]+  emit :NAME
+      -\B  emit :STRING
+      [-0-9( \n]  skip
+    SPEC
+    expect(status).to eq(0), errors
+    tokens = highlights(output, "if end\u00e9 f (y y\nx x 1px 2 - -a 34").reject { |token| token.first == "Text" }
+    expect(tokens).to eq([
+      %w[Keyword if], ["Name", "end\u00e9"], %w[Operator f], %w[Name y], %w[Punctuation y], %w[Punctuation x], %w[Name x],
+      %w[Literal.Number 1], %w[Name px], %w[Literal.String -], %w[Name a], %w[Literal.Number.Integer 34]
+    ])
+  end
+
   it "writes the longest choice of a regexp first" do
     status, output, errors = export("%%\na|ab|0|0x[0-9]+|[0-9]+  emit :IDENT")
     expect(status).to eq(0), errors
@@ -107,7 +127,7 @@ RSpec.describe "Rouge export" do
     tokens = highlights(output, "#a\nif #\niffy if\n =").reject { |token| token.first == "Text" }
     expect(tokens).to eq([%w[Comment #a], %w[Keyword if], %w[Operator #], ["Name", "iffy"], ["Name", "if"], ["Operator", "="]])
 
-    ["a$", "(?:^a|b)", "\\Aa"].each do |pattern|
+    ["a\\Z", "(?:^a|b)c", "\\Aa"].each do |pattern|
       status, _output, errors = export("%%\n#{pattern}  emit :IDENT")
       expect(status).not_to eq(0)
       expect(errors).to include("context-dependent")
@@ -322,7 +342,7 @@ RSpec.describe "Rouge export" do
   end
 
   {
-    "%%\na/b  emit :CHOICE" => [/trailing context/i, "a/b"],
+    "%%\n\\ba  emit :WORD" => [/context/i, "\\ba"],
     "%%\n(?<=x)a  emit :AFTER_X" => [/lookbehind|lookaround|context/i, "(?<=x)"],
     "%%\na  emit(dynamic_token)" => [/action|opaque/i, "emit(dynamic_token)"]
   }.each do |body, (reason, unsupported)|

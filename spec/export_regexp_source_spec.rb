@@ -73,6 +73,20 @@ RSpec.describe Flexr::Export::RegexpSource do
     }.each { |source, sorted| expect([source, longest_first(source)]).to eq([source, sorted]) }
   end
 
+  it "splits the context after a match from a regexp" do
+    writer = described_class.new(:onigmo)
+    split = lambda do |source|
+      body, ahead = described_class.split_ahead(parse(source))
+      [(writer.render(body) if ahead.any?), ahead.map { |node| writer.lookahead(node).sub(/\[0-9A-Z_a-z.*\]/, "WORD") }.join]
+    end
+    {
+      "a$" => ["a", "(?![^\\u{A}])"], "a\\z" => ["a", "(?![\\u{0}-\\u{D7FF}\\u{E000}-\\u{10FFFF}])"], "ab(?=c)(?!d|e)$" => ["ab", "(?=c)(?!d|e)(?![^\\u{A}])"],
+      "(a|bc)\\b" => ["a|bc", "(?!WORD)"], "a\\B" => ["a", "(?=WORD)"], "-+\\b" => ["-+", "(?=WORD)"], "-\\B" => ["-", "(?!WORD)"],
+      "a-?\\b" => [nil, ""], "[-a]\\b" => [nil, ""], "-a?\\b" => [nil, ""], "a1?\\b" => ["a1?", "(?!WORD)"], "a*\\b" => [nil, ""],
+      "(?<n>a)\\b" => ["a", "(?!WORD)"], "b|a$" => [nil, ""], "a\\Z" => [nil, ""], "\\ba" => [nil, ""], "a" => [nil, ""]
+    }.each { |source, parts| expect([source, split.call(source)]).to eq([source, parts]) }
+  end
+
   it "joins neighboring ranges and leaves out surrogates" do
     expect(described_class.normalize([[5, 6], [1, 2], [3, 3], [8, 9], [5, 5], [0xd000, 0xe001]])).to eq([[1, 3], [5, 6], [8, 9], [0xd000, 0xd7ff], [0xe000, 0xe001]])
     expect(described_class.normalize([[1, 9], [2, 3]])).to eq([[1, 9]])

@@ -194,8 +194,9 @@ starts a comment at `/*`, but without a closing `*/` Flexr reads the operator. A
 `--allow-unclosed` to accept that an editor colors an unclosed comment to the end
 of the file. The Rouge export does not need the option.
 
-The exporter also stops for rules that need context an
-editor does not track, such as trailing context, and for most rules that can
+A rule can depend on the text after it on the same line, as in `(if|else)\b` or
+`[a-z]+(?=\()`. The exporter stops for rules that need context an editor does not
+track, such as the previous token or a later line, and for most rules that can
 match across a line feed. See
 [Export an editor grammar](../reference/cli.md#export-an-editor-grammar)
 for the complete rules.

@@ -22,31 +22,41 @@ module Flexr
 
       def renderer = @renderer ||= RegexpSource.new(dialect)
 
-      def entry(rule, pattern, effect)
-        unsupported!("#{label} export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
-        regexp = pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
-        line_start, ast = line_start(regexp_ast(regexp, rule))
-        begin
-          choice_entry(rule, ast, effect, line_start)
-        rescue Blocked
-          choices = RegexpSource.choices(ast)
-          raise if choices.one?
+      def entry(rule, ast, effect, _regexp)
+        choice_entry(rule, ast, effect)
+      rescue Blocked
+        choices = RegexpSource.choices(ast)
+        raise if choices.one?
 
-          # An ordered engine tries the choices of a regexp in the same order as patterns.
-          split_entries(rule, choices, effect, line_start) || raise
-        end
+        # An ordered engine tries the choices of a regexp in the same order as patterns.
+        split_entries(rule, choices, effect) || raise
       end
 
-      def split_entries(rule, choices, effect, line_start)
-        choices.map { |choice| choice_entry(rule, choice, effect, line_start) }
+      def split_entries(rule, choices, effect)
+        choices.map { |choice| choice_entry(rule, choice, effect) }
       rescue Blocked
         nil
       end
 
-      def choice_entry(rule, ast, effect, line_start)
+      # An engine sees nothing after the line feed of a line.
+      def check_ahead!(entry)
+        dfas = entry.ahead.map do |node|
+          check_regexp!(node.child, entry.rule)
+          compile(::Regexp.new(render(node.child, entry.rule)))
+        end
+        return unless entry.region || entry.run || Lines.line_feed?(compile(entry.projection)) ||
+          dfas.any? { |dfa| Lines.crossing_witness(dfa) || (final_line_feed? && Lines.line_feed?(dfa)) }
+
+        unsupported!("#{label} matches one line at a time, but this rule depends on the text after a line feed", entry.rule.span)
+      end
+
+      # Whether the engine adds a line feed to the last line.
+      def final_line_feed? = false
+
+      def choice_entry(rule, ast, effect)
         check_regexp!(ast, rule)
         region = Lines.regexp_region(ast)
-        return region_entry(rule, effect, region, line_start: line_start) if region && Regexp::AST.absence?(ast)
+        return region_entry(rule, effect, region) if region && Regexp::AST.absence?(ast)
 
         source = render(ast, rule)
         projection = ::Regexp.new(source)
@@ -54,19 +64,19 @@ module Flexr
         witness = Lines.crossing_witness(dfa)
         unless witness
           check_end_of_document!(dfa, rule)
-          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), line_start: line_start)
+          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast))
         end
-        return region_entry(rule, effect, region, line_start: line_start) if region
+        return region_entry(rule, effect, region) if region
 
         run = Lines.run(ast)
         if run
           unsupported!("#{label} export cannot repeat a state operation when a character run continues on the next line", rule.span) unless
             effect.state_operations.empty?
-          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), line_start: line_start, run: run)
+          return Entry.new(rule: rule, effect: effect, projection: projection, source: renderer.render(ast), run: run)
         end
 
         region = Lines.equivalent_region(dfa) { |candidate| compile(::Regexp.new(region_projection(candidate))) }
-        return region_entry(rule, effect, region, line_start: line_start) if region
+        return region_entry(rule, effect, region) if region
 
         unsupported!("#{label} matches one line at a time, but this rule can match #{witness.inspect} across a line feed", rule.span,
                      note: 'write a block as \/\*(?~\*\/)\*\/ or a delimited string as \"(?:\\\\.|[^"\\\\])*\"')
@@ -82,7 +92,7 @@ module Flexr
 
       def rewritten(entry, ast) = super.with(source: renderer.render(ast))
 
-      def source(entry) = entry.anchored(entry.guard ? guarded(entry, renderer) : entry.source)
+      def source(entry) = entry.in_context(entry.guard ? guarded(entry, renderer) : entry.source, renderer)
 
       def render(ast, rule)
         onigmo.render(ast)
@@ -90,11 +100,11 @@ module Flexr
         unsupported!("#{label} export cannot represent #{e.message} in this regexp", rule.span)
       end
 
-      def region_entry(rule, effect, region, line_start: false)
+      def region_entry(rule, effect, region)
         unsupported!("#{label} export cannot combine a multiline rule with state operations", rule.span) unless
           effect.state_operations.empty?
 
-        Entry.new(rule: rule, effect: effect, projection: ::Regexp.new(region_projection(region)), source: nil, region: region, line_start: line_start)
+        Entry.new(rule: rule, effect: effect, projection: ::Regexp.new(region_projection(region)), source: nil, region: region)
       end
 
       # Parts of a region in the target's regexp syntax.

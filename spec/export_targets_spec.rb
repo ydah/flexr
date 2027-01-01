@@ -243,6 +243,15 @@ RSpec.describe "editor grammar export" do
       expect(located_source(found)).to include("x\\n+y")
     end
 
+    it "rejects a rule that depends on the text after a line feed" do
+      ["x(?=\\s*y)", "\\n(?=y)", "\\s+(?=y)", "\\/\\*(?~\\*\\/)\\*\\/(?!y)", "x/\\ny"].product(%w[textmate monarch]).push(["x(?=\\n)", "textmate"], ["x\\z", "textmate"]).each do |rule, target|
+        found = diagnostic(target, "#{rule}  emit :IDENT")
+        expect([rule, target, found.fetch("message")]).to match([rule, target, /one line at a time, but this rule depends on the text after a line feed/])
+        expect(located_source(found)).to include(rule)
+      end
+      expect(exported("monarch", "x(?=\\n)  emit :IDENT").dig("tokenizer", "root", 0, 0)).to eq("(?:x)(?=\\x0A)")
+    end
+
     it "rejects visible text whose match depends on an artificial final line feed" do
       body = "x+\\n  [priority: 1] emit :KEYWORD\nx+  emit :IDENT"
       found = diagnostic("textmate", body)

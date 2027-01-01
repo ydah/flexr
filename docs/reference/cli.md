@@ -716,11 +716,20 @@ type that only keywords have, such as `IF`, uses the default name for keywords,
 which is `Keyword` in Rouge, unless the token map names it. The export stops if
 the base rule begins with `^`, or with `%backend firstmatch`.
 
-A regexp can begin with `^`. Other anchors stop the export. The exporter accepts
-an absence group in a block such as `\/\*(?~\*\/)\*\/`, where the text after the
-group is the text that the group excludes. It also accepts a lazy quantifier,
+A regexp can begin with `^`, and it can end with context for the text after the
+match: `$`, `\z`, `\b`, `\B`, or lookaheads such as `(?=\()` and `(?!=)`. Trailing
+context, as in `[a-z]+/":"`, works too. The exporter writes each as a lookahead,
+and `\b` as the set of all Unicode word characters, which makes the exported file
+about 14 KB longer for each such rule. One regexp for all keywords, such as
+`(if|else)\b`, needs the set only once. Context in other places, such as a leading
+`\b`, stops the export, and so does a `\b` after a character that can be both a
+word character and another one.
+
+The exporter accepts an absence group in a block such as
+`\/\*(?~\*\/)\*\/`, where the text after the group is the text that the group
+excludes. It also accepts a lazy quantifier,
 as in `\/\*(.|\n)*?\*\/`, and the same rule written with a negative lookahead,
-as in `\/\*((?!\*\/)(.|\n))*\*\/`. Other lookaheads stop the export.
+as in `\/\*((?!\*\/)(.|\n))*\*\/`.
 
 Unicode properties and POSIX classes, such as `\p{L}` and `[[:space:]]`, are
 written as sets of code points, because each engine has its own Unicode tables.
@@ -805,6 +814,9 @@ with a diagnostic. The exporters also check matches around line feeds.
 - A character run such as `\s+` resumes on the next line. The export stops
   if an earlier rule could match at the start of the continued run or if the
   run changes the lexer state.
+- Context after a match must be on the same line. `[a-z]+(?=[ ]*\()` works, but
+  `[a-z]+(?=\s*\()` stops the export, because `\s` matches a line feed. So does
+  `\z` for TextMate, which adds a line feed to the last line.
 - A rule with several choices, such as `'[^']*'|\"[^"]*\"`, is written as one
   pattern for each choice, so that each can be a region or a run.
 - Any other rule that can match past a line feed stops the export with the

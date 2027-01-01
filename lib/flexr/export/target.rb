@@ -28,11 +28,16 @@ module Flexr
       # region: Lines::Region when the rule spans lines. run: code point ranges X when the rule is `X+` and X
       # contains a line feed, so a line-based engine resumes the run on the next line. guard: the Guard for
       # characters where Flexr takes a longer match. line_start: the regexp began with `^`, which the other members
-      # leave out. The engines keep `^` only where it is the first character of a pattern.
-      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run, :guard, :line_start) do
-        def initialize(region: nil, run: nil, guard: nil, line_start: false, **) = super
+      # leave out. The engines keep `^` only where it is the first character of a pattern. ahead: lookaheads for the
+      # context after the match, which the other members leave out too.
+      Entry = Data.define(:rule, :effect, :projection, :source, :region, :run, :guard, :line_start, :ahead) do
+        def initialize(region: nil, run: nil, guard: nil, line_start: false, ahead: [], **) = super
 
         def anchored(source) = line_start ? "^(?:#{source})" : source
+
+        def in_context(source, writer)
+          anchored(ahead.empty? ? source : "(?:#{source})#{ahead.map { |node| writer.lookahead(node) }.join}")
+        end
       end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
@@ -77,8 +82,7 @@ module Flexr
               rule.after_token || rule.not_after_token
             effect = action_effect(rule)
             check_effect!(rule, effect)
-            unsupported!("#{label} export cannot represent trailing context", rule.span) if rule.trailing
-            entries.concat(rule.patterns.flat_map { |pattern| entry(rule, pattern, effect) })
+            entries.concat(rule.patterns.flat_map { |pattern| pattern_entries(rule, pattern, effect) })
           end
         end
         collect(found) { check_entries!(entries) } if found.empty?
@@ -100,9 +104,11 @@ module Flexr
 
       def label = raise NotImplementedError
       def token_names = raise NotImplementedError
-      def entry(_rule, _pattern, _effect) = raise NotImplementedError
+      # regexp: the pattern as written, or nil when `ast` is only a part of it.
+      def entry(_rule, _ast, _effect, _regexp) = raise NotImplementedError
       def emit(_entries) = raise NotImplementedError
       def check_effect!(_rule, _effect) = nil
+      def check_ahead!(_entry) = nil
       def check_entries!(_entries) = nil
 
       def collect(found)
@@ -164,25 +170,53 @@ module Flexr
         effect
       end
 
+      def pattern_entries(rule, pattern, effect)
+        regexp = plain_regexp(pattern, rule)
+        parts = contexts(regexp_ast(regexp, rule), rule)
+        parts.flat_map do |line_start, ast, ahead|
+          whole = parts.one? && !line_start && ahead.empty?
+          [*entry(rule, ast, effect, (regexp if whole))].map do |entry|
+            entry.with(line_start: line_start, ahead: ahead).tap { |complete| check_ahead!(complete) if ahead.any? }
+          end
+        end
+      end
+
+      def plain_regexp(pattern, rule)
+        unsupported!("#{label} export cannot represent a lookbehind with variable length", rule.span) if pattern.is_a?(Pattern)
+        pattern.is_a?(String) ? ::Regexp.new(::Regexp.escape(pattern)) : pattern
+      end
+
+      # Splits a leading `^` and the lookaheads after the match from a parsed regexp, or from each of its choices.
+      def contexts(ast, rule)
+        trailing = Regexp::AST::Lookahead.new(child: regexp_ast(plain_regexp(rule.trailing, rule), rule), negative: false) if rule.trailing
+        choices = ast.is_a?(Regexp::AST::Alt) && context?(ast) ? ast.children : [ast]
+        choices.map do |choice|
+          line_start, rest = line_start(choice)
+          body, ahead = RegexpSource.split_ahead(rest)
+          ahead += [trailing] if trailing
+          unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
+            [body, *ahead.map(&:child)].any? { |node| context?(node) }
+          [line_start, body, ahead]
+        end
+      end
+
+      def context?(node) = Regexp::AST.contextual?(node) || Regexp::AST.anchors(node).any?
+
       # Splits a leading `^` from a parsed regexp.
       def line_start(ast)
         first = ast.children.first if ast.is_a?(Regexp::AST::Seq)
-        return [false, ast] unless first.is_a?(Regexp::AST::Anchor) && first.kind == :bol
+        return [false, ast] unless first.is_a?(Regexp::AST::Anchor) && %i[bol line_start].include?(first.kind)
 
         rest = ast.children.drop(1)
         [true, rest.one? ? rest.first : Regexp::AST::Seq.new(children: rest, loc: ast.loc)]
       end
 
-      # Rejects regexp features that ordered regexp engines cannot reproduce. Returns the parsed regexp.
       def regexp_ast(regexp, rule)
         unsupported!("#{label} export cannot represent this regexp encoding", rule.span) if
           ![Encoding::US_ASCII, @encoding].include?(regexp.encoding) || regexp.options.anybits?(::Regexp::NOENCODING)
         ast = Regexp::Parser.new(regexp.source, options: regexp.options, encoding: @encoding, unicode: @options[:unicode] == true,
                                  **@options.slice(:max_backreference_expansion)).parse
-        ast = onigmo.first_ending(ast)
-        unsupported!("#{label} export cannot represent this context-dependent regexp", rule.span) if
-          Regexp::AST.contextual?(ast) || Regexp::AST.anchors(line_start(ast).last).any?
-        ast
+        onigmo.first_ending(ast)
       end
 
       def active?(entry, state)
@@ -335,10 +369,10 @@ module Flexr
       def guarded(entry, writer) = entry.guard.render(regexp_ast(entry.projection, entry.rule), writer)
 
       def ordered_projection(entry)
-        return entry.projection unless entry.guard || entry.line_start
+        return entry.projection unless entry.guard || entry.line_start || entry.ahead.any?
 
         source = entry.guard ? guarded(entry, onigmo) : entry.projection.source
-        ::Regexp.new(entry.anchored(source), entry.guard ? 0 : entry.projection.options)
+        ::Regexp.new(entry.in_context(source, onigmo), entry.guard ? 0 : entry.projection.options)
       rescue RegexpSource::Unrenderable => e
         unsupported!("#{label} export cannot represent #{e.message} in this regexp", entry.rule.span)
       end
