@@ -108,9 +108,9 @@ RSpec.describe "Rouge export" do
   end
 
   it "writes only the matched part of a rule before its lookaheads" do
-    status, output, errors = export("%%\nx|y$|z(?=a)  emit :NAME")
+    status, output, errors = export("%%\nx|y$|z(?=a)  emit :NAME\nv(?=w)  emit :IDENT")
     expect(status).to eq(0), errors
-    expect(output.scan(/Regexp\.new\("(.*?)", /).flatten).to eq(["x", "(?:y)(?![^\\\\u{A}])", "(?:z)(?=a)"])
+    expect(output.scan(/Regexp\.new\("(.*?)", /).flatten).to eq(["x", "(?:y)(?![^\\\\u{A}])", "(?:z)(?=a)", "(?:v)(?=w)"])
   end
 
   it "writes the longest choice of a regexp first" do
