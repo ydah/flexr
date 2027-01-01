@@ -8,7 +8,8 @@ module Flexr
     class Compiler
       DEFAULT_CONSTRUCTION = :derivative
       FIRSTMATCH_INSTRUCTION_LIMIT = 100_000
-      private_constant :FIRSTMATCH_INSTRUCTION_LIMIT
+      EMPTY_RULE_HELP = "make the rule consume input; to change the state before a character, match the character and call less 0, as in less 0; pop"
+      private_constant :FIRSTMATCH_INSTRUCTION_LIMIT, :EMPTY_RULE_HELP
 
       def initialize(spec, construction: DEFAULT_CONSTRUCTION, retain_residuals: false, retain_firstmatch_order: false)
         raise ArgumentError, "unknown DFA construction: #{construction.inspect}" unless %i[subset derivative].include?(construction)
@@ -758,7 +759,7 @@ module Flexr
       def validate_trailing(rule)
         if rule.trailing.is_a?(Pattern)
           rule.trailing_dfa = compile_pattern_value(rule.trailing, rule)
-          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}") if
+          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}", help: nil) if
             empty_acceptance(rule.trailing_dfa)
           return
         end
@@ -771,12 +772,12 @@ module Flexr
         condition = Acceptance.new(rule_index: 0, pattern_index: 0, bol_only: bol_only, end_anchor: end_anchor)
         rule.trailing_dfa = determinize([[normalize_regexp(rule.trailing, body), condition]])
         unless Regexp::AST.absence?(ast) || Regexp::AST.next_byte_assertion?(ast) || Regexp::AST.contextual?(ast)
-          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}") if Regexp::AST.nullable?(ast)
+          reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}", help: nil) if Regexp::AST.nullable?(ast)
           return
         end
         return unless empty_acceptance(rule.trailing_dfa)
 
-        reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}")
+        reject_empty_match!("trailing context for #{Diagnostics.rule_label(rule)}", help: nil)
       end
 
       def reject_lazy_quantifier(ast, context)
@@ -797,8 +798,8 @@ module Flexr
         nil
       end
 
-      def reject_empty_match!(label, location: nil)
-        diagnostic = Diagnostics.error("FLEXR-E005", "#{label} can match an empty string", location: location)
+      def reject_empty_match!(label, location: nil, help: EMPTY_RULE_HELP)
+        diagnostic = Diagnostics.error("FLEXR-E005", "#{label} can match an empty string", location: location, help: help)
         raise CompileError.new(diagnostic.message, diagnostic: diagnostic)
       end
 

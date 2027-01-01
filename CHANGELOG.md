@@ -9,6 +9,11 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 - `flexr export` accepts `$`, `\z`, `\b`, `\B`, and lookaheads at the end of a regexp, as in `(if|else)\b` or `[a-z]+(?=\()`, and trailing context, as in `[a-z]+/":"`. Before, all of them stopped the export. For TextMate and Monarch, that text must be on the same line.
 
+### Emit the matched text as the token type outside Ruby
+
+- The JavaScript target accepts `emit text`, `emit "+"`, and `echo`. In TypeScript, a lexer with `emit text` has the token type `string`.
+- `flexr export` accepts `emit text`, `emit "+"`, and `emit nil`. A token map can name a type such as `"+"`. Tokens of `emit text` and `emit nil` become plain text. Before, each of these actions stopped the export.
+
 ### Performance
 
 - `flexr export` takes about 20% less time for a lexer with Unicode names such as `\p{L}+` and keywords.
@@ -16,6 +21,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 ### Fixes
 
 - When `flexr export` reaches the search limit, the error says so and names `--max-dfa-states`. Before, it could show an input that was not the problem.
+- When no rule accepts a keyword, the error says that an action with a value, such as `emit :NAME, text`, does not count.
+- When a rule can match an empty string, the error says how to change the state before a character.
 
 ## [4.15.0](https://github.com/ydah/flexr/compare/v4.14.0...v4.15.0) - 2027-01-01
 

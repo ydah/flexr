@@ -160,7 +160,8 @@ RSpec.describe "keyword tables" do
     with_spec(code.sub('"end"', '"reserved"')) do |path, _directory|
       status, _out, err = run_cli("check", path, "--format", "json")
       expect(status).to eq(1)
-      expect(JSON.parse(err).first).to include("code" => "FLEXR-E028", "note" => 'input "reserved"')
+      expect(JSON.parse(err).first).to include("code" => "FLEXR-E028", "note" => 'input "reserved"',
+                                                "help" => a_string_ending_with("such as emit :IDENT, text, does not count"))
     end
   end
 

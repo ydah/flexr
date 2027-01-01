@@ -21,7 +21,8 @@ module Flexr
               Keywords.error!(
                 "no default-channel rule with emit: #{among.inspect} accepts the full keyword",
                 location: location, note: "input #{spelling.inspect}",
-                help: "add or widen a default-channel rule with emit: #{among.inspect} to match the entire spelling"
+                help: "add or widen a default-channel rule with emit: #{among.inspect} to match the entire spelling; " \
+                      "an action with a value, such as emit #{among.inspect}, text, does not count"
               )
             end
             next unless matched.all? { |accepts, candidates| shadowed?(compiled, accepts, candidates) }

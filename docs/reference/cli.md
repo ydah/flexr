@@ -329,6 +329,7 @@ accepts these constructs.
   declarative keyword remapping.
 - Actions combining `emit`, `skip`, `push`, `pop`, and `begin_state`.
   Separate operations with semicolons or line breaks. EOF actions can emit a token or skip.
+  The type can be a literal, `nil`, or the matched text, as in `emit text`. `echo` is `emit nil`.
 
 Portable values include text, literal values, and these operations. Other value
 expressions fail the check at the expression's location.

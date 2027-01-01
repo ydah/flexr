@@ -71,6 +71,13 @@ RSpec.describe "TypeScript declarations" do
     ])
   end
 
+  it "declares any string as the type of a token whose type is its text" do
+    File.write(@spec, "%%\n[-+]  emit text\n[0-9]+  emit :INT, text.to_i\n%%\nclass TypedLexer < Flexr::Lexer\nend\n")
+    expect(generate("--target", "js", "-o", path("lexer.mjs"), "--dts", path("lexer.d.mts"))).to eq([0, ""])
+
+    expect(File.read(path("lexer.d.mts"))).to include("export type TokenType = string;", "| TokenOf<string, string>", '| TokenOf<"INT", number | bigint>')
+  end
+
   it "declares the public members of the module" do
     runtime = File.read(Flexr::JavaScript::RUNTIME_PATH)
     lexer = runtime[/^class FlexrLexer \{.*?^\}/m]

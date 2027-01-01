@@ -272,6 +272,26 @@ RSpec.describe "JavaScript target" do
     expect(result.fetch("states")).to eq(%w[initial string])
   end
 
+  it "emits the matched text, a String, or nothing as the type like Ruby" do
+    path = write_spec(<<~SPEC)
+      [-+*]|日本  emit text
+      [<>]=?      emit(text, text.length)
+      "("         emit "(", 1
+      ")"         emit 'close'
+      ","         echo
+      ";"         echo()
+      [ ]+        skip
+    SPEC
+    input = "+ 日本 <= ( ) , ; *"
+    result = node_eval(generate_js(path), <<~JS)
+      return { tokens: lexer.createLexer(#{JSON.generate(input)}).tokens().map((t) => [t.type, t.start, t.end, t.value]), types: lexer.TOKEN_TYPES };
+    JS
+
+    expect(result.fetch("tokens")).to eq(ruby_tokens(path, input))
+    expect(result.fetch("tokens").map(&:first)).to eq(["+", "日本", "<=", "(", "close", nil, nil, "*"])
+    expect(result.fetch("types")).to eq(["(", "close"])
+  end
+
   it "throws FLEXR-E025 when pushes exceed maxStateStack" do
     path = write_spec(<<~SPEC, preamble: "%s inner\n")
       [(]         push :inner

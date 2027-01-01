@@ -113,6 +113,14 @@ RSpec.describe "Rouge export" do
     expect(output.scan(/Regexp\.new\("(.*?)", /).flatten).to eq(["x", "(?:y)(?![^\\\\u{A}])", "(?:z)(?=a)", "(?:v)(?=w)"])
   end
 
+  it "maps a String type by its name, and exports the matched text or nil as plain text" do
+    File.write("map.json", JSON.generate("tokens" => { "+" => "Operator" }))
+    status, output, errors = export("%%\na  emit \"+\"\nb  emit text\nc  emit nil, text\nd  emit(text, 1)\ne  emit \"-\"", "--token-map", "map.json")
+    expect(status).to eq(0), errors
+    expect(output.scan(/^ +rule .*?Token\["(\w+)"\]/).flatten).to eq(%w[Operator Text Text Text Text])
+    expect(export("%%\na  emit text.upcase")).to match([1, "", include("opaque rule action")])
+  end
+
   it "writes the longest choice of a regexp first" do
     status, output, errors = export("%%\na|ab|0|0x[0-9]+|[0-9]+  emit :IDENT")
     expect(status).to eq(0), errors

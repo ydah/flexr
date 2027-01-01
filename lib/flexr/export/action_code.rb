@@ -56,9 +56,10 @@ module Flexr
         name, *values = arguments
         case operation
         when :emit
-          throw(:obstacle, node.slice) unless name.is_a?(Prism::SymbolNode) && node.block.nil?
-          values.each { |value| check(value) }
-          [:emit, name.unescaped.to_sym]
+          literal = name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+          throw(:obstacle, node.slice) unless node.block.nil? && (literal || name.is_a?(Prism::NilNode) || name&.slice == "text")
+          [*(name unless literal), *values].each { |value| check(value) }
+          [:emit, (name.unescaped.to_sym if literal)]
         when :skip then [:skip]
         when :pop, :pop_state then [:pop]
         when :push, :push_state, :begin_state, :state=

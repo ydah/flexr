@@ -10,6 +10,7 @@ module Flexr
   class Portability
     ERROR_CODE = "FLEXR-E038"
 
+    # The type is true when the rule emits its matched text as the type.
     RulePlan = Data.define(:index, :action, :type, :value, :operations, :keyword_remap)
 
     UNSUPPORTED_OPTIONS = {
@@ -179,6 +180,7 @@ module Flexr
 
       scanner.skip(/self\./)
       return [:skip] if scanner.skip(/skip(?:\(\s*\))?/)
+      return [:emit, nil, [:text]] if scanner.skip(/echo(?:\(\s*\))?/)
       return [:pop] if scanner.skip(/pop(?:_state)?(?:\(\s*\))?/)
 
       name = scanner.scan(/emit|push_state|push|begin_state/)
@@ -199,7 +201,7 @@ module Flexr
 
     def emission(scanner, span)
       unless scanner.skip(/nil\b/)
-        type = symbol_name(scanner)
+        type = scanner.skip(/text\b/) ? true : symbol_name(scanner) || string_value(scanner)
         return unless type
       end
       return [:emit, type, [:text]] unless scanner.skip(/\s*,\s*/)

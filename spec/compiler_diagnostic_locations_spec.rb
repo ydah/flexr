@@ -220,6 +220,7 @@ RSpec.describe "compiler diagnostic locations" do
     expect { lexer.compile! }.to raise_error(Flexr::CompileError) do |error|
       expect(error.diagnostic.code).to eq("FLEXR-E005")
       expect(error.diagnostic.message).to eq("rule /a*/ can match an empty string")
+      expect(error.diagnostic.help).to include("call less 0")
       expect(error.diagnostic.location).to be_nil
     end
   end
