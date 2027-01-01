@@ -109,7 +109,7 @@ module Flexr
         when Regexp::AST::WordBoundary
           word = Unicode::Property.boundary_word_ranges(binary: node.binary)
           last = last_characters(body)
-          return if last.nil? || last.empty?
+          return unless last
 
           inside = normalize(word + last) == normalize(word)
           Regexp::AST::Lookahead.new(child: character(word), negative: inside ^ node.negative) if inside || normalize(complement(word) + last) == complement(word)

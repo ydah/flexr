@@ -243,6 +243,16 @@ RSpec.describe "editor grammar export" do
       expect(located_source(found)).to include("x\\n+y")
     end
 
+    it "checks ECMAScript regexps on inputs with the text after a match" do
+      inputs = nil
+      allow(Flexr::Export::EcmascriptCheck).to receive(:new).and_return(instance_double(Flexr::Export::EcmascriptCheck).tap do |check|
+        allow(check).to receive(:first_difference) { |_pairs, samples| (inputs = samples) && nil }
+      end)
+      exported("monarch", "ab(?=cd)  emit :IDENT")
+
+      expect(inputs).to include("abcd")
+    end
+
     it "rejects a rule that depends on the text after a line feed" do
       ["x(?=\\s*y)", "\\n(?=y)", "\\s+(?=y)", "\\/\\*(?~\\*\\/)\\*\\/(?!y)", "x/\\ny"].product(%w[textmate monarch]).push(["x(?=\\n)", "textmate"], ["x\\z", "textmate"]).each do |rule, target|
         found = diagnostic(target, "#{rule}  emit :IDENT")
