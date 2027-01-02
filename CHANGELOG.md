@@ -30,6 +30,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 - A `Pathname` as the input raises `ArgumentError`. Before, the lexer read the start of the file again and again and did not stop.
 - When `flexr export` reaches the search limit, the error says so and names `--max-dfa-states`. Before, it could show an input that was not the problem.
 - `FLEXR-W028` also finds undefined states after `then`, `else`, `?`, and similar words. For an unknown state, the help names the most similar one, or `initial` for `INITIAL`.
+- The help for an unknown definition names the most similar one. An error about a missing `%%` line or a missing class says what to write.
 - When no rule accepts a keyword, the error says that an action with a value, such as `emit :NAME, text`, does not count.
 - When a rule can match an empty string, the error says how to change the state before a character.
 

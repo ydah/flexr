@@ -344,6 +344,18 @@ RSpec.describe "lex-style rule files" do
     }
   end
 
+  it "says how to complete a rule file and names a similar definition" do
+    {
+      "a  emit :A\n" => "start the name with an uppercase letter; write rules after the %% line",
+      "%%\na  emit :A\n" => "write %% before the rules, and %% and a class after them",
+      "%%\na  emit :A\n%%\n" => "write one class, such as class Lexer < Flexr::Lexer, after the second %% line",
+      "DIGIT [0-9]\n%%\n{DIGT}  skip\n%%\n" => "did you mean {DIGIT}?",
+      "DIGIT [0-9]\n%%\n{NAME}  skip\n%%\n" => "define NAME before the first %% line"
+    }.each do |source, help|
+      expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.help).to eq(help) }
+    end
+  end
+
   it "rejects exact keyword spellings with %option caseless" do
     source = "%keywords ID \"if\"\n%option caseless\n%%\n[a-z]+  emit :ID\n%%\nclass Broken < Flexr::Lexer\nend\n"
     expect { Flexr::Source.ruby_source("broken.flexr", source) }.to raise_error(Flexr::CompileError) { |error|

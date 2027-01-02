@@ -241,7 +241,7 @@ module Flexr
           @comments << @line if line.match?(COMMENT_RULE)
           yield line unless line.empty? || line.start_with?("#")
         end
-        fail_at("expected %% section separator")
+        fail_at("expected %% section separator", help: "write %% before the rules, and %% and a class after them")
       end
 
       def define(line, first)
@@ -501,7 +501,7 @@ module Flexr
             parts << [:regex, character_class(scanner)]
           elsif scanner.scan(/\{(#{NAME})\}/)
             name = scanner[1]
-            parts << [:regex, "(?:#{@patterns.fetch(name) { fail_at("unknown definition #{name}") }})"]
+            parts << [:regex, "(?:#{@patterns.fetch(name) { undefined_name(name) }})"]
           elsif scanner.scan("|")
             parts << [:or, "|"]
           else
@@ -556,7 +556,7 @@ module Flexr
       def inject_rules(footer)
         # The class header marks the insertion point. The body stays verbatim.
         header = SUPERCLASS.match(footer)
-        fail_at("expected one class inheriting from Flexr::Lexer in the Ruby section", @line + 1) unless
+        fail_at("expected one class inheriting from Flexr::Lexer in the Ruby section", @line + 1, help: "write one class, such as class Lexer < Flexr::Lexer, after the second %% line") unless
           header && !SUPERCLASS.match?(footer, header.end(0))
         prefix = footer[0...header.end(0)]
         suffix = footer[header.end(0)..]
@@ -712,6 +712,10 @@ module Flexr
         start = @ruby.bytesize
         @ruby << text
         @spans << Span.new(start, @ruby.bytesize, origin, origin_end) unless text.empty?
+      end
+
+      def undefined_name(name)
+        fail_at("unknown definition #{name}", help: ActionEffects.similar_help(name, @patterns.keys, "{%s}") || "define #{name} before the first %% line")
       end
 
       def fail_at(message, line = @line, help: nil)

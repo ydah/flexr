@@ -53,8 +53,12 @@ module Flexr
       def state_help(name, states, format = ":%s")
         return "write #{format % :initial} for the state in which a lexer starts" if name.to_s == "INITIAL"
 
-        similar = DidYouMean::SpellChecker.new(dictionary: states).correct(name).first if defined?(DidYouMean::SpellChecker)
-        similar ? "did you mean #{format % similar}?" : "declare the state with %x or %s, or correct its name"
+        similar_help(name, states, format) || "declare the state with %x or %s, or correct its name"
+      end
+
+      def similar_help(name, names, format)
+        similar = DidYouMean::SpellChecker.new(dictionary: names).correct(name).first if defined?(DidYouMean::SpellChecker)
+        "did you mean #{format % similar}?" if similar
       end
 
       # Warns instead of failing: Ruby text cannot show whether the statement runs.
