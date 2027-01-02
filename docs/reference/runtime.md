@@ -64,6 +64,7 @@ or when `push_input` queues it. It reuses an already frozen String.
 Pass `freeze_input: false` to borrow the supplied mutable String. With
 `retain_input: false`, compaction can detach the retained window from that
 String. [Streaming input](#streaming-input) describes how the lexer reads an IO.
+For a `Pathname`, pass `path.read` or an open file.
 
 ### Input in other encodings
 

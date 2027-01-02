@@ -198,6 +198,7 @@ RSpec.describe "adversarial boundary coverage" do
     expect(buffer.valid_utf8_at?(4)).to be(false)
     expect { Flexr::Runtime::Buffer.new("a", chunk_size: 0) }.to raise_error(ArgumentError)
     expect { Flexr::Runtime::Buffer.new(Object.new) }.to raise_error(ArgumentError)
+    expect { Flexr::Runtime::Buffer.new(Pathname(__FILE__)) }.to raise_error(ArgumentError, "input must be a String or IO, not Pathname")
 
     io = StringIO.new("abあ")
     streamed = Flexr::Runtime::Buffer.new(io, chunk_size: 2)

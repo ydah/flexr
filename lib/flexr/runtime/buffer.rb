@@ -19,7 +19,8 @@ module Flexr
         @base_offset = 0
         @window_start = 0
         @io = input.is_a?(String) ? nil : input
-        raise ArgumentError, "input must be a String or IO" if @io && !@io.respond_to?(:read)
+        # Pathname#read always restarts.
+        raise ArgumentError, "input must be a String or IO, not #{input.class}" if @io && (!@io.respond_to?(:read) || @io.respond_to?(:cleanpath))
         @push_source = input if @io && input.is_a?(Push::Source)
         @native_io = native_reader?
         @converting = @native_io && encoding == Encoding::UTF_8 && @io.internal_encoding == Encoding::UTF_8
