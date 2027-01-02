@@ -72,6 +72,20 @@ RSpec.describe "state diagnostic locations" do
       .to raise_error(Flexr::CompileError) { |error| expect(error.diagnostic.code).to eq("FLEXR-W028") }
   end
 
+  it "finds undefined states in conditional actions and suggests the name" do
+    write_spec("%x COMMENT\n%%\na  { if text == 'a' then push :COMENT else begin_state(:INITIAL) end }\n" \
+               "b  { text == 'b' ? push(:One) : pop }\nc  { emit :C, { then: :push }; @a.push(:other) }\n<COMMENT>d  pop")
+    warnings = check.last.select { |item| item.fetch("code") == "FLEXR-W028" }
+    expect(warnings.map { |item| item.values_at("message", "help") }).to eq([
+      ["action enters undefined state :COMENT", "did you mean :COMMENT?"],
+      ["action enters undefined state :INITIAL", "write :initial for the state in which a lexer starts"],
+      ["action enters undefined state :One", "declare the state with %x or %s, or correct its name"]
+    ])
+
+    write_spec("%x COMMENT\n%%\n<COMENT>a  skip")
+    expect(check.last.map { |item| item.values_at("code", "help") }).to eq([["FLEXR-E010", "did you mean <COMMENT>?"]])
+  end
+
   it "warns about return in actions" do
     invalid = ["a  { return :A }", "b  { return if text == 'b'; emit :B }", "c  {\n  emit :C\n  return\n}", "d  { if eof? then return end; emit :D }",
                "l  return :L", "<<EOF>>  { emit :E; return }"]

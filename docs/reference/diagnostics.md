@@ -343,7 +343,8 @@ of the intended byte. See
 | `FLEXR-W033` | A line such as `#.*  skip` in a rule file is a comment, not a rule | Write `\#.*` or `"#".*` |
 
 `FLEXR-W028` reads `push_state`, `push`, `begin_state`, and `self.state =` with
-a literal state name at the start of a statement in rule and `<<EOF>>` actions.
+a literal state name at the start of a statement, or after words such as `then`
+and `else`, in rule and `<<EOF>>` actions.
 It does not follow computed names or helper methods. Entering an undefined
 state raises `FLEXR-E003` when the action runs.
 

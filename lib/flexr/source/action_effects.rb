@@ -9,7 +9,7 @@ module Flexr
         begin_state: :begin_state, :state= => :begin_state
       }.freeze
 
-      ENTERED_STATE = /(?:\A|[;{\n])\s*(?:(?:self\.)?(?:push_state|push|begin_state)(?:[ \t]+|\([ \t]*)|self\.state[ \t]*=[ \t]*):([a-zA-Z_]\w*)/
+      ENTERED_STATE = /(?:\A|[;{\n]|\s[?:]\s|&&|\|\||\b(?:then|else|do|and|or)\b)\s*(?:(?:self\.)?(?:push_state|push|begin_state)(?:[ \t]+|\([ \t]*)|self\.state[ \t]*=[ \t]*):([a-zA-Z_]\w*)/
       # A value that only reads the matched text, so it cannot change the lexer.
       ARGUMENT = /-?\d+|"[^"\\#]*"|'[^'\\]*'/
       ARGUMENTS = /#{ARGUMENT}(?:\s*(?:,|\.{2,3})\s*#{ARGUMENT}|\s*\.{2,3})?|\.{2,3}\s*#{ARGUMENT}/
@@ -50,6 +50,13 @@ module Flexr
         rule.action_steps || steps(rule.action_source[/\A\{(.*)\}\z/m, 1].to_s, values: true)
       end
 
+      def state_help(name, states, format = ":%s")
+        return "write #{format % :initial} for the state in which a lexer starts" if name.to_s == "INITIAL"
+
+        similar = DidYouMean::SpellChecker.new(dictionary: states).correct(name).first if defined?(DidYouMean::SpellChecker)
+        similar ? "did you mean #{format % similar}?" : "declare the state with %x or %s, or correct its name"
+      end
+
       # Warns instead of failing: Ruby text cannot show whether the statement runs.
       def action_diagnostics(parsed)
         actions = parsed.rules.select(&:bind_action).map { |rule| [rule.action_source, rule.span] }
@@ -58,7 +65,7 @@ module Flexr
           entered = known ? known.filter_map { |name, state| state unless name == :emit }.uniq : source.scan(ENTERED_STATE).flatten.uniq
           undefined = entered.reject { |name| parsed.states.key?(name.to_sym) }.map do |name|
             Diagnostics.warning("FLEXR-W028", "action enters undefined state :#{name}", location: span,
-                                                                                        help: "declare the state with %x or %s, or correct its name")
+                                                                                        help: state_help(name, parsed.states.keys))
           end
           if (name = source[BARE_SYMBOL, 1])
             undefined << Diagnostics.warning("FLEXR-W031", "action has no effect; the matched text is skipped", location: span,
