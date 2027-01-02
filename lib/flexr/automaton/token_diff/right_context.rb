@@ -3,10 +3,10 @@
 module Flexr
   module Automaton
     module TokenDiff
+      # What the rest of the input can be. Each kind of rest has a bit, and bit 0 is the end of the input.
       class RightContext
         Signature = Data.define(:edge, :utf8, :guards, :prefixes)
-        EMPTY = [].freeze
-        private_constant :Signature, :EMPTY
+        private_constant :Signature
 
         def initialize(labels, utf8_rows, track_edge: false, prefix_dfas: [])
           anchors = labels.filter_map(&:end_anchor)
@@ -22,7 +22,8 @@ module Flexr
           @prefix_dfas = prefix_dfas
           eof = Signature.new(edge: EndContext::EOF, utf8: 1, guards: @guards.map { |guard| eof_mask(guard) }, prefixes: [])
           @signatures = [eof.with(prefixes: @prefix_labels.map { |labels| accepted_prefixes(labels, eof) })]
-          @inverse = []
+          @tails = {}.compare_by_identity
+          @sets = {}
         end
 
         def byte_key(byte)
@@ -32,7 +33,7 @@ module Flexr
         end
 
         def initial
-          @signatures.each_index.select { |index| @signatures.fetch(index).utf8.odd? }
+          @signatures.each_with_index.sum { |signature, id| signature.utf8.odd? ? 1 << id : 0 }
         end
 
         # Equal keys of +bytes+ are one object.
@@ -62,26 +63,39 @@ module Flexr
                 @signatures << current
                 @signatures.length - 1
               end
-              inverse = @inverse[head] ||= {}.compare_by_identity
-              (inverse[key] ||= []) << id
+              heads = @tails[key] ||= [{}, Hash.new(0)]
+              heads.last[head] |= 1 << id
             end
           end
         end
 
         def tails(right, byte_key)
-          @inverse[right]&.fetch(byte_key, EMPTY) || EMPTY
+          known, heads = @tails[byte_key]
+          return 0 unless heads
+
+          known[right] ||= heads.sum { |head, tails| right[head] * tails }
         end
 
         def accepts?(condition, right)
-          holds?(condition, @signatures.fetch(right))
+          key = condition.is_a?(Lookahead) ? [@guard_ids.fetch(condition)] : condition
+          decide(key, right) { |signature| holds?(condition, signature) }
         end
 
         def accepts_prefix?(dfa, state, bol, right)
-          masks = @signatures.fetch(right).prefixes.fetch(@prefix_ids.fetch(dfa))
-          masks.fetch(bol ? 1 : 0).anybits?(1 << state)
+          index = @prefix_ids.fetch(dfa)
+          decide([index, state, bol], right) { |signature| signature.prefixes.fetch(index).fetch(bol ? 1 : 0)[state] == 1 }
         end
 
         private
+
+        # Throws the part of the set that accepts when only a part does.
+        def decide(key, right)
+          set = @sets[key] ||= @signatures.each_with_index.sum { |signature, id| yield(signature) ? 1 << id : 0 }
+          accepted = right & set
+          return accepted == right if accepted.zero? || accepted == right
+
+          throw :split, accepted
+        end
 
         def holds?(condition, signature)
           if condition.is_a?(Lookahead)

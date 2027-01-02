@@ -14,7 +14,9 @@ module Flexr
         Scan = Data.define(:slots) do
           def settled? = slots.all? { |slot| slot.active.empty? }
 
-          def endpoints = slots.filter_map { |slot| slot.proposal&.candidate&.end_pos }
+          def candidates = slots.filter_map { |slot| slot.proposal&.candidate }
+
+          def endpoints = candidates.map(&:end_pos)
 
           def with_endpoint_ranks(ranks)
             self.class.new(slots: slots.map do |slot|
@@ -114,16 +116,18 @@ module Flexr
 
         private
 
-        # A rule that has finished with a match wins over every later rule.
+        # A rule that has finished with a match wins over every later rule. Without a match, it can no longer win.
         def drop_losers(slots)
-          return slots unless slots.any? { |slot| slot.active.empty? && slot.proposal.eligible }
+          return slots if slots.none? { |slot| slot.active.empty? }
 
-          count = 0
+          kept = []
           each_rule(slots) do |group|
-            count += group.length
-            return slots.first(count) if group.all? { |slot| slot.active.empty? } && best_proposal(group)&.eligible
+            finished = group.all? { |slot| slot.active.empty? }
+            eligible = finished && best_proposal(group).eligible
+            kept.concat(group) if eligible || !finished
+            break if eligible
           end
-          slots
+          kept
         end
 
         def each_rule(slots, &) = slots.slice_when { |left, right| @group_ids[left.program] != @group_ids[right.program] }.each(&)

@@ -221,6 +221,28 @@ RSpec.describe "Rouge export" do
     ])
   end
 
+  it "proves the order of many keywords and Unicode names within the default limit" do
+    words = ("aa".."bz").map { |word| "k#{word}" }
+    status, output, errors = export("%%\n#{words.map { |word| "#{word}  emit :KEYWORD\n" }.join}[\\p{L}_][\\p{L}\\p{N}_]*  emit :NAME\n[ ]+  skip")
+    expect(status).to eq(0), errors
+    expect(highlights(output, "kab kabé é１ kbz").reject { |token| token.first == "Text" })
+      .to eq([%w[Keyword kab], %w[Name kabé], %w[Name é１], %w[Keyword kbz]])
+  end
+
+  it "guards the keywords of every state and without regard to case after one proof" do
+    words = ("a".."l").map { |word| "k#{word}" }
+    caseless = "%option caseless\n%%\n#{words.map { |word| "#{word}  emit :KEYWORD\n" }.join}[a-z]+  emit :NAME"
+    states = words.map.with_index { |word, index| "<S#{index}>#{word}  begin_state :S#{(index + 1) % words.length}\n" }
+    inclusive = "%s #{words.each_index.map { |index| "S#{index}" }.join(' ')}\n%%\n#{states.join}go  push :S0\n[a-z]+  emit :NAME"
+    [caseless, inclusive].each do |body|
+      proofs = 0
+      allow(Flexr::Source::SemanticDiff).to(receive(:new).and_wrap_original { |original, *args, **options| (proofs += 1) && original.call(*args, **options) })
+      status, _output, errors = export(body)
+      expect(status).to eq(0), errors
+      expect(proofs).to be <= 3
+    end
+  end
+
   it "looks a few characters ahead where an earlier rule wins ties" do
     status, output, errors = export(<<~'SPEC')
       %keywords NAME "if" "in"

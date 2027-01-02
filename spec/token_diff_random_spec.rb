@@ -89,28 +89,31 @@ RSpec.describe "token differences of random rules" do
     end
   end
 
-  { longest: 60, shortest: 60, first: 120 }.each do |mode, count|
+  # An editor export compares longest matches with first matches.
+  { longest: 60, shortest: 60, first: 120, exported: 120 }.each do |mode, count|
     it "finds the shortest input that #{mode} matches read differently, or none" do
+      modes = mode == :exported ? %i[longest first] : [mode, mode]
       statuses = Hash.new(0)
       count.times do |seed|
         random = Random.new(seed)
         left = random_rules(random, mode)
+        left = left.map { |rule| rule.merge("priority" => 0) } if mode == :exported
         right = changed(left, random)
         kinds = Array.new(left.length) { |index| :"T#{index % 2}" }
-        sides = [left, right].map { |rules| side(rules, kinds, mode) }
+        sides = [left, right].zip(modes).map { |rules, kind| side(rules, kinds, kind) }
         next unless sides.all?
 
         result = Flexr::Automaton::TokenDiff.compare(*sides, encoding: Encoding::UTF_8, limit: 5_000)
         statuses[result.status] += 1
         next if result.status == :inconclusive
 
-        different = inputs.find { |input| read(left, kinds, input, mode) != read(right, kinds, input, mode) }
+        different = inputs.find { |input| read(left, kinds, input, modes.first) != read(right, kinds, input, modes.last) }
         if result.status == :equal
           expect([seed, left, right, different]).to eq([seed, left, right, nil])
         else
           expect([seed, different ? result.input.length <= different.length : result.input.length > 3]).to eq([seed, true])
           offset = result.input.byteslice(0, result.offset).length
-          lexemes = [left, right].map { |rules| read(rules, kinds, result.input, mode)[offset] }
+          lexemes = [left, right].zip(modes).map { |rules, kind| read(rules, kinds, result.input, kind)[offset] }
           matches = [result.left, result.right].map { |match| match && [match.effect.token, result.input.byteslice(result.offset, match.length)] }
           expect([seed, matches]).to eq([seed, lexemes])
           expect(lexemes.uniq.size).to eq(2)
@@ -118,6 +121,7 @@ RSpec.describe "token differences of random rules" do
       end
       expect(statuses.values_at(:equal, :different).min).to be >= 5
     end
+    next if mode == :exported
 
     it "finds the rules that #{mode} matches select" do
       count.times do |seed|

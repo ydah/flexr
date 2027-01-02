@@ -240,6 +240,21 @@ module Flexr
       end
       private_class_method :lengths
 
+      # The text of a regexp without choices, or nil. Spellings that differ only in case count as one text.
+      def self.word(node)
+        case node
+        when Regexp::AST::CodepointRange, Regexp::AST::CharClass
+          points = ranges(node)
+          return if points.sum { |lo, hi| hi - lo + 1 } > 4
+
+          spellings = points.flat_map { |lo, hi| [*lo..hi].pack("U*").downcase(:fold).chars }.uniq
+          spellings.first if spellings.one?
+        when Regexp::AST::Seq
+          words = node.children.map { |child| word(child) }
+          words.join if words.any? && words.all?
+        end
+      end
+
       def self.include?(ranges, codepoint) = ranges.any? { |lo, hi| codepoint.between?(lo, hi) }
 
       private

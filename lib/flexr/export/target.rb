@@ -41,8 +41,7 @@ module Flexr
       end
       UNSUPPORTED_OPTIONS = %i[allow_empty_match indentation keyword_tables input_stack delegation dynamic_delimiters].freeze
       CONSTANT_NAME = /\A[A-Z][A-Za-z0-9_]*\z/
-      LITERAL = /\A(?:[^\\\[\](){}.*+?|^$]|\\\W)+\z/
-      private_constant :UNSUPPORTED_OPTIONS, :CONSTANT_NAME, :LITERAL
+      private_constant :UNSUPPORTED_OPTIONS, :CONSTANT_NAME
 
       class Blocked < StandardError
         attr_reader :diagnostic
@@ -323,22 +322,20 @@ module Flexr
         entries.each_with_index.map { |entry, position| entry.with(guard: position == index ? guard : keywords.fetch(position, entry.guard)) }
       end
 
-      # Each proof finds one keyword that the longer rule also matches. Guard the other ones in the same step.
+      # Each proof finds one keyword that the longer rule also matches. Guard the other ones in the same step,
+      # also those of other states.
       def keyword_guards(state, result, entries)
-        dfa = @compiled.machines.fetch(state).dfa
         context = result.input.byteslice(0, result.offset)
         last = entries.index { |entry| entry.rule.index == result.left.rule_index }
         entries.first(last).each_with_index.with_object({}) do |(entry, position), guards|
-          next unless guardable?(entry) && active?(entry, state) && (word = literal(entry.projection))
+          next unless guardable?(entry) && (word = RegexpSource.word(regexp_ast(entry.projection, entry.rule)))
+
+          dfa = @compiled.machines.fetch([state, *@parsed.states.keys].find { |name| active?(entry, name) }).dfa
           next unless Automaton::KeywordTables.full_acceptances(dfa, word).any? { |label| label.rule_index == result.left.rule_index }
 
           guard = extended_guard(entry, dfa, context + word, context.bytesize, word.bytesize, continuation(result))
           guards[position] = guard if guard
         end
-      end
-
-      def literal(regexp)
-        regexp.source.gsub(/\\(\W)/, '\1') if LITERAL.match?(regexp.source) && !regexp.options.anybits?(::Regexp::IGNORECASE | ::Regexp::EXTENDED)
       end
 
       # Each pair of rules moves only once, so the repair ends.

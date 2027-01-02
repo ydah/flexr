@@ -32,6 +32,8 @@ module Flexr
 
         def endpoints = [*winner&.endpoints, *pending.values.map(&:end_pos)]
 
+        def candidates = [*winner, *pending.values]
+
         def with_endpoint_ranks(ranks)
           ranked_winner = winner&.with_endpoint_ranks(ranks)
           ranked_pending = pending.transform_values { |candidate| candidate.with_endpoint_ranks(ranks) }
@@ -139,7 +141,7 @@ module Flexr
           left = [LeftContext::SOURCE_START, *Array.new(@graphs.length, 0)] if @left_sensitive
           frontier = []
           pos = Position.new(right: nil, utf8: 0, left: left, keyword: nil, bol: nil, scans: nil)
-          enqueue(Path.new(position: pos, parent: nil, byte: nil, length: 0, offset: nil), [nil], frontier)
+          enqueue(Path.new(position: pos, parent: nil, byte: nil, length: 0, offset: nil), 1, frontier)
 
           opaque = false
           until frontier.empty?
@@ -148,8 +150,8 @@ module Flexr
               pos = path.position
               if !pos.scans
                 start_scan(path, id, frontier) if pos.utf8.zero?
-              elsif pos.right.zero? && pos.utf8.zero?
-                candidates = winners(resolve(path, eof: true))
+              elsif pos.right.odd? && pos.utf8.zero?
+                candidates = winners(resolve(path.with(position: pos.with(right: 1)), eof: true))
                 return witness(id, candidates) if different?(candidates)
 
                 opaque ||= candidates.any? { |candidate| candidate && candidate.effect.nil? }
@@ -239,7 +241,17 @@ module Flexr
           enqueue(Path.new(position: start, parent: id, byte: nil, length: path.length, offset: path.length), @initial_rights, frontier)
         end
 
+        # Where an assertion tells the possible rests of the input apart, follow each part.
         def advance(path, id, bytes, following)
+          accepted = catch(:split) do
+            follow(path, id, bytes, following)
+            return
+          end
+          pos = path.position
+          [accepted, pos.right & ~accepted].each { |right| advance(path.with(position: pos.with(right: right)), id, bytes, following) }
+        end
+
+        def follow(path, id, bytes, following)
           pos = path.position
           scans = resolve(path, eof: false) if pos.scans
           return if scans && settled_equal?(scans)
@@ -250,8 +262,8 @@ module Flexr
             utf8 = @utf8_rows.fetch(pos.utf8).fetch(byte)
             next unless utf8
 
-            tails = pos.scans ? @right.tails(pos.right, right_key) : [nil]
-            next if tails.empty?
+            tails = pos.scans ? @right.tails(pos.right, right_key) : 1
+            next if tails.zero?
 
             targets = scans&.each_with_index&.map do |scan, index|
               next @ordered[index].targets(expanded[index], byte) if @ordered[index]
@@ -262,9 +274,12 @@ module Flexr
             keyword = pos.keyword && @keyword_rows.fetch(pos.keyword)[byte]
             left = advance_left(pos.left, byte) if pos.left
             # Most bytes lead to a position that an earlier byte reached.
-            reached = moved[[utf8, targets, keyword, left]] ||= {}
-            tails -= reached.keys
-            next if tails.empty?
+            target = [utf8, targets, keyword, left]
+            reached = moved.fetch(target, 0)
+            tails &= ~reached
+            next if tails.zero?
+
+            moved[target] = reached | tails
 
             next_scans = scans&.each_with_index&.map do |scan, index|
               next @ordered[index].advance(expanded[index], targets[index]) if @ordered[index]
@@ -272,7 +287,6 @@ module Flexr
               state, pending = targets[index]
               Scan.new(state: state, pending: pending, winner: scan.winner)
             end
-            tails.each { |right| reached[right] = true }
             current = pos.with(right: nil, utf8: utf8, scans: next_scans, keyword: keyword, left: left)
             enqueue(Path.new(position: current, parent: id, byte: byte, length: path.length + 1, offset: path.offset), tails, following)
           end
@@ -406,34 +420,46 @@ module Flexr
 
         # Positions that differ only in the rest of the input share a key.
         def enqueue(path, rights, frontier)
-          visited = @visited[position_key(path)] ||= {}
-          rights.each do |right|
-            next if visited[right]
-            raise SearchLimit if @paths.length >= @limit
+          key = position_key(path)
+          visited = @visited.fetch(key, 0)
+          right = rights & ~visited
+          return if right.zero?
+          raise SearchLimit if @paths.length >= @limit
 
-            visited[right] = true
-            frontier << @paths.length
-            @paths << path.with(position: path.position.with(right: right))
-          end
+          @visited[key] = visited | right
+          frontier << @paths.length
+          @paths << path.with(position: path.position.with(right: right))
         end
 
         def position_key(path)
           pos = path.position
           return pos unless pos.scans
+          return [pos.with(scans: pos.scans.map { |scan| scan.state if scan.is_a?(Scan) }), :agreed] if agreed?(pos.scans)
 
           # Only the order and equality of live body ends affect later comparisons.
           ends = pos.scans.flat_map(&:endpoints)
           ranks = ends.uniq.sort.each_with_index.to_h
           scans = pos.scans.map { |scan| scan.with_endpoint_ranks(ranks) }
+          scans = scans.zip(scans.reverse).map { |scan, other| compared_only(scan, other) } if scans.length == 2
           [pos.with(scans: scans), path.offset == path.length]
         end
 
-        def settled_equal?(scans)
-          return false unless scans.all?(&:settled?)
+        # Later comparisons need to know which candidates of the other side have the same effect, but not the effect.
+        def compared_only(scan, other)
+          return scan unless scan.is_a?(Scan) && (winner = scan.winner)
 
+          scan.with(winner: [winner.end_pos, winner.effect && other.candidates.map { |candidate| candidate.effect == winner.effect }])
+        end
+
+        def settled_equal?(scans) = scans.all?(&:settled?) && (winners(scans).none? || same_winner?(scans))
+
+        # Only a longer match can still make a difference, so it does not matter which token both sides have.
+        def agreed?(scans)
+          scans.all? { |scan| scan.is_a?(Scan) ? scan.pending.empty? : scan.settled? } && same_winner?(scans)
+        end
+
+        def same_winner?(scans)
           left, right = winners(scans)
-          return true unless left || right
-
           left && right && !left.effect.nil? && left.effect == right.effect && left.end_pos == right.end_pos
         end
 

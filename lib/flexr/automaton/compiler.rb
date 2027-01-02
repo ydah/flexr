@@ -828,7 +828,8 @@ module Flexr
       def normalize_regexp(regexp, ast)
         encoding = regexp.encoding == Encoding::BINARY ? Encoding::BINARY : @spec.encoding
         normalizer = Regexp::Normalizer.new(ast, encoding: encoding, subject_encoding: @spec.encoding,
-                                            options: regexp.options, prebuilt_properties: @prebuilt_properties)
+                                            options: regexp.options, prebuilt_properties: @prebuilt_properties,
+                                            sequences: @sequences ||= {})
         normalized = normalizer.normalize
         @used_prebuilt_properties ||= normalizer.used_prebuilt_properties
         normalized

@@ -21,7 +21,8 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Performance
 
-- `flexr export` takes about 20% less time for a lexer with Unicode names such as `\p{L}+` and keywords.
+- `flexr export` proves large lexers much faster. With `%option caseless` and 200 keywords it takes 1.3 seconds instead of 58, and with 200 `%s` states 2 seconds instead of minutes.
+- `flexr export` accepts Unicode names such as `[\p{L}_][\p{L}\p{N}_]*` next to keywords. Before, it stopped at the search limit with a single keyword.
 
 ### Fixes
 
