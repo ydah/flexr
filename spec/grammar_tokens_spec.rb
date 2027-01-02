@@ -47,6 +47,15 @@ RSpec.describe "grammar token integration" do
     expect(Flexr::Grammar.tokens("%token\nA_1 _b%left C")).to eq(%w[A_1 _b])
   end
 
+  it "accepts tokens that only a precedence declares" do
+    File.write(@grammar, "%token INT\n%left PLUS\n%precedence <n> EXTRA UNARY\n%type <n> expression\n%%\ns: INT;\n")
+    _status, output, = run_cli("check", @spec, "--grammar", @grammar)
+    expect(output).not_to match(/W01[78]/)
+
+    File.write(@grammar, "%token INT\n%left PLUS\n%type <n> EXTRA\n%%\ns: INT;\n")
+    expect(run_cli("check", @spec, "--grammar", @grammar)[1].scan(/FLEXR-W01[78]\]: .*/)).to eq(["FLEXR-W018]: emitted token EXTRA is not declared by the grammar"])
+  end
+
   it "reads the token section of a Racc grammar" do
     source = "# token NO\n/* class */\nclass P < Racc::Parser\n  token A # token B\n    C 'd'\n  prechigh\n    left E\n  preclow\n  token F\n  " \
       "options no_result_var\n  expect 1\n  start s\nrule\n  s: A token G\nend\n"

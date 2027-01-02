@@ -4,11 +4,12 @@ module Flexr
   module Grammar
     RACC_WORD = %r{\#[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[a-zA-Z_]\w*|.}m
     RACC_SECTIONS = %w[convert end expect options preclow prechigh start token].freeze
-    private_constant :RACC_WORD, :RACC_SECTIONS
+    PRECEDENCE = %w[%left %right %nonassoc %precedence].freeze
+    private_constant :RACC_WORD, :RACC_SECTIONS, :PRECEDENCE
 
     module_function
 
-    def tokens(source)
+    def tokens(source, directives = ["%token"])
       return racc_tokens(source) if racc?(source)
 
       names = []
@@ -16,7 +17,7 @@ module Flexr
       source.scan(%r{%\{.*?%\}|/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|<[^>]*>|%%|%[a-zA-Z][\w-]*|[a-zA-Z_]\w*|.}m).each do |token|
         break if token == "%%"
         if token.start_with?("%") && !token.start_with?("%{")
-          declaration = token == "%token"
+          declaration = directives.include?(token)
         elsif declaration && token.match?(/\A[A-Za-z_]\w*\z/)
           names << token
         end
@@ -36,8 +37,9 @@ module Flexr
     def diagnostics(parsed, path)
       source = File.read(path)
       expected = tokens(source)
+      # A precedence also declares a token, but the name can be one that only %prec uses.
       # Racc does not need declarations: a name without a rule is a token.
-      known = expected.empty? && racc?(source) ? source.scan(/\w+/) : expected
+      known = expected.empty? && racc?(source) ? source.scan(/\w+/) : expected | tokens(source, PRECEDENCE)
       emitted = Array(parsed.config[:declared_tokens]).map(&:to_s)
       location = [parsed.first_dsl_offset, parsed.first_dsl_offset]
       (expected - emitted).map do |name|

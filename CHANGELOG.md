@@ -25,7 +25,7 @@ Notable changes to flexr, newest first. Release dates use Japan Standard Time
 
 ### Fixes
 
-- `flexr check --grammar` reads the `token` section of a Racc grammar. Before, it reported every token as not declared. Without that section, it compares the names in the rules.
+- `flexr check --grammar` reads the `token` section of a Racc grammar. Before, it reported every token as not declared. Without that section, it compares the names in the rules. In other grammars, it accepts tokens that only `%left`, `%right`, `%nonassoc`, or `%precedence` declares.
 - Each `LexError` has a diagnostic with its position. Before, it was `nil` for `error!`, a wrong indentation, and `firstmatch` scans, so the documented way to show the line of an error raised `NoMethodError`.
 - A `Pathname` as the input raises `ArgumentError`. Before, the lexer read the start of the file again and again and did not stop.
 - When `flexr export` reaches the search limit, the error says so and names `--max-dfa-states`. Before, it could show an input that was not the problem.

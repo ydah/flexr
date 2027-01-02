@@ -973,7 +973,7 @@ flexr tokens lexer.flexr --format lrama
 
 The check compares named `%token` declarations before the grammar's first `%%`
 with `emits`. It handles multiline declarations, numeric token IDs, type tags,
-aliases, and comments. In a Racc grammar it reads the `token` section, or the names in
+aliases, and comments. A token can also have only a precedence, such as `%left PLUS`. In a Racc grammar it reads the `token` section, or the names in
 the rules if there is no such section. Literal character tokens are excluded. This checks token
 names, not grammar validity or whether every action actually emits its declared
 token. Exported names must be identifiers; numeric IDs and aliases remain the
